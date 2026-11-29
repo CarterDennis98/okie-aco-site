@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { sweepEmailCredentials, testEmailCredentialForAdmin } from "@/lib/vault/admin-actions";
+import { Status, StatusDot } from "@/components/ui/status";
+import { BUTTON_OUTLINE_SM, STATUS, STATUS_TEXT, type Tone } from "@/components/ui/styles";
+import { sweepEmailCredentials } from "@/lib/vault/admin-actions";
 import type { ImapTestOutcome } from "@/lib/vault/imap-test";
 import type { SweepResult } from "@/lib/vault/admin-actions";
 
@@ -19,32 +21,31 @@ import type { SweepResult } from "@/lib/vault/admin-actions";
  */
 
 /**
- * The result, as a glyph and a word.
+ * The result, as a dot and a word -- the style guide's status (components/ui/status.tsx).
  *
- * THREE STATES, NOT TWO. A tick and a cross are the credential passing or failing, but a
- * cooldown and an unreachable mail server are neither -- they get muted text and no glyph,
- * because a red cross beside "Unreachable" reads as "your password is wrong" and sends
+ * THREE STATES, NOT TWO. A green dot and a red one are the credential passing or failing,
+ * but a cooldown and an unreachable mail server are neither -- they get a grey dot and muted
+ * text, because a red mark beside "Unreachable" reads as "your password is wrong" and sends
  * somebody off to regenerate a credential that was fine. `verdict` carries that from the
- * server rather than being guessed from `ok`.
+ * server rather than being guessed from `ok`. A failure's word keeps the body colour beside
+ * its red dot: red text is too dark to read at this size (globals.css).
  *
  * The full sentence moves to `title` and `aria-label`: it is what you want ONCE, and
  * rendering it inline pushed every control on the row sideways as results came in.
  */
 function TestResult({ state }: { state: ImapTestOutcome }) {
-  const tone = !state.verdict
-    ? "text-[var(--color-muted)]"
-    : state.ok
-      ? "text-[var(--color-good)]"
-      : "text-[var(--color-brand)]";
+  const tone: Tone = !state.verdict ? "neutral" : state.ok ? "good" : "brand";
 
+  // The status classes rather than <Status>, so the live region and its label stay on the
+  // element that holds the word.
   return (
     <span
       role="status"
       title={state.message}
       aria-label={state.message}
-      className={`inline-flex items-center gap-1 text-[11px] font-medium ${tone}`}
+      className={`${STATUS} ${STATUS_TEXT[tone]}`}
     >
-      {state.verdict && <span aria-hidden>{state.ok ? "✓" : "✗"}</span>}
+      <StatusDot tone={tone} />
       {state.label}
     </span>
   );
@@ -61,26 +62,28 @@ function TestResult({ state }: { state: ImapTestOutcome }) {
 const RESULT_SLOT = "inline-flex min-w-[5.5rem] items-center justify-end";
 
 /**
- * FILLED, not tinted. It stands out by being the only solid control in the row rather than
- * by carrying a hue.
+ * OUTLINED, never tinted: a tool, so the style guide's 4px outline (BUTTON_OUTLINE_SM).
  *
  * The first version wore a brand tint, and `--color-brand` is #e30613 -- so a button whose
  * whole job is "check this" read as an error before it had been pressed. Red in this palette
- * means brand or danger; it belongs on the ✗ below, not on the affordance above it.
+ * means brand or danger; it belongs on a failed result's dot, not on the affordance beside it.
  *
- * Metrics deliberately copied from the reveal button it sits beside on /admin/imap --
- * `px-3 py-1 text-[11px]`, `min-h-11` collapsing to `sm:min-h-0` -- so the two are the same
- * height on the same line. Change one and change the other.
+ * `min-h-11` collapsing to `sm:min-h-0`, for a thumb. It used to copy the metrics of the reveal
+ * button beside it on /admin/imap so the two matched heights; that one is plain text now, and
+ * the row centres them instead.
  *
- * Fixed width because "Checking…" is wider than "Test", and a button that grows the instant
- * it is pressed moves out from under the pointer.
+ * Never changes width: "Checking…" is wider than "Test", and a button that grows the instant
+ * it is pressed moves out from under the pointer. Both labels share one grid cell with the
+ * idle one hidden (see TestButton), so it is always as wide as the longer label -- in
+ * whichever font the device has, where a fixed width had to guess.
  */
-const TEST_BUTTON =
-  "inline-flex min-h-11 w-[5rem] shrink-0 items-center justify-center rounded-lg " +
-  "border border-[var(--color-edge)] bg-[var(--color-elevated)] px-3 py-1 " +
-  "text-[11px] font-semibold text-[var(--color-fg)] transition-colors " +
-  "hover:border-[var(--color-brand)]/50 hover:text-white " +
-  "disabled:opacity-50 sm:min-h-0 sm:px-2";
+const TEST_BUTTON = `${BUTTON_OUTLINE_SM} inline-grid min-h-11 shrink-0 place-items-center sm:min-h-0`;
+
+/**
+ * The cell both of TestButton's labels sit in. The hidden one (`invisible`) still holds its
+ * width but drops out of the button's accessible name.
+ */
+const LABEL_CELL = "col-start-1 row-start-1";
 
 /**
  * Check one mailbox against its mail server.
@@ -106,7 +109,8 @@ export function TestButton({
       <input type="hidden" name="email" value={email} />
       <span className={RESULT_SLOT}>{state && !pending && <TestResult state={state} />}</span>
       <button type="submit" disabled={pending} className={TEST_BUTTON}>
-        {pending ? "Checking…" : "Test"}
+        <span className={`${LABEL_CELL} ${pending ? "invisible" : ""}`}>Test</span>
+        <span className={`${LABEL_CELL} ${pending ? "" : "invisible"}`}>Checking…</span>
       </button>
     </form>
   );
@@ -137,15 +141,15 @@ export function SweepMailboxes({
       <button
         type="submit"
         disabled={pending}
-        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60 sm:min-h-0"
+        className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {pending ? "Checking…" : `Test all ${total}`}
       </button>
 
       {pending && (
         <span className="text-xs text-[var(--color-muted)]">
-          One at a time, with a pause between each — this takes a while on purpose, so the
-          providers don&rsquo;t start throttling us before the drop.
+          One at a time, with a pause between each — this takes a while on purpose, so the providers
+          don&rsquo;t start throttling us before the drop.
         </span>
       )}
 
@@ -155,13 +159,13 @@ export function SweepMailboxes({
             state.error
           ) : (
             <>
-              <span className="font-semibold text-[var(--color-good)]">{state.passed} working</span>
+              {/* Dot and word, the same as one row's result, so the colour is never the only
+                  signal. */}
+              <Status tone="good">{state.passed} working</Status>
               {state.failed.length > 0 && (
                 <>
                   {" · "}
-                  <span className="font-semibold text-[var(--color-warn)]">
-                    {state.failed.length} failing
-                  </span>
+                  <Status tone="warn">{state.failed.length} failing</Status>
                   {`: ${state.failed.slice(0, 5).join(", ")}`}
                   {state.failed.length > 5 && ` and ${state.failed.length - 5} more`}
                 </>

@@ -3,6 +3,7 @@ import { DropStatsPanel } from "@/components/products/drop-stats";
 import { ProductPicker } from "@/components/products/product-picker";
 import { LiveRaffles } from "@/components/raffles/live-raffles";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { PANEL } from "@/components/ui/styles";
 import {
   getCatalog,
   getDropStats,
@@ -93,14 +94,14 @@ export default async function ProductsPage() {
           ← Dashboard
         </Link>
 
-        <h1 className="mt-5 text-3xl font-black tracking-tight text-white">Target Products</h1>
+        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Target Products</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
           Switch on the products you want us to run for you. Only what you check is run, nothing
           more.
         </p>
 
         {running === 0 ? (
-          <p className="mt-4 max-w-2xl rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm text-[var(--color-fg)]">
+          <p className="mt-4 max-w-2xl rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm text-[var(--color-fg)]">
             You don&rsquo;t have an active Target profile, so nothing here can run yet.{" "}
             <Link href="/dashboard/profiles" className="underline underline-offset-2">
               Add one on your profiles page
@@ -108,11 +109,11 @@ export default async function ProductsPage() {
             .
           </p>
         ) : running === 1 ? (
-          <p className="mt-4 max-w-2xl rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-muted)]">
+          <p className={`${PANEL} mt-4 max-w-2xl px-4 py-3 text-sm text-[var(--color-muted)]`}>
             A product you switch on runs on your Target profile, and on any you add later. {qtyNote}
           </p>
         ) : (
-          <p className="mt-4 max-w-2xl rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-muted)]">
+          <p className={`${PANEL} mt-4 max-w-2xl px-4 py-3 text-sm text-[var(--color-muted)]`}>
             A product you switch on runs on{" "}
             <strong className="text-[var(--color-fg)]">
               all {running} of your Target profiles

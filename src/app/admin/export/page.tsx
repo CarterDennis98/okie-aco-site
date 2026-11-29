@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdminNav } from "@/components/admin-nav";
 import { ShikariExport } from "@/components/export/shikari-export";
 import { ValorExport } from "@/components/export/valor-export";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import { getCatalog } from "@/db/queries/products";
 import { getRaffles } from "@/db/queries/raffles";
 import { SHIKARI_SITE, getShikariInstances, getShikariMembers } from "@/db/queries/shikari";
@@ -48,36 +50,19 @@ export default async function ExportPage() {
       <SiteHeader signedIn />
 
       <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
-        <div className="flex flex-wrap items-center gap-4">
-          <Link
-            href="/dashboard"
-            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            ← Dashboard
-          </Link>
-          <Link
-            href="/admin/profiles"
-            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            Admin
-          </Link>
-          <Link
-            href="/dashboard/products"
-            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            SKUs
-          </Link>
-        </div>
+        {/* The operator's page alone (it 404s for anyone else), and the operator is a full
+            admin, so every link is in the row. */}
+        <AdminNav current="export" showImap showExport />
 
-        <h1 className="mt-5 text-3xl font-black tracking-tight text-white">Export</h1>
+        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Export</h1>
         <p className="mt-2 max-w-3xl text-sm text-[var(--color-muted)]">
           Quick exports for your own bots, built from what&rsquo;s on the site. Exporting never
           confirms a pending change — do that on the Admin page once the export is loaded.
         </p>
 
         <section className="mt-8">
-          <h2 className="mb-1 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-            <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+          <h2 className={`${SECTION_TITLE} mb-1`}>
+            <span aria-hidden className={SECTION_BAR} />
             Shikari
           </h2>
           <p className="mb-5 max-w-3xl text-sm text-[var(--color-muted)]">
@@ -104,8 +89,8 @@ export default async function ExportPage() {
         </section>
 
         <section className="mt-12">
-          <h2 className="mb-1 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-            <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+          <h2 className={`${SECTION_TITLE} mb-1`}>
+            <span aria-hidden className={SECTION_BAR} />
             Valor
           </h2>
           <p className="mb-5 max-w-3xl text-sm text-[var(--color-muted)]">

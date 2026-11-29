@@ -1,6 +1,17 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  FIELD,
+  FILTER,
+  FILTER_GROUP,
+  FILTER_OFF,
+  FILTER_ON,
+  LABEL,
+  PANEL,
+} from "@/components/ui/styles";
 import type { CreditMemberOption } from "@/db/queries/aco-credit";
 import {
   CREDIT_NOTE_LIMIT,
@@ -37,13 +48,7 @@ type Changed = Extract<CreditResult, { ok: true }>;
 /** Members listed at once. The filter box is how you reach the rest. */
 const SHOWN = 200;
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
+const field = `${FIELD} w-full`;
 
 export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -138,20 +143,20 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
 
   return (
     <>
-      <button type="button" onClick={open} className={secondary}>
+      <button type="button" onClick={open} className={BUTTON_OUTLINE}>
         ACO credit
       </button>
 
       <dialog
         ref={dialog}
         aria-labelledby="aco-credit-title"
-        className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60"
+        className={`${PANEL} m-auto w-[min(32rem,calc(100vw-2rem))] p-0 text-[var(--color-fg)] backdrop:bg-black/60`}
       >
         {key && (
           <div className="max-h-[calc(100vh-4rem)] overflow-y-auto p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="aco-credit-title" className="text-lg font-bold text-white">
+                <h2 id="aco-credit-title" className="text-base font-semibold text-white">
                   {title}
                 </h2>
                 <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -163,7 +168,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                 type="button"
                 onClick={() => dialog.current?.close()}
                 aria-label="Close"
-                className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+                className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
               >
                 ✕
               </button>
@@ -171,7 +176,9 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
 
             {step === "form" && (
               <div className="mt-5 space-y-4">
-                <div role="radiogroup" aria-label="Give or take back" className="flex gap-2">
+                {/* A segmented choice, so the filters' shape: the selected side in a neutral
+                    fill with a short red underline, not a red box that reads as a button. */}
+                <div role="radiogroup" aria-label="Give or take back" className={FILTER_GROUP}>
                   {(["give", "take"] as const).map((option) => (
                     <button
                       key={option}
@@ -183,12 +190,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                         setMemberId("");
                         setError(null);
                       }}
-                      className={
-                        "rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors " +
-                        (mode === option
-                          ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-                          : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-                      }
+                      className={`${FILTER} ${mode === option ? FILTER_ON : FILTER_OFF}`}
                     >
                       {option === "give" ? "Give" : "Take back"}
                     </button>
@@ -196,7 +198,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                 </div>
 
                 <div>
-                  <label htmlFor="aco-credit-member" className={label}>
+                  <label htmlFor="aco-credit-member" className={LABEL}>
                     Member
                   </label>
                   <input
@@ -235,7 +237,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                     ))}
                   </select>
                   {matching.length > SHOWN && (
-                    <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                    <p className="mt-1 text-xs text-[var(--color-muted)]">
                       Showing {SHOWN} of {matching.length} — filter to narrow it.
                     </p>
                   )}
@@ -243,7 +245,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
 
                 <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
                   <div>
-                    <label htmlFor="aco-credit-amount" className={label}>
+                    <label htmlFor="aco-credit-amount" className={LABEL}>
                       Amount
                     </label>
                     <input
@@ -256,7 +258,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                     />
                   </div>
                   <div>
-                    <label htmlFor="aco-credit-note" className={label}>
+                    <label htmlFor="aco-credit-note" className={LABEL}>
                       Reason <span className="font-normal">(optional)</span>
                     </label>
                     <input
@@ -270,7 +272,7 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                   </div>
                 </div>
                 {mode === "give" && (
-                  <p className="-mt-2 text-[11px] text-[var(--color-muted)]">
+                  <p className="-mt-2 text-xs text-[var(--color-muted)]">
                     The reason shows on their dashboard beside their balance.
                   </p>
                 )}
@@ -285,11 +287,11 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                   <button
                     type="button"
                     onClick={() => dialog.current?.close()}
-                    className={secondary}
+                    className={BUTTON_OUTLINE}
                   >
                     Cancel
                   </button>
-                  <button type="button" onClick={toReview} className={primary}>
+                  <button type="button" onClick={toReview} className={BUTTON_PRIMARY}>
                     Review
                   </button>
                 </div>
@@ -332,11 +334,11 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                       setStep("form");
                     }}
                     disabled={saving}
-                    className={secondary}
+                    className={BUTTON_OUTLINE}
                   >
                     Back
                   </button>
-                  <button type="button" onClick={save} disabled={saving} className={primary}>
+                  <button type="button" onClick={save} disabled={saving} className={BUTTON_PRIMARY}>
                     {saving
                       ? "Saving…"
                       : review.mode === "give"
@@ -357,10 +359,14 @@ export function AcoCredit({ members }: { members: CreditMemberOption[] }) {
                   dashboard now.
                 </p>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={startChange} className={secondary}>
+                  <button type="button" onClick={startChange} className={BUTTON_OUTLINE}>
                     Another
                   </button>
-                  <button type="button" onClick={() => dialog.current?.close()} className={primary}>
+                  <button
+                    type="button"
+                    onClick={() => dialog.current?.close()}
+                    className={BUTTON_PRIMARY}
+                  >
                     Done
                   </button>
                 </div>

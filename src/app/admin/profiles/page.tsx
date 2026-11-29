@@ -1,5 +1,20 @@
 import Link from "next/link";
+import { AdminNav } from "@/components/admin-nav";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_OUTLINE_SM,
+  BUTTON_QUIET,
+  FIELD,
+  FILTER,
+  FILTER_GROUP,
+  FILTER_OFF,
+  FILTER_ON,
+  LABEL,
+  PANEL,
+  TABLE_HEAD,
+} from "@/components/ui/styles";
 import {
   getMemberLoginsForAdmin,
   getMemberVaultForAdmin,
@@ -66,8 +81,6 @@ export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
 
 const cell = "px-3 py-2 text-left align-top";
-const field =
-  "rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
 
 export default async function AdminProfilesPage({
   searchParams,
@@ -127,7 +140,7 @@ export default async function AdminProfilesPage({
       <>
         <SiteHeader signedIn />
         <main className="mx-auto max-w-5xl px-5 py-14">
-          <h1 className="text-3xl font-black tracking-tight text-white">Profiles</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
           <RunnerTabs
             tabs={runnerTabs}
             active={runner}
@@ -253,46 +266,14 @@ export default async function AdminProfilesPage({
       <SiteHeader signedIn />
 
       <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
-        <div className="flex flex-wrap items-center gap-4">
-          <Link
-            href="/dashboard"
-            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            ← Dashboard
-          </Link>
-          <Link
-            href="/admin/charges"
-            className="relative text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            Charges
-            {pending > 0 && (
-              <span
-                aria-label={`${pending} awaiting confirmation`}
-                className="absolute -top-2 -right-3 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-[var(--color-warn)] px-1 text-[10px] font-bold text-[var(--color-ink)] tabular-nums"
-              >
-                {pending > 99 ? "99+" : pending}
-              </span>
-            )}
-          </Link>
-          {viewer.isAdmin && (
-            <Link
-              href="/admin/imap"
-              className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-            >
-              IMAP
-            </Link>
-          )}
-          {viewer.discordUserId === operatorId() && (
-            <Link
-              href="/admin/export"
-              className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-            >
-              Export
-            </Link>
-          )}
-        </div>
+        <AdminNav
+          current="profiles"
+          showImap={viewer.isAdmin}
+          showExport={viewer.discordUserId === operatorId()}
+          pendingCharges={pending}
+        />
 
-        <h1 className="mt-5 text-3xl font-black tracking-tight text-white">Profiles</h1>
+        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Profiles</h1>
         <p className="mt-2 text-sm text-[var(--color-muted)]">
           Signed in as {viewer.displayName}.{" "}
           {/* Says whose these are, because the export buttons below hand over exactly this
@@ -337,7 +318,9 @@ export default async function AdminProfilesPage({
         />
 
         {/* --- site picker --- */}
-        <div className="mt-8 flex flex-wrap items-center gap-2">
+        {/* The style guide's retailer filter, as on the member's Profiles page: the selected
+            one in a neutral fill with a short red underline, and the count a muted tally. */}
+        <div className={`${FILTER_GROUP} mt-8`}>
           {sites.map((s) => {
             const active = s.siteKey === siteKey;
             const label = siteStyle(s.siteKey).label;
@@ -348,21 +331,20 @@ export default async function AdminProfilesPage({
                 // the next. The search and the runner survive.
                 href={hrefFor({ site: s.siteKey, member: undefined })}
                 scroll={false}
-                className={
-                  "rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors " +
-                  (active
-                    ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-                    : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-                }
+                aria-current={active ? "page" : undefined}
+                className={`${FILTER} ${active ? FILTER_ON : FILTER_OFF}`}
               >
-                {label} <span className="text-[var(--color-muted)]">({s.count})</span>
+                {label}{" "}
+                <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
+                  {s.count}
+                </span>
               </Link>
             );
           })}
         </div>
 
         {/* --- site-wide export --- */}
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-4">
+        <div className={`${PANEL} mt-4 flex flex-wrap items-center gap-2 p-4`}>
           <span className="mr-1 text-sm text-[var(--color-fg)]">
             Export {whose} {style.label}:
           </span>
@@ -434,7 +416,7 @@ export default async function AdminProfilesPage({
             neither the roster nor the table below lists it, both being built from profiles.
             Its owner finishes it on their own Profiles page; this says who has not yet. */}
         {unfinished.length > 0 && (
-          <section className="mt-4 rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/10 p-4">
+          <section className="mt-4 rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/10 p-4">
             <h2 className="text-sm text-[var(--color-fg)]">
               <strong className="font-semibold">
                 {count(unfinished.length)} {style.label} {plural(unfinished.length, "login")}{" "}
@@ -462,10 +444,10 @@ export default async function AdminProfilesPage({
             )}
             {/* Scrolls rather than pushing the roster off the page: on the day Costco took
                 profiles, this was every Costco signup there was. */}
-            <div className="mt-3 max-h-72 overflow-auto rounded-lg border border-[var(--color-edge)] bg-[var(--color-surface)]">
+            <div className={`${PANEL} mt-3 max-h-72 overflow-auto`}>
               <table className="w-full min-w-[28rem] text-sm">
                 <thead>
-                  <tr className="border-b border-[var(--color-edge)] text-[11px] tracking-[0.1em] text-[var(--color-muted)] uppercase">
+                  <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
                     <th className={cell}>Member</th>
                     <th className={cell}>Login</th>
                     {viewer.isAdmin && <th className={cell}>Runner</th>}
@@ -481,7 +463,7 @@ export default async function AdminProfilesPage({
                         <span className="break-all text-[var(--color-fg)]">{u.email}</span>
                         {!u.active && (
                           <span className="mt-1 flex">
-                            <Tag>disabled</Tag>
+                            <Status tone="neutral">Disabled</Status>
                           </span>
                         )}
                       </td>
@@ -515,7 +497,7 @@ export default async function AdminProfilesPage({
           {changeFilter && <input type="hidden" name="changes" value={changeFilter} />}
           {runnerParam && <input type="hidden" name="runner" value={runnerParam} />}
           <div>
-            <label htmlFor="q" className="mb-1 block text-xs font-medium text-[var(--color-muted)]">
+            <label htmlFor="q" className={LABEL}>
               Search {style.label} {noun}s
             </label>
             <input
@@ -525,17 +507,14 @@ export default async function AdminProfilesPage({
               // A login has an email and nothing else, so offering "city, phone" there
               // would advertise fields the matcher has no columns for.
               placeholder={usesProfiles ? "name, email, city, phone" : "email"}
-              className={`${field} w-64`}
+              className={`${FIELD} w-64`}
             />
           </div>
           <div>
-            <label
-              htmlFor="status"
-              className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-            >
+            <label htmlFor="status" className={LABEL}>
               Show
             </label>
-            <select id="status" name="status" defaultValue={filter.status} className={field}>
+            <select id="status" name="status" defaultValue={filter.status} className={FIELD}>
               {PROFILE_STATUSES.map((s) => (
                 <option key={s.key} value={s.key}>
                   {s.label}
@@ -543,17 +522,16 @@ export default async function AdminProfilesPage({
               ))}
             </select>
           </div>
-          <button
-            type="submit"
-            className="rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50"
-          >
+          {/* The full-size outline, not _SM: it shares a bottom edge with the fields, and
+              BUTTON_OUTLINE is their height. */}
+          <button type="submit" className={BUTTON_OUTLINE}>
             Apply
           </button>
           {filtering && (
             <Link
               href={hrefFor({ q: undefined, status: undefined })}
               scroll={false}
-              className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+              className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 py-2 sm:min-h-0`}
             >
               Clear
             </Link>
@@ -598,7 +576,7 @@ export default async function AdminProfilesPage({
           {/* --- member detail --- */}
           <div>
             {!selectedMember ? (
-              <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-12 text-center text-sm text-[var(--color-muted)]">
+              <p className={`${PANEL} px-5 py-12 text-center text-sm text-[var(--color-muted)]`}>
                 {memberOutOfView
                   ? `That member has no ${style.label} ${noun}s in this view.`
                   : `Pick a member to see their ${noun}s.`}
@@ -606,7 +584,7 @@ export default async function AdminProfilesPage({
             ) : (
               <>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-lg font-bold text-white">
+                  <h2 className="text-base font-semibold text-white">
                     {selectedMember.username}
                     <span className="ml-2 text-sm font-normal text-[var(--color-muted)]">
                       {/* Says what it is showing when that is a subset. A search result
@@ -672,7 +650,7 @@ export default async function AdminProfilesPage({
                     {usesEmailCodes && (
                       <Link
                         href={`/admin/imap?member=${selectedMember.discordUserId}`}
-                        className="rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50"
+                        className={BUTTON_OUTLINE_SM}
                       >
                         App passwords
                       </Link>
@@ -681,7 +659,9 @@ export default async function AdminProfilesPage({
                 </div>
 
                 {held.rows.length === 0 ? (
-                  <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-12 text-center text-sm text-[var(--color-muted)]">
+                  <p
+                    className={`${PANEL} px-5 py-12 text-center text-sm text-[var(--color-muted)]`}
+                  >
                     {held.total === 0
                       ? `No ${style.label} ${noun}s for this member.`
                       : `None of their ${held.total} ${style.label} ${plural(
@@ -692,10 +672,10 @@ export default async function AdminProfilesPage({
                 ) : !usesProfiles ? (
                   /* A login has one column of substance, so it gets its own narrow table
                      rather than the profile table with four empty columns in it. */
-                  <div className="overflow-x-auto rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+                  <div className={`${PANEL} overflow-x-auto`}>
                     <table className="w-full min-w-[28rem] text-sm">
                       <thead>
-                        <tr className="border-b border-[var(--color-edge)] text-[11px] tracking-[0.1em] text-[var(--color-muted)] uppercase">
+                        <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
                           <th className={cell}>Login</th>
                           {/* Dropped entirely rather than left empty where no code is ever
                               read -- as on Costco while it was login-only, when the operator
@@ -710,15 +690,15 @@ export default async function AdminProfilesPage({
                           <tr key={l.id} className={l.active ? "" : "opacity-50"}>
                             <td className={cell}>
                               <span className="font-medium break-all text-white">{l.email}</span>
-                              <span className="mt-1 flex flex-wrap gap-1">
-                                {!l.active && <Tag>disabled</Tag>}
+                              <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                                {!l.active && <Status tone="neutral">Disabled</Status>}
                                 {/* The export skips a passwordless row rather than writing
                                     "email:" with nothing after it, so this is the only
                                     place that absence is visible. */}
-                                {!l.hasPassword && <Tag tone="warn">no password</Tag>}
+                                {!l.hasPassword && <Status tone="warn">No password</Status>}
                                 {/* Warn, not neutral: this login signs in fine and then
                                     fails the order that asks for a code it hasn't got. */}
-                                {storesCardCvv && !l.hasCvv && <Tag tone="warn">no CVV</Tag>}
+                                {storesCardCvv && !l.hasCvv && <Status tone="warn">No CVV</Status>}
                               </span>
                             </td>
                             {usesEmailCodes && (
@@ -749,14 +729,14 @@ export default async function AdminProfilesPage({
                     </table>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+                  <div className={`${PANEL} overflow-x-auto`}>
                     <table
                       className={
                         "w-full text-sm " + (viewer.isAdmin ? "min-w-[62rem]" : "min-w-[52rem]")
                       }
                     >
                       <thead>
-                        <tr className="border-b border-[var(--color-edge)] text-[11px] tracking-[0.1em] text-[var(--color-muted)] uppercase">
+                        <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
                           <th className={cell}>Profile</th>
                           {/* "Account" is wrong on a guest-checkout retailer: the column holds
                               the email the order confirmation goes to, and there is no login
@@ -775,11 +755,13 @@ export default async function AdminProfilesPage({
                           <tr key={p.id} className={p.active ? "" : "opacity-50"}>
                             <td className={cell}>
                               <span className="font-medium text-white">{p.name}</span>
-                              <span className="mt-1 flex flex-wrap gap-1">
-                                {!p.active && <Tag>disabled</Tag>}
-                                {p.onBackup && <Tag>backup bot</Tag>}
+                              <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                                {!p.active && <Status tone="neutral">Disabled</Status>}
+                                {p.onBackup && <Status tone="neutral">Backup bot</Status>}
                                 {/* Which of the two exports it goes out in. */}
-                                {membership && p.hasMembership && <Tag>{membership.short}</Tag>}
+                                {membership && p.hasMembership && (
+                                  <Status tone="neutral">{membership.short}</Status>
+                                )}
                               </span>
                             </td>
                             <td className={cell}>
@@ -803,23 +785,19 @@ export default async function AdminProfilesPage({
                             </td>
                             <td className={cell}>
                               <span className="text-[var(--color-fg)]">{p.cardLabel}</span>
-                              <span
-                                className={
-                                  "mt-0.5 block text-xs " +
-                                  (p.cardExpired
-                                    ? "text-[var(--color-brand)]"
-                                    : "text-[var(--color-muted)]")
-                                }
-                              >
-                                exp {p.cardExpiry}
-                                {p.cardExpired && " · expired"}
+                              {/* The date stays muted metadata; an expired card adds a status
+                                  beside it -- a red dot and a word, since red text is too dark
+                                  to read at this size. */}
+                              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-muted)]">
+                                Exp {p.cardExpiry}
+                                {p.cardExpired && <Status tone="brand">Expired</Status>}
                               </span>
                             </td>
                             <td className={cell}>
                               <span className="text-xs text-[var(--color-fg)]">{p.shipping}</span>
                               {p.billing && (
                                 <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
-                                  bills to {p.billing}
+                                  Bills to {p.billing}
                                 </span>
                               )}
                             </td>
@@ -889,44 +867,20 @@ function RunnerTabs({
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2">
       <span className="mr-1 text-xs font-medium text-[var(--color-muted)]">Runner</span>
-      {tabs.map((id) => (
-        <Link
-          key={id}
-          href={hrefFor(id)}
-          scroll={false}
-          aria-current={id === active ? "page" : undefined}
-          className={
-            "rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors " +
-            (id === active
-              ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-              : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-          }
-        >
-          {id === viewerId ? "Mine" : id === EVERYONE ? "Everyone" : (names[id] ?? id)}
-        </Link>
-      ))}
+      <div className={FILTER_GROUP}>
+        {tabs.map((id) => (
+          <Link
+            key={id}
+            href={hrefFor(id)}
+            scroll={false}
+            aria-current={id === active ? "page" : undefined}
+            className={`${FILTER} ${id === active ? FILTER_ON : FILTER_OFF}`}
+          >
+            {id === viewerId ? "Mine" : id === EVERYONE ? "Everyone" : (names[id] ?? id)}
+          </Link>
+        ))}
+      </div>
     </div>
-  );
-}
-
-function Tag({
-  children,
-  tone = "neutral",
-}: {
-  children: React.ReactNode;
-  tone?: "neutral" | "warn";
-}) {
-  return (
-    <span
-      className={
-        "inline-flex items-center rounded-full px-2 py-1 text-[10px] leading-none font-medium tracking-wide uppercase " +
-        (tone === "warn"
-          ? "bg-[var(--color-warn)]/15 text-[var(--color-warn)]"
-          : "bg-[var(--color-elevated)] text-[var(--color-muted)]")
-      }
-    >
-      {children}
-    </span>
   );
 }
 
@@ -950,7 +904,9 @@ function ExportLink({
       <a
         aria-disabled="true"
         title={disabledReason}
-        className="cursor-not-allowed rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-muted)] opacity-50"
+        // The live button's own classes, dimmed the way a disabled button is, so the pair
+        // keeps one shape. Opacity rather than a muted colour: the constant owns the colour.
+        className={`${BUTTON_OUTLINE_SM} cursor-not-allowed opacity-60`}
       >
         {label}
       </a>
@@ -961,7 +917,7 @@ function ExportLink({
       href={href}
       // Plain anchor, not a Link: this is a file download, not a route transition.
       download
-      className="rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50"
+      className={BUTTON_OUTLINE_SM}
     >
       {label}
     </a>

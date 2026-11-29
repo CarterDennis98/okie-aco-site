@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { Status } from "@/components/ui/status";
+import { BUTTON_QUIET } from "@/components/ui/styles";
 
 /**
  * Reveal-on-click for a stored app password.
@@ -72,11 +74,13 @@ export function RevealAppPassword({
 
   if (!usesEmailCodes) return null;
 
+  // A warning, so the style guide's warning shape: a 12px sentence-case word beside an amber
+  // dot. It used to be a 10px uppercase pill, the same shape as the row's buttons.
   if (mailbox === null) {
     return (
-      <span className="inline-flex items-center rounded-full bg-[var(--color-warn)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-warn)] uppercase">
-        no app password
-      </span>
+      <Status tone="warn" className={compact ? "mt-1" : ""}>
+        No app password
+      </Status>
     );
   }
 
@@ -109,28 +113,29 @@ export function RevealAppPassword({
     return (
       <span
         className={
-          compact ? "mt-1 flex flex-wrap items-center gap-1.5" : "flex flex-wrap items-center gap-2"
+          // Fades in: the password replacing its button is the moment to notice.
+          (compact
+            ? "mt-1 flex flex-wrap items-center gap-1.5"
+            : "flex flex-wrap items-center gap-2") + " motion-safe:animate-fade-in"
         }
       >
         {forwarded && (
-          <span className="max-w-full truncate text-[11px] text-[var(--color-muted)]">
-            {mailbox}
-          </span>
+          <span className="max-w-full truncate text-xs text-[var(--color-muted)]">{mailbox}</span>
         )}
-        <code className="max-w-full rounded bg-[var(--color-elevated)] px-2 py-1 font-mono text-xs break-all text-[var(--color-fg)] select-all">
+        <code className="max-w-full rounded-control bg-[var(--color-elevated)] px-2 py-1 font-mono text-xs break-all text-[var(--color-fg)] select-all">
           {value}
         </code>
         <button
           type="button"
           onClick={copy}
-          className="inline-flex min-h-11 items-center rounded px-2.5 py-1 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:px-1.5"
+          className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2.5 py-1 sm:min-h-0 sm:px-1.5`}
         >
           {copied ? "Copied" : "Copy"}
         </button>
         <button
           type="button"
           onClick={() => setValue(null)}
-          className="inline-flex min-h-11 items-center rounded px-2.5 py-1 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:px-1.5"
+          className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2.5 py-1 sm:min-h-0 sm:px-1.5`}
         >
           Hide
         </button>
@@ -151,22 +156,22 @@ export function RevealAppPassword({
         // flex item and so cannot shrink below it -- the whole page scrolled sideways.
         <span
           title={`Codes for this address arrive in ${mailbox}, which has the app password`}
-          className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-[var(--color-elevated)] px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-muted)] uppercase"
+          className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs text-[var(--color-muted)]"
         >
           <span aria-hidden>↳</span>
-          <span className="shrink-0">forwards to</span>
-          <span className="min-w-0 truncate">{mailbox}</span>
+          <span className="shrink-0">Forwards to</span>
+          <span className="min-w-0 truncate text-[var(--color-fg)]">{mailbox}</span>
         </span>
       )}
       <button
         type="button"
         onClick={reveal}
         disabled={pending}
-        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1 text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:border-[var(--color-brand)]/50 hover:text-[var(--color-fg)] disabled:opacity-50 sm:min-h-0 sm:px-2"
+        className={`${BUTTON_QUIET} -ml-2 inline-flex min-h-11 items-center px-2 py-1 sm:min-h-0`}
       >
         {pending ? "Revealing…" : forwarded ? "Show inbox password" : "Show app password"}
       </button>
-      {error && <span className="text-[11px] text-[var(--color-warn)]">{error}</span>}
+      {error && <span className="text-xs text-[var(--color-warn)]">{error}</span>}
     </span>
   );
 }

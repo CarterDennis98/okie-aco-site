@@ -20,7 +20,7 @@ export function LegalPage({
       <SiteHeader />
 
       <main className="mx-auto max-w-2xl px-5 py-14 sm:py-20">
-        <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">{title}</h1>
         <p className="mt-2 text-sm text-[var(--color-muted)]">Last updated {lastUpdated}</p>
 
         <div

@@ -4,6 +4,7 @@ import { EmailCredentials } from "@/components/vault/email-credentials";
 import { ImportProfiles } from "@/components/vault/import-profiles";
 import { SiteSwitcher } from "@/components/vault/site-switcher";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { PANEL } from "@/components/ui/styles";
 import { getAddressBook } from "@/db/queries/address-book";
 import { getProfileActivity } from "@/db/queries/profile-activity";
 import {
@@ -85,7 +86,7 @@ export default async function ProfilesPage() {
           ← Dashboard
         </Link>
 
-        <h1 className="mt-5 text-3xl font-black tracking-tight text-white">Profiles</h1>
+        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Profiles</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
           The accounts and checkout details we use on your behalf. Keep these current and you never
           have to send updated card or address details again.
@@ -97,7 +98,7 @@ export default async function ProfilesPage() {
             "On screen", not "ever": a member's own AYCD export does hand their cards back, in
             a file, so the sentence that used to say "here or anywhere else" stopped being
             true when that shipped. */}
-        <p className="mt-4 max-w-2xl rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-muted)]">
+        <p className={`${PANEL} mt-4 max-w-2xl px-4 py-3 text-sm text-[var(--color-muted)]`}>
           Card numbers, security codes, and passwords are encrypted the moment you save them and{" "}
           <strong className="text-[var(--color-fg)]">never shown back to you on screen</strong>.
           You&rsquo;ll see the card brand and last four digits; to change a card, just enter the new

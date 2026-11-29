@@ -3,6 +3,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ChangeSummary, CopyButton } from "@/components/export/shikari-summary";
+import { LeadDot, Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  PANEL,
+  TABLE_HEAD,
+} from "@/components/ui/styles";
 import { MISC_LINE } from "@/lib/products/misc-line";
 import type { TableDiff } from "@/lib/shikari/diff";
 import { summaryText } from "@/lib/shikari/summary";
@@ -46,11 +54,6 @@ export type BuiltInstance = {
   bytes: Uint8Array | null;
   error: string | null;
 };
-
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
 
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
@@ -100,9 +103,14 @@ function Names({
       : tone === "muted"
         ? "text-[var(--color-muted)]"
         : "text-[var(--color-fg)]";
+  // Amber means something taken out, or missing from the backup: a warning, so it gets a
+  // warning's dot as well as its colour.
   return (
-    <p className={color}>
-      <span className="font-medium">{label}:</span> {items.join(", ")}
+    <p className={`flex gap-1.5 ${color}`}>
+      {tone === "warn" && <LeadDot tone="warn" />}
+      <span className="min-w-0">
+        <span className="font-medium">{label}:</span> {items.join(", ")}
+      </span>
     </p>
   );
 }
@@ -120,7 +128,7 @@ function profileLines(lines: ProfileLine[]) {
 }
 
 function watchSummary(lists: WatchList[], names: Record<string, string>) {
-  if (lists.length === 0) return <p className="text-[var(--color-muted)]">none</p>;
+  if (lists.length === 0) return <p className="text-[var(--color-muted)]">None</p>;
   return (
     <ol className="list-inside list-decimal space-y-0.5">
       {lists.map((list, i) => (
@@ -384,7 +392,7 @@ function MiscWarnings({ built }: { built: BuiltInstance[] }) {
   return (
     <div
       role="alert"
-      className="rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm"
+      className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm"
     >
       {tasks > 0 && (
         <>
@@ -422,10 +430,10 @@ function InstanceReview({
   const r = built.report;
 
   return (
-    <section className="rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-5 sm:p-6">
+    <section className={`${PANEL} p-5 sm:p-6`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold text-white">Instance {built.position}</h3>
+          <h3 className="text-base font-semibold text-white">Instance {built.position}</h3>
           <p className="text-xs text-[var(--color-muted)]">
             From {built.sourceName} · {n(built.profiles, "profile")} from the vault
             {r?.version ? ` · Shikari ${r.version}` : ""}
@@ -444,7 +452,7 @@ function InstanceReview({
           {r && <MiscNote built={built} report={r} />}
         </div>
         {done && built.bytes && (
-          <button type="button" onClick={onDownload} className={secondary}>
+          <button type="button" onClick={onDownload} className={BUTTON_OUTLINE}>
             Download again
           </button>
         )}
@@ -453,7 +461,7 @@ function InstanceReview({
       {built.error && (
         <p
           role="alert"
-          className="mt-3 rounded-lg border border-[var(--color-brand)]/50 bg-[var(--color-brand)]/10 px-3 py-2 text-sm"
+          className="mt-3 rounded-panel border border-[var(--color-brand)]/50 bg-[var(--color-brand)]/10 px-3 py-2 text-sm"
         >
           {built.error} This backup won&rsquo;t be exported.
         </p>
@@ -461,7 +469,7 @@ function InstanceReview({
       {built.forbidden.length > 0 && (
         <p
           role="alert"
-          className="mt-3 rounded-lg border border-[var(--color-brand)]/50 bg-[var(--color-brand)]/10 px-3 py-2 text-sm"
+          className="mt-3 rounded-panel border border-[var(--color-brand)]/50 bg-[var(--color-brand)]/10 px-3 py-2 text-sm"
         >
           The rebuilt file changed {built.forbidden.join(", ")}, which no export may touch, so it
           won&rsquo;t be offered. This is a bug — nothing was downloaded.
@@ -471,7 +479,7 @@ function InstanceReview({
       {r && (
         <div className="mt-4 space-y-3">
           {r.warnings.length > 0 && (
-            <ul className="space-y-1 rounded-lg border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-xs text-[var(--color-fg)]">
+            <ul className="space-y-1 rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-xs text-[var(--color-fg)]">
               {r.warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
@@ -481,9 +489,7 @@ function InstanceReview({
           {done ? (
             // Downloaded: the summary is the point now, and the rest is there if it's wanted.
             <details>
-              <summary className="cursor-pointer text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)]">
-                Full review
-              </summary>
+              <summary className={`${BUTTON_QUIET} cursor-pointer`}>Full review</summary>
               <ReviewDetails built={built} report={r} />
             </details>
           ) : (
@@ -637,12 +643,14 @@ function ReviewDetails({ built, report: r }: { built: BuiltInstance; report: Bui
         <div className="mt-2 overflow-x-auto">
           <table className="w-full min-w-[28rem] text-xs tabular-nums">
             <thead>
-              <tr className="text-left text-[var(--color-muted)]">
-                <th className="py-1 pr-3 font-medium">Table</th>
-                <th className="py-1 pr-3 font-medium">Rows</th>
-                <th className="py-1 pr-3 font-medium">Added</th>
-                <th className="py-1 pr-3 font-medium">Changed</th>
-                <th className="py-1 font-medium">Removed</th>
+              {/* The counts are right-aligned so their digits line up, with the gutter on
+                  their left. Each <th> restates the row's weight: browsers set th to bold. */}
+              <tr className={`${TABLE_HEAD} text-left`}>
+                <th className="py-1 pr-3 font-semibold">Table</th>
+                <th className="py-1 pl-3 text-right font-semibold">Rows</th>
+                <th className="py-1 pl-3 text-right font-semibold">Added</th>
+                <th className="py-1 pl-3 text-right font-semibold">Changed</th>
+                <th className="py-1 pl-3 text-right font-semibold">Removed</th>
               </tr>
             </thead>
             <tbody>
@@ -654,13 +662,13 @@ function ReviewDetails({ built, report: r }: { built: BuiltInstance; report: Bui
                     className={touched ? "text-[var(--color-fg)]" : "text-[var(--color-muted)]/70"}
                   >
                     <td className="py-0.5 pr-3">{d.table}</td>
-                    <td className="py-0.5 pr-3">
+                    <td className="py-0.5 pl-3 text-right">
                       {d.before.toLocaleString("en-US")}
                       {d.after !== d.before && ` → ${d.after.toLocaleString("en-US")}`}
                     </td>
-                    <td className="py-0.5 pr-3">{d.added || ""}</td>
-                    <td className="py-0.5 pr-3">{d.changed || ""}</td>
-                    <td className="py-0.5">{d.removed || ""}</td>
+                    <td className="py-0.5 pl-3 text-right">{d.added || ""}</td>
+                    <td className="py-0.5 pl-3 text-right">{d.changed || ""}</td>
+                    <td className="py-0.5 pl-3 text-right">{d.removed || ""}</td>
                   </tr>
                 );
               })}
@@ -698,7 +706,7 @@ export function ShikariReview({
       {raffleGaps.length > 0 && (
         <div
           role="alert"
-          className="rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm"
+          className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm"
         >
           <p className="font-semibold text-white">
             Some raffle entries aren&rsquo;t on any instance in this export.
@@ -722,7 +730,7 @@ export function ShikariReview({
       {done ? (
         <div
           role="status"
-          className="rounded-xl border border-[var(--color-good)]/40 bg-[var(--color-good)]/5 px-4 py-3 text-sm"
+          className="rounded-panel border border-[var(--color-good)]/40 bg-[var(--color-good)]/5 px-4 py-3 text-sm"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p className="font-semibold text-white">
@@ -748,7 +756,7 @@ export function ShikariReview({
           </p>
         </div>
       ) : (
-        <div className="rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm">
+        <div className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm">
           <p className="font-semibold text-white">Review before anything downloads.</p>
           <p className="mt-1 text-[var(--color-muted)]">
             This is exactly what each backup will hold. Nothing has been saved anywhere yet, and
@@ -763,26 +771,26 @@ export function ShikariReview({
 
       <div className="flex flex-wrap items-center gap-3">
         {done ? (
-          <button type="button" onClick={onStartOver} className={secondary}>
+          <button type="button" onClick={onStartOver} className={BUTTON_OUTLINE}>
             Start over
           </button>
         ) : (
           <>
-            <button type="button" onClick={onBack} className={secondary}>
+            <button type="button" onClick={onBack} className={BUTTON_OUTLINE}>
               Back to setup
             </button>
             <button
               type="button"
               onClick={onConfirm}
               disabled={ready.length === 0}
-              className={primary}
+              className={BUTTON_PRIMARY}
             >
               Confirm and download {n(ready.length, "backup")}
             </button>
             {blocked > 0 && (
-              <p className="text-xs text-[var(--color-warn)]">
+              <Status tone="warn">
                 {n(blocked, "instance")} can&rsquo;t be exported — see above.
-              </p>
+              </Status>
             )}
           </>
         )}

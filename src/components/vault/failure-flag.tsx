@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { flagLabel, type FailureFlag } from "@/lib/vault/failure-flags";
-import { FAILURE_CHIP, failureDetail } from "@/components/vault/failure-styles";
+import { StatusDot } from "@/components/ui/status";
+import { FAILURE_CHIP, FAILURE_TONE, failureDetail } from "@/components/vault/failure-styles";
 
 /**
  * A failed-checkout flag on a profile, which explains itself on tap -- no hover on a phone, the
@@ -20,13 +21,13 @@ export function FailureChip({ flag }: { flag: FailureFlag }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         title={detail}
-        className={FAILURE_CHIP[flag.risk]}
+        className={`${FAILURE_CHIP[flag.risk]} transition-colors hover:text-white`}
       >
-        <span aria-hidden>⚠</span>
+        <StatusDot tone={FAILURE_TONE[flag.risk]} />
         {flagLabel(flag)}
       </button>
       {open && (
-        <span className="basis-full text-[11px] leading-snug font-normal text-[var(--color-muted)]">
+        <span className="basis-full text-xs leading-snug font-normal text-[var(--color-muted)] motion-safe:animate-fade-in">
           {detail}
         </span>
       )}

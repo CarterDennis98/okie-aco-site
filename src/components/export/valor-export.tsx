@@ -31,6 +31,8 @@ import {
   type ValorSummary,
 } from "@/lib/valor/summary";
 import type { MiscTaskLine, ValorProfileLine, ValorReport } from "@/lib/valor/types";
+import { LeadDot, Status } from "@/components/ui/status";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, PANEL } from "@/components/ui/styles";
 
 /**
  * The Valor export, start to finish, like the Shikari one beside it: add each instance's
@@ -60,10 +62,12 @@ type Built = {
   error: string | null;
 };
 
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
+/**
+ * The file input is sr-only inside its label, so the global focus ring would land on a 1px box
+ * nobody can see: the label shows the ring instead while its input has keyboard focus.
+ */
+const FILE_FOCUS =
+  "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--color-focus)]";
 
 const n = (count: number, one: string, many = `${one}s`) =>
   `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
@@ -219,14 +223,14 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
         <div className="flex flex-wrap items-center gap-3">
           {step === "review" ? (
             <>
-              <button type="button" onClick={() => setStep("setup")} className={secondary}>
+              <button type="button" onClick={() => setStep("setup")} className={BUTTON_OUTLINE}>
                 Back
               </button>
               <button
                 type="button"
                 onClick={confirm}
                 disabled={ready.length === 0}
-                className={primary}
+                className={BUTTON_PRIMARY}
               >
                 {ready.length === 0
                   ? "Nothing to download"
@@ -234,7 +238,7 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
               </button>
             </>
           ) : (
-            <button type="button" onClick={startOver} className={secondary}>
+            <button type="button" onClick={startOver} className={BUTTON_OUTLINE}>
               Start over
             </button>
           )}
@@ -263,11 +267,8 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
                 ?.count ?? 0)
             : 0;
         return (
-          <section
-            key={position}
-            className="rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-5 sm:p-6"
-          >
-            <h3 className="text-lg font-bold text-white">Instance {position}</h3>
+          <section key={position} className={`${PANEL} p-5 sm:p-6`}>
+            <h3 className="text-base font-semibold text-white">Instance {position}</h3>
             <p className="mt-1 text-sm text-[var(--color-muted)]">
               {position === 1
                 ? `Pokémon Center: the first ${FIRST_INSTANCE_CAP} main-bot and first ${FIRST_INSTANCE_CAP} backup-bot profiles, by name.`
@@ -304,19 +305,22 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
               </label>
             )}
             {leftInTarget > 0 && (
-              <p className="mt-2 text-xs text-[var(--color-warn)]">
-                &ldquo;{TARGET_TASK_GROUP}&rdquo; keeps its {n(leftInTarget, "task")} as they are.
-                If Shikari runs the {MISC_LINE} line this drop, don&rsquo;t start them here.
+              <p className="mt-2 flex gap-1.5 text-xs text-[var(--color-warn)]">
+                <LeadDot tone="warn" />
+                <span>
+                  &ldquo;{TARGET_TASK_GROUP}&rdquo; keeps its {n(leftInTarget, "task")} as they are.
+                  If Shikari runs the {MISC_LINE} line this drop, don&rsquo;t start them here.
+                </span>
               </p>
             )}
 
             <div className="mt-4">
+              {/* A field's #646464 edge, dashed to say "choose a file". It used to be red while
+                  empty, but red is kept for the one button that confirms. */}
               <label
                 className={
-                  "flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border border-dashed px-4 py-3 text-sm transition-colors " +
-                  (slots[position]
-                    ? "border-[var(--color-edge)] text-[var(--color-muted)]"
-                    : "border-[var(--color-brand)]/50 text-[var(--color-fg)] hover:bg-[var(--color-brand)]/5")
+                  `flex cursor-pointer flex-wrap items-center gap-3 rounded-control border border-dashed border-[var(--color-edge-strong)] px-4 py-3 text-sm transition-colors hover:bg-[var(--color-elevated)] ${FILE_FOCUS} ` +
+                  (slots[position] ? "text-[var(--color-muted)]" : "text-[var(--color-fg)]")
                 }
               >
                 <input
@@ -362,7 +366,8 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
       )}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={review} disabled={busy !== null} className={primary}>
+        {/* Red, as the setup's one confirmation: it builds the files the review shows. */}
+        <button type="button" onClick={review} disabled={busy !== null} className={BUTTON_PRIMARY}>
           {busy ?? "Review changes"}
         </button>
         {error && (
@@ -384,10 +389,17 @@ function BackupSummary({ summary }: { summary: ValorSummary }) {
       <div>
         <p className="font-medium text-[var(--color-muted)]">{title}</p>
         <ul className="mt-0.5 space-y-0.5">
+          {/* Whether the export touches a group is its status: a dot and a word. */}
           {lines.map((g) => (
-            <li key={g.name} className={g.managed ? "text-white" : "text-[var(--color-muted)]"}>
-              {g.name} · {g.count.toLocaleString("en-US")}
-              {g.managed ? " · rebuilt" : " · left as it is"}
+            <li key={g.name} className="flex flex-wrap items-center gap-x-2">
+              <span className={g.managed ? "text-white" : "text-[var(--color-muted)]"}>
+                {g.name} · {g.count.toLocaleString("en-US")}
+              </span>
+              {g.managed ? (
+                <Status tone="good">Rebuilt</Status>
+              ) : (
+                <Status tone="neutral">Left as it is</Status>
+              )}
             </li>
           ))}
         </ul>
@@ -398,15 +410,18 @@ function BackupSummary({ summary }: { summary: ValorSummary }) {
       {summary.problems.length > 0 && (
         <p
           role="alert"
-          className="rounded-lg border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-sm text-[var(--color-warn)]"
+          className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-sm text-[var(--color-warn)]"
         >
           This backup can&rsquo;t be exported as it is: {summary.problems.join("; ")}.
         </p>
       )}
       {summary.otherVersion && (
-        <p className="text-[var(--color-warn)]">
-          Valor {summary.version} — the export was built against Valor 3.0. Check the rebuilt file
-          in a spare Valor first.
+        <p className="flex gap-1.5 text-[var(--color-warn)]">
+          <LeadDot tone="warn" />
+          <span>
+            Valor {summary.version} — the export was built against Valor 3.0. Check the rebuilt file
+            in a spare Valor first.
+          </span>
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-3">
@@ -475,11 +490,16 @@ function Lines({
       ))}
     </ul>
   );
+  // Amber means profiles taken out or skipped: a warning, so the heading gets a warning's dot
+  // as well as its colour.
   if (lines.length <= LISTED) {
     return (
       <div>
-        <p className={`font-medium ${color}`}>
-          {label} ({lines.length})
+        <p className={`flex gap-1.5 font-medium ${color}`}>
+          {tone === "warn" && <LeadDot tone="warn" />}
+          <span className="min-w-0">
+            {label} ({lines.length})
+          </span>
         </p>
         {list}
       </div>
@@ -494,17 +514,20 @@ function Lines({
   }
   return (
     <div>
-      <p className={`font-medium ${color}`}>
-        {label} ({lines.length})
-        {counts.size > 0 && (
-          <span className="font-normal text-[var(--color-muted)]">
-            {" "}
-            — {[...counts].map(([key, count]) => `${key} ×${count}`).join(" · ")}
-          </span>
-        )}
+      <p className={`flex gap-1.5 font-medium ${color}`}>
+        {tone === "warn" && <LeadDot tone="warn" />}
+        <span className="min-w-0">
+          {label} ({lines.length})
+          {counts.size > 0 && (
+            <span className="font-normal text-[var(--color-muted)]">
+              {" "}
+              — {[...counts].map(([key, count]) => `${key} ×${count}`).join(" · ")}
+            </span>
+          )}
+        </span>
       </p>
       <details className="mt-0.5">
-        <summary className="cursor-pointer text-[var(--color-muted)]">Every name</summary>
+        <summary className={`${BUTTON_QUIET} cursor-pointer`}>Every name</summary>
         {list}
       </details>
     </div>
@@ -527,9 +550,13 @@ function Names({
       : tone === "muted"
         ? "text-[var(--color-muted)]"
         : "text-[var(--color-fg)]";
+  // Amber is a warning -- something removed, or missing -- so it gets the dot too, as in Lines.
   return (
-    <p className={color}>
-      <span className="font-medium">{label}:</span> {items.join(", ")}
+    <p className={`flex gap-1.5 ${color}`}>
+      {tone === "warn" && <LeadDot tone="warn" />}
+      <span className="min-w-0">
+        <span className="font-medium">{label}:</span> {items.join(", ")}
+      </span>
     </p>
   );
 }
@@ -551,10 +578,10 @@ function InstanceReview({
       : lines.map((t) => `${t.skus.map(name).join(", ")} ×${t.qty}`).join(" · ");
 
   return (
-    <section className="rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-5 sm:p-6">
+    <section className={`${PANEL} p-5 sm:p-6`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold text-white">Instance {built.position}</h3>
+          <h3 className="text-base font-semibold text-white">Instance {built.position}</h3>
           <p className="text-xs text-[var(--color-muted)]">
             From {built.sourceName}
             {r ? ` · Valor ${r.version}` : ""}
@@ -565,7 +592,7 @@ function InstanceReview({
           </p>
         </div>
         {done && built.file && (
-          <button type="button" onClick={onDownload} className={secondary}>
+          <button type="button" onClick={onDownload} className={BUTTON_OUTLINE}>
             Download again
           </button>
         )}
@@ -574,7 +601,7 @@ function InstanceReview({
       {built.error && (
         <p
           role="alert"
-          className="mt-3 rounded-lg border border-[var(--color-brand)]/50 bg-[var(--color-brand)]/10 px-3 py-2 text-sm"
+          className="mt-3 rounded-panel border border-[var(--color-brand)]/50 bg-[var(--color-brand)]/10 px-3 py-2 text-sm"
         >
           {built.error} This backup won&rsquo;t be exported.
         </p>
@@ -583,7 +610,7 @@ function InstanceReview({
       {r && (
         <div className="mt-4">
           {r.warnings.length > 0 && (
-            <ul className="mb-3 space-y-1 rounded-lg border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-sm text-[var(--color-warn)]">
+            <ul className="mb-3 space-y-1 rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-sm text-[var(--color-warn)]">
               {r.warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
@@ -628,8 +655,11 @@ function InstanceReview({
               <Names label="Added for" items={g.added} />
               <Names label="Removed" items={g.removed} tone="warn" />
               {g.copiedFrom && (
-                <p className="text-[var(--color-warn)]">
-                  New tasks copy their settings from {g.copiedFrom}, which stays in the group.
+                <p className="flex gap-1.5 text-[var(--color-warn)]">
+                  <LeadDot tone="warn" />
+                  <span>
+                    New tasks copy their settings from {g.copiedFrom}, which stays in the group.
+                  </span>
                 </p>
               )}
               {g.untouched > 0 && (

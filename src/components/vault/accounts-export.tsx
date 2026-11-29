@@ -19,6 +19,11 @@ import {
  *
  * Nothing here decides what may be exported. The route checks who is asking, and refuses a
  * separator it doesn't know.
+ *
+ * Drawn as one outlined tool -- BUTTON_OUTLINE_SM's edge, corner, type and neutral hover
+ * (components/ui/styles.ts) -- with the select as a segment of it behind a divider. Each half
+ * rounds its own outer corners rather than the box clipping them with overflow-hidden, which
+ * also clipped the focus ring off both halves.
  */
 
 const { useChoice: useAccountFormat, save: saveAccountFormat } = rememberedPerSite(
@@ -36,7 +41,7 @@ export function AccountsExport({
   href: string;
   siteKey: string;
   label: string;
-  /** The bulk bar's smaller size. */
+  /** The bulk bar's version: a phone-sized touch height, and a surface fill to sit on its tint. */
   compact?: boolean;
 }) {
   const format = useAccountFormat(siteKey, DEFAULT_ACCOUNT_FORMAT);
@@ -46,8 +51,8 @@ export function AccountsExport({
   return (
     <span
       className={
-        "inline-flex items-stretch overflow-hidden rounded-lg border border-[var(--color-edge)] font-medium transition-colors focus-within:border-[var(--color-brand)]/50 hover:border-[var(--color-brand)]/50 " +
-        (compact ? "bg-[var(--color-surface)] text-[11px]" : "text-sm")
+        "inline-flex items-stretch rounded-control border border-[var(--color-edge-strong)] " +
+        (compact ? "bg-[var(--color-surface)]" : "")
       }
     >
       <a
@@ -55,12 +60,13 @@ export function AccountsExport({
         // Plain anchor with `download`, not a Link: this is a file, not a route transition.
         download
         className={
-          "inline-flex items-center text-[var(--color-fg)] " +
-          (compact ? "min-h-11 px-2.5 py-1 sm:min-h-0" : "px-3 py-1.5")
+          "inline-flex items-center rounded-l-control px-3 py-1.5 text-sm font-semibold text-[var(--color-fg)] transition-colors hover:bg-[var(--color-elevated)] hover:text-white " +
+          (compact ? "min-h-11 sm:min-h-0" : "")
         }
       >
         {label}
       </a>
+      {/* A field, so 16px on a phone like every other (FIELD). */}
       <select
         aria-label={`${label}: line format`}
         title="What your bot splits each line on. Remembered for this retailer, in this browser."
@@ -69,10 +75,7 @@ export function AccountsExport({
           const next = event.currentTarget.value;
           if (isAccountFormat(next)) saveAccountFormat(siteKey, next);
         }}
-        className={
-          "border-l border-[var(--color-edge)] bg-[var(--color-ink)] font-mono text-[var(--color-muted)] focus:text-[var(--color-fg)] focus:outline-none " +
-          (compact ? "px-1.5" : "px-2")
-        }
+        className="rounded-r-control border-l border-[var(--color-edge-strong)] bg-[var(--color-ink)] px-2 font-mono text-base font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] focus:text-[var(--color-fg)] sm:text-sm"
       >
         {ACCOUNT_FORMAT_KEYS.map((key) => (
           <option key={key} value={key}>

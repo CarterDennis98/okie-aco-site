@@ -1,4 +1,5 @@
 import { CheckoutsByProfile } from "@/components/checkouts-by-profile";
+import { Status } from "@/components/ui/status";
 import type { MemberDropCheckouts } from "@/db/queries/drop-checkouts";
 import { count, plural } from "@/lib/format";
 
@@ -28,7 +29,7 @@ function formatDate(date: Date): string {
 export function DropCheckouts({ data }: { data: MemberDropCheckouts }) {
   if (data.drops.length === 0) {
     return (
-      <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted)]">
+      <p className="rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted)]">
         No checkouts on your profiles yet.
       </p>
     );
@@ -36,7 +37,7 @@ export function DropCheckouts({ data }: { data: MemberDropCheckouts }) {
 
   return (
     <>
-      <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+      <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)]">
         {data.drops.map((drop, index) => (
           <li key={drop.runId ?? "unbilled"}>
             <details className="group" open={index === 0}>
@@ -51,9 +52,9 @@ export function DropCheckouts({ data }: { data: MemberDropCheckouts }) {
                   <span className="block text-sm font-semibold text-white">
                     {drop.dropLabel}
                     {drop.runId === null && (
-                      <span className="ml-2 rounded-full bg-[var(--color-elevated)] px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-muted)] uppercase">
-                        unbilled
-                      </span>
+                      <Status tone="neutral" className="ml-2">
+                        Unbilled
+                      </Status>
                     )}
                   </span>
                   <span className="mt-1 block text-xs text-[var(--color-muted)]">

@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import Image from "next/image";
 import { connection } from "next/server";
+import { SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 
 /**
  * Member hauls, from the success channel.
@@ -67,8 +68,8 @@ export async function MemberSuccess() {
       {/* Same heading treatment as the other sections. Repeated rather than shared,
           matching SupportedSites -- the page's own SectionHeading is local to it, and
           this section has to be able to render nothing, heading included. */}
-      <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-        <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+      <h2 className={`${SECTION_TITLE} mb-4`}>
+        <span aria-hidden className={SECTION_BAR} />
         Member success
       </h2>
       <p className="mb-5 max-w-2xl text-sm text-[var(--color-muted)]">
@@ -81,7 +82,8 @@ export async function MemberSuccess() {
         {images.map(({ file, caption }, index) => (
           <li
             key={file}
-            className="relative aspect-square overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]"
+            // `reveal`: rises as it scrolls into view (globals.css).
+            className="reveal relative aspect-square overflow-hidden rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)]"
           >
             <Image
               src={`/success/${file}`}

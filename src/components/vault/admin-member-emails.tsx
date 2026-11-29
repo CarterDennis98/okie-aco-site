@@ -8,6 +8,7 @@ import {
   revealAppPasswordForAdmin,
   type RevealAllResult,
 } from "@/lib/vault/admin-actions";
+import { BUTTON_OUTLINE_SM, BUTTON_QUIET, PANEL } from "@/components/ui/styles";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 
 /**
@@ -26,18 +27,20 @@ import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 /** Matches RevealAppPassword. A password left on a switched tab is the realistic leak. */
 const HIDE_AFTER_MS = 60_000;
 
+/**
+ * Which retailers an account serves, as quiet names in the shared SiteChip's type
+ * (components/site-chip.tsx). They were grey pills; a pill is for a switch or a count, and
+ * these only name something. No logo: logos are resolved on the server and this list is
+ * client-side, and SiteChip's fallback monogram on every retailer would be louder than the
+ * pills were.
+ */
 function SiteChips({ siteKeys }: { siteKeys: string[] }) {
+  if (siteKeys.length === 0) return null;
   return (
-    <>
-      {siteKeys.map((key) => (
-        <span
-          key={key}
-          className="inline-flex items-center rounded-full bg-[var(--color-elevated)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-[var(--color-muted)]"
-        >
-          {siteStyle(key).label}
-        </span>
-      ))}
-    </>
+    <span className="text-xs font-medium text-[var(--color-muted)]">
+      <span aria-hidden>· </span>
+      {siteKeys.map((key) => siteStyle(key).label).join(", ")}
+    </span>
   );
 }
 
@@ -94,7 +97,7 @@ function RevealAll({ discordUserId, count }: { discordUserId: string; count: num
 
   if (result?.ok) {
     return (
-      <div className="mt-3 rounded-xl border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 p-4">
+      <div className="mt-3 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 p-4">
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span className="text-xs font-semibold text-white">
             {result.revealed.length} app password{result.revealed.length === 1 ? "" : "s"}
@@ -102,24 +105,24 @@ function RevealAll({ discordUserId, count }: { discordUserId: string; count: num
           <button
             type="button"
             onClick={copyAll}
-            className="inline-flex min-h-11 items-center text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
           >
             {copied ? "Copied" : "Copy all"}
           </button>
           <button
             type="button"
             onClick={() => setResult(null)}
-            className="inline-flex min-h-11 items-center text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
           >
             Hide
           </button>
-          <span className="text-[11px] text-[var(--color-muted)]">Hides itself in a minute.</span>
+          <span className="text-xs text-[var(--color-muted)]">Hides itself in a minute.</span>
         </div>
         <ul className="flex flex-col gap-1.5">
           {result.revealed.map((row) => (
             <li key={row.email} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               <span className="text-[var(--color-muted)]">{row.email}</span>
-              <code className="max-w-full rounded bg-[var(--color-elevated)] px-2 py-1 font-mono text-xs break-all text-[var(--color-fg)] select-all">
+              <code className="max-w-full rounded-control bg-[var(--color-elevated)] px-2 py-1 font-mono text-xs break-all text-[var(--color-fg)] select-all">
                 {row.value}
               </code>
             </li>
@@ -128,7 +131,7 @@ function RevealAll({ discordUserId, count }: { discordUserId: string; count: num
         {result.failed.length > 0 && (
           // Named, not counted. A row whose envelope won't open needs the member to
           // re-enter that specific password, so which one it was is the whole message.
-          <p className="mt-2 text-[11px] text-[var(--color-warn)]">
+          <p className="mt-2 text-xs text-[var(--color-warn)]">
             Could not decrypt: {result.failed.join(", ")} — needs re-entering.
           </p>
         )}
@@ -142,16 +145,16 @@ function RevealAll({ discordUserId, count }: { discordUserId: string; count: num
         type="button"
         onClick={revealAll}
         disabled={pending}
-        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60 sm:min-h-0"
+        className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {pending ? "Revealing…" : `Show all ${count} app password${count === 1 ? "" : "s"}`}
       </button>
       {result && !result.ok && (
-        <span role="alert" className="text-[11px] text-[var(--color-warn)]">
+        <span role="alert" className="text-xs text-[var(--color-warn)]">
           {result.error}
         </span>
       )}
-      <p className="text-[11px] text-[var(--color-muted)]">
+      <p className="text-xs text-[var(--color-muted)]">
         Every read is logged against your name and theirs.
       </p>
     </div>
@@ -182,12 +185,12 @@ export function AdminMemberEmailsPanel({
       </p>
 
       {mailboxes.length === 0 ? (
-        <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-8 text-center text-sm text-[var(--color-muted)]">
+        <p className={`${PANEL} px-5 py-8 text-center text-sm text-[var(--color-muted)]`}>
           No app passwords on file.
         </p>
       ) : (
         <>
-          <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+          <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
             {mailboxes.map((mailbox) => (
               <li key={mailbox.id} className="px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -219,7 +222,7 @@ export function AdminMemberEmailsPanel({
                     {mailbox.covers.map((account) => (
                       <li
                         key={account.email}
-                        className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-muted)]"
+                        className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-muted)]"
                       >
                         <span aria-hidden>↳</span>
                         <span className="break-all">{account.email}</span>
@@ -237,7 +240,7 @@ export function AdminMemberEmailsPanel({
       )}
 
       {uncovered.length > 0 && (
-        <div className="mt-4 rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 p-4">
+        <div className="mt-4 rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 p-4">
           <p className="text-xs text-[var(--color-fg)]">
             <span className="font-semibold text-[var(--color-warn)]">{uncovered.length}</span>{" "}
             retailer account{uncovered.length === 1 ? " has" : "s have"} nowhere to read a code
@@ -248,7 +251,7 @@ export function AdminMemberEmailsPanel({
             {uncovered.map((account) => (
               <li
                 key={account.email}
-                className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-muted)]"
+                className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-muted)]"
               >
                 <span className="break-all text-[var(--color-fg)]">{account.email}</span>
                 <SiteChips siteKeys={account.siteKeys} />

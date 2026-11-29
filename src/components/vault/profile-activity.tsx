@@ -48,8 +48,12 @@ const KIND: Record<ActivityKind, { icon: string; label: string; tone: string }> 
 
 /**
  * "12 checked out · 2 cancelled · 1 failed" -- a profile's record since ACTIVITY_SINCE, which
- * opens its history. A chip like the others on the row, but a button: it is the way into the
- * detail. A zero cancelled or failed is left out; checked out is always said.
+ * opens its history. A zero cancelled or failed is left out; checked out is always said.
+ *
+ * Quiet like the statuses beside it -- 12px words, no pill, since pills are for switches and
+ * counts now -- but a button: it is the way into the detail. So it takes a neutral fill with
+ * the controls' 4px corner on hover, and keeps it while its history is open below. No dot:
+ * a dot would make a record read as one more state on a row that already has several.
  *
  * Words rather than a ✓ and a count: the row already carries a bare ✓ meaning "your change is
  * confirmed", and a second ✓ meaning something else would be read as the first. And the same
@@ -82,11 +86,10 @@ export function ActivityCount({
       title={`${said}. Tap for the history.`}
       className={
         // Wraps between its parts, never inside one: on a phone "2 checked out" broke as "2
-        // checked / out" beside the name.
-        "inline-flex min-h-6 flex-wrap items-center gap-x-1 gap-y-0.5 rounded-full px-2 py-1 text-[10px] leading-none font-medium tracking-wide uppercase tabular-nums transition-colors " +
-        (open
-          ? "bg-[var(--color-fg)]/15"
-          : "bg-[var(--color-elevated)] hover:bg-[var(--color-fg)]/10")
+        // checked / out" beside the name. The negative margin cancels the padding, so at rest
+        // the words keep the row's spacing and only the hover fill reaches past them.
+        "-mx-1.5 inline-flex min-h-6 flex-wrap items-center gap-x-1 gap-y-0.5 rounded-control px-1.5 py-1 text-xs leading-none font-medium tabular-nums transition-colors " +
+        (open ? "bg-[var(--color-elevated)]" : "hover:bg-[var(--color-elevated)]")
       }
     >
       <span className="whitespace-nowrap text-[var(--color-good)]">
@@ -137,13 +140,13 @@ function EventRow({ event }: { event: ActivityEvent }) {
           </span>
         )}
         {details.length > 0 && (
-          <span className="block text-[11px] text-[var(--color-muted)]">{details.join(" · ")}</span>
+          <span className="block text-xs text-[var(--color-muted)]">{details.join(" · ")}</span>
         )}
       </span>
       <time
         dateTime={event.at.toISOString()}
         title={relativeTime(event.at)}
-        className="shrink-0 text-[11px] text-[var(--color-muted)] tabular-nums"
+        className="shrink-0 text-xs text-[var(--color-muted)] tabular-nums"
       >
         {WHEN.format(event.at)}
       </time>
@@ -185,9 +188,9 @@ export function ProfileHistoryPanel({
   return (
     <div
       id={id}
-      className="basis-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)]/40 px-3 py-2.5"
+      className="basis-full rounded-panel border border-[var(--color-edge)] bg-[var(--color-ink)]/40 px-3 py-2.5 motion-safe:animate-reveal"
     >
-      <p className="text-[11px] text-[var(--color-muted)]">
+      <p className="text-xs text-[var(--color-muted)]">
         Since {ACTIVITY_SINCE_LABEL}:{" "}
         <span className="text-[var(--color-good)]">{activity.checkedOut} checked out</span>
         {activity.units > activity.checkedOut && ` (${activity.units} units)`}
@@ -223,7 +226,7 @@ export function ProfileHistoryPanel({
             ))}
           </ul>
           {history.total > history.events.length && (
-            <p className="mt-1.5 text-[11px] text-[var(--color-muted)]">
+            <p className="mt-1.5 text-xs text-[var(--color-muted)]">
               Showing the latest {history.events.length} of {history.total}.
             </p>
           )}

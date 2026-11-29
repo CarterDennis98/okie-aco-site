@@ -24,6 +24,18 @@ import {
 import { ProductEditor } from "@/components/products/product-editor";
 import { SetArranger } from "@/components/products/set-arranger";
 import { SetEditor } from "@/components/products/set-editor";
+import {
+  BUTTON_DANGER_SM,
+  BUTTON_OUTLINE_SM,
+  BUTTON_QUIET,
+  COUNT_NEUTRAL,
+  DOT,
+  FIELD,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+  STATUS_DOT,
+} from "@/components/ui/styles";
 
 /**
  * Target Products: every product, by set, and whether to be run for it.
@@ -123,8 +135,7 @@ function useFolded(store: ReturnType<typeof foldedStore>): Set<string> {
   }, [raw]);
 }
 
-const quiet =
-  "inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-40 sm:min-h-0 sm:py-1";
+const quiet = `${BUTTON_QUIET} inline-flex min-h-11 items-center px-2.5 sm:min-h-0 sm:py-1`;
 
 /**
  * A product just switched on: every profile, at its default qty -- the standard, or its limit
@@ -384,7 +395,7 @@ export function ProductPicker({
               onChange={(event) => setQuery(event.currentTarget.value)}
               placeholder="Search products, SKUs or sets"
               aria-label="Search products, SKUs or sets"
-              className="w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-2 text-base text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none sm:w-80 sm:text-sm"
+              className={`${FIELD} w-full sm:w-80`}
             />
             {searching ? (
               <span role="status" className="text-xs text-[var(--color-muted)]">
@@ -433,9 +444,10 @@ export function ProductPicker({
         : shown.map(setSection)}
 
       {admin && retiredShown.length > 0 && (
-        <details className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-3">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0">
-            Retired ({retiredShown.length})
+        <details className={`${PANEL} px-4 py-3`}>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0">
+            Retired {/* A small count, so one of the few pills left. */}
+            <span className={COUNT_NEUTRAL}>{retiredShown.length}</span>
           </summary>
           <ul className="mt-2 divide-y divide-[var(--color-edge)]">
             {retiredShown.map((product) => (
@@ -485,7 +497,7 @@ function LineSection({
   const listId = useId();
   return (
     <section>
-      <h2 className="border-b border-[var(--color-edge)] pb-2 text-xl font-black tracking-tight text-white">
+      <h2 className={`${SECTION_TITLE} border-b border-[var(--color-edge)] pb-2`}>
         <button
           type="button"
           onClick={() => onFold(!folded)}
@@ -533,7 +545,7 @@ function LineSection({
       </h2>
       {!folded && (
         // Stepped in, so its sets' chevrons sit under the line's name.
-        <div id={listId} className="mt-5 space-y-6 pl-3 sm:pl-8">
+        <div id={listId} className="mt-5 space-y-6 pl-3 sm:pl-8 motion-safe:animate-reveal">
           {children}
         </div>
       )}
@@ -596,7 +608,14 @@ function SetSection({
   return (
     <section className={folded ? undefined : "pb-4"}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <Heading className="min-w-0 text-lg font-bold tracking-tight text-white">
+        {/* A section title of its own (20px) until product lines step it down under theirs. */}
+        <Heading
+          className={
+            nested
+              ? "min-w-0 text-lg font-bold tracking-tight text-white"
+              : `${SECTION_TITLE} min-w-0`
+          }
+        >
           <button
             type="button"
             onClick={() => onFold(!folded)}
@@ -622,7 +641,7 @@ function SetSection({
                 strokeLinejoin="round"
               />
             </svg>
-            <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-[var(--color-brand)]" />
+            <span aria-hidden className={SECTION_BAR} />
             {logo && (
               // A plain <img>, as for products: see ProductImage. No backdrop: set logos are
               // cut out to sit on anything. Its name is beside it, so it says nothing itself.
@@ -673,7 +692,7 @@ function SetSection({
       {!folded && (
         <ul
           id={listId}
-          className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]"
+          className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden motion-safe:animate-reveal`}
         >
           {products.map((product) => {
             const choice = choices[product.id];
@@ -748,8 +767,10 @@ function SetSection({
                     </p>
                   )}
 
+                  {/* Boxed buttons, so no negative margin: their edges line up with the text
+                      above, where a bare word's padding had to be pulled back. */}
                   {admin && (
-                    <div className="mt-1 -ml-2 flex flex-wrap items-center">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <ProductEditor product={product} sets={sets} />
                       <RetireButton id={product.id} active />
                     </div>
@@ -764,10 +785,14 @@ function SetSection({
   );
 }
 
-/** A qty select, edged in the warning colour while it holds more than the product's limit. */
+/**
+ * A qty select, edged in the warning colour while it holds more than the product's limit.
+ * FIELD_SM written out -- the edge has to swap, and a border colour appended to FIELD_SM
+ * wouldn't reliably win -- with its 16px phone text, so iOS doesn't zoom in on a tap.
+ */
 const qtySelect = (over: boolean) =>
-  "min-h-11 rounded-lg border bg-[var(--color-ink)] px-2 text-xs text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none disabled:opacity-60 sm:min-h-0 sm:py-1 " +
-  (over ? "border-[var(--color-warn)]" : "border-[var(--color-edge)]");
+  "min-h-11 rounded-control border bg-[var(--color-ink)] px-2 py-1 text-base text-[var(--color-fg)] disabled:opacity-60 sm:min-h-0 sm:text-sm " +
+  (over ? "border-[var(--color-warn)]" : "border-[var(--color-edge-strong)]");
 
 /**
  * How many each checkout buys: one qty for every profile the product runs on, or -- under "By
@@ -776,8 +801,9 @@ const qtySelect = (over: boolean) =>
  *
  * Up to MAX_QTY can be picked whatever the product's limit. Past the limit Target posts for
  * it, each select that holds too many is edged in the warning colour, and a warning under
- * them says why. It is announced as it appears, and read with each of those selects. A
- * product with no limit posted is never warned about: there is nothing to go past.
+ * them -- an amber dot and the reason -- says why. It is announced as it appears, and read
+ * with each of those selects. A product with no limit posted is never warned about: there is
+ * nothing to go past.
  *
  * Until they pick, it runs at the product's default -- the standard qty, or its limit where
  * that's lower (defaultQtyFor) -- so a limited product never starts out warned.
@@ -831,7 +857,7 @@ function QtyChoice({
   return (
     <div className="mt-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <label className="inline-flex items-center gap-2 text-xs text-[var(--color-muted)]">
+        <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--color-muted)]">
           Qty
           <select
             value={shared ?? ""}
@@ -912,18 +938,11 @@ function QtyChoice({
       {/* Always there, so a screen reader hears the warning the moment a qty brings it in. */}
       <div id={warningId} aria-live="polite">
         {warned && (
-          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-[var(--color-warn)]">
-            <svg aria-hidden viewBox="0 0 20 20" className="mt-px size-3.5 shrink-0">
-              <path
-                d="M10 2.75 18.25 17H1.75L10 2.75Z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
-              />
-              <path d="M10 8v4" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-              <circle cx="10" cy="14.4" r="1" fill="currentColor" />
-            </svg>
+          // The style guide's warning: an amber dot beside 12px words. Not <Status>, whose dot
+          // centres on the text -- this wraps to several lines in a phone's narrow column, so
+          // the dot is pinned to the first line instead (5px = half a 16px line, less the dot).
+          <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-[var(--color-warn)] motion-safe:animate-fade-in">
+            <span aria-hidden className={`${DOT} ${STATUS_DOT.warn} mt-[5px]`} />
             Target&rsquo;s limit on this is {maxQty}, so more than {maxQty} may cause problems at
             checkout.
           </p>
@@ -933,6 +952,7 @@ function QtyChoice({
   );
 }
 
+/** Retire on a listed product, edged as a danger; Restore on a retired one, plainly outlined. */
 function RetireButton({ id, active }: { id: string; active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -950,7 +970,7 @@ function RetireButton({ id, active }: { id: string; active: boolean }) {
           setBusy(false);
           if (!result.ok) setError(result.error);
         }}
-        className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-50 sm:min-h-0 sm:py-1"
+        className={`${active ? BUTTON_DANGER_SM : BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {busy ? "…" : active ? "Retire" : "Restore"}
       </button>

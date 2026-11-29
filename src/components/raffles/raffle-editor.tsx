@@ -7,6 +7,16 @@ import { matchesSearch, searchTerms } from "@/lib/products/sets";
 import { createRaffle, deleteRaffle, updateRaffle } from "@/lib/raffles/admin-actions";
 import type { RaffleView } from "@/lib/raffles/entries";
 import { EMPTY_RAFFLE, parseRaffleInput, type RaffleFields } from "@/lib/raffles/raffle-input";
+import {
+  BUTTON_DANGER_SM,
+  BUTTON_OUTLINE,
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  BUTTON_PRIMARY_SM,
+  FIELD,
+  LABEL,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * "New raffle" and a raffle's "Edit" -- a native <dialog>, like the product editor.
@@ -21,15 +31,7 @@ import { EMPTY_RAFFLE, parseRaffleInput, type RaffleFields } from "@/lib/raffles
  * Checked here for a fast answer and again by the action, which is the check that holds.
  */
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
-const quiet =
-  "inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:py-1";
+const field = `${FIELD} w-full`;
 
 /** Matches shown under the search box, at most. */
 const MATCHES = 6;
@@ -124,14 +126,18 @@ export function RaffleEditor({
   return (
     <>
       {raffle ? (
-        <button type="button" onClick={open} className={quiet}>
+        <button
+          type="button"
+          onClick={open}
+          className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
+        >
           Edit
         </button>
       ) : (
         <button
           type="button"
           onClick={open}
-          className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 text-xs font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 sm:min-h-0 sm:py-1.5"
+          className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
         >
           New raffle
         </button>
@@ -142,7 +148,7 @@ export function RaffleEditor({
       <dialog
         ref={dialog}
         aria-labelledby={`raffle-${id}-title`}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col"
+        className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
           method="dialog"
@@ -154,7 +160,7 @@ export function RaffleEditor({
         >
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 id={`raffle-${id}-title`} className="text-lg font-bold text-white">
+              <h2 id={`raffle-${id}-title`} className="text-base font-semibold text-white">
                 {raffle ? "Edit raffle" : "New raffle"}
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -166,7 +172,7 @@ export function RaffleEditor({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
             >
               ✕
             </button>
@@ -174,7 +180,7 @@ export function RaffleEditor({
 
           {products.length > 0 && (
             <div>
-              <label htmlFor={`raffle-${id}-find`} className={label}>
+              <label htmlFor={`raffle-${id}-find`} className={LABEL}>
                 Pick a product from Target Products
               </label>
               <input
@@ -187,7 +193,7 @@ export function RaffleEditor({
                 className={field}
               />
               {terms.length > 0 && (
-                <ul className="mt-1.5 divide-y divide-[var(--color-edge)] overflow-hidden rounded-lg border border-[var(--color-edge)]">
+                <ul className="mt-1.5 divide-y divide-[var(--color-edge)] overflow-hidden rounded-panel border border-[var(--color-edge)]">
                   {matches.length === 0 ? (
                     <li className="px-3 py-2 text-xs text-[var(--color-muted)]">
                       Nothing listed matches. Paste its link below instead.
@@ -198,7 +204,7 @@ export function RaffleEditor({
                         <button
                           type="button"
                           onClick={() => pick(product)}
-                          className="flex min-h-11 w-full flex-col items-start px-3 py-1.5 text-left text-sm hover:bg-[var(--color-brand)]/10"
+                          className="flex min-h-11 w-full flex-col items-start px-3 py-1.5 text-left text-sm transition-colors hover:bg-[var(--color-elevated)]"
                         >
                           <span className="text-white">{product.name}</span>
                           <span className="text-xs text-[var(--color-muted)]">
@@ -217,7 +223,7 @@ export function RaffleEditor({
           )}
 
           <div>
-            <label htmlFor={`raffle-${id}-url`} className={label}>
+            <label htmlFor={`raffle-${id}-url`} className={LABEL}>
               Target link
             </label>
             <input
@@ -233,7 +239,7 @@ export function RaffleEditor({
 
           <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
             <div>
-              <label htmlFor={`raffle-${id}-name`} className={label}>
+              <label htmlFor={`raffle-${id}-name`} className={LABEL}>
                 Name
               </label>
               <input
@@ -246,7 +252,7 @@ export function RaffleEditor({
               />
             </div>
             <div>
-              <label htmlFor={`raffle-${id}-sku`} className={label}>
+              <label htmlFor={`raffle-${id}-sku`} className={LABEL}>
                 SKU (TCIN)
               </label>
               <input
@@ -262,7 +268,7 @@ export function RaffleEditor({
 
           <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
             <div>
-              <label htmlFor={`raffle-${id}-price`} className={label}>
+              <label htmlFor={`raffle-${id}-price`} className={LABEL}>
                 Price <span className="font-normal">(retail)</span>
               </label>
               <input
@@ -275,7 +281,7 @@ export function RaffleEditor({
               />
             </div>
             <div>
-              <label htmlFor={`raffle-${id}-image`} className={label}>
+              <label htmlFor={`raffle-${id}-image`} className={LABEL}>
                 Image link
               </label>
               <input
@@ -297,7 +303,7 @@ export function RaffleEditor({
                 src={preview}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="size-16 rounded-lg bg-white object-contain p-1"
+                className="size-16 rounded-panel bg-white object-contain p-1"
               />
               <span className="text-xs text-[var(--color-muted)]">
                 How it will look on the page.
@@ -308,7 +314,7 @@ export function RaffleEditor({
           <div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label htmlFor={`raffle-${id}-starts`} className={label}>
+                <label htmlFor={`raffle-${id}-starts`} className={LABEL}>
                   Raffle starts
                 </label>
                 <input
@@ -321,7 +327,7 @@ export function RaffleEditor({
                 />
               </div>
               <div>
-                <label htmlFor={`raffle-${id}-due`} className={label}>
+                <label htmlFor={`raffle-${id}-due`} className={LABEL}>
                   Entries due
                 </label>
                 <input
@@ -347,10 +353,14 @@ export function RaffleEditor({
           )}
 
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => dialog.current?.close()} className={secondary}>
+            <button
+              type="button"
+              onClick={() => dialog.current?.close()}
+              className={BUTTON_OUTLINE}
+            >
               Cancel
             </button>
-            <button type="submit" disabled={saving} className={primary}>
+            <button type="submit" disabled={saving} className={BUTTON_PRIMARY}>
               {saving ? "Saving…" : raffle ? "Save" : "List raffle"}
             </button>
           </div>
@@ -367,6 +377,9 @@ const DOUBLE_CLICK_MS = 400;
 /**
  * "Delete", then "Click again to delete": the raffle and every member's entry in it. The count
  * it shows is the count the action checks, so nobody's entry made since is deleted unseen.
+ *
+ * Danger-edged until armed, then filled red: the second click is the confirmation, and the
+ * confirmation is the filled button. Both at the dense size, beside the row's Edit.
  */
 export function DeleteRaffleButton({ raffleId, entries }: { raffleId: string; entries: number }) {
   const [armedAt, setArmedAt] = useState<number | null>(null);
@@ -406,12 +419,7 @@ export function DeleteRaffleButton({ raffleId, entries }: { raffleId: string; en
         // Leaving the button disarms it: an armed button left behind is a trap for later.
         onBlur={() => setArmedAt(null)}
         disabled={pending}
-        className={
-          "inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium transition-colors disabled:opacity-60 sm:min-h-0 sm:py-1 " +
-          (armed
-            ? "bg-[var(--color-warn)]/15 text-[var(--color-warn)]"
-            : "text-[var(--color-muted)] hover:text-[var(--color-warn)]")
-        }
+        className={`${armed ? BUTTON_PRIMARY_SM : BUTTON_DANGER_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {pending
           ? "Deleting…"

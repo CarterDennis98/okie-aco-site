@@ -21,7 +21,7 @@ export default function NotAMemberPage() {
       <SiteHeader />
 
       <main className="mx-auto flex max-w-md flex-col px-5 py-20 sm:py-28">
-        <h1 className="text-3xl font-black tracking-tight text-white">You&rsquo;re not in yet</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">You&rsquo;re not in yet</h1>
         <p className="mt-3 text-[var(--color-muted)]">
           That Discord account isn&rsquo;t a member of the Okie ACO server, so there&rsquo;s nothing
           to show you. Join the server and sign in again.
@@ -29,7 +29,7 @@ export default function NotAMemberPage() {
 
         <a
           href={DISCORD_INVITE}
-          className="mt-8 rounded-lg bg-[var(--color-brand)] px-5 py-3.5 text-center font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
+          className="mt-8 rounded-control bg-[var(--color-brand)] px-5 py-3.5 text-center font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
         >
           Discord invite
         </a>

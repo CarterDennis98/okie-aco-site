@@ -3,6 +3,16 @@
 import { useActionState, useState } from "react";
 import { importProfileFile, type ImportResult } from "@/lib/vault/import-actions";
 import { siteImportsValor, siteStoresPassword, siteStyle } from "@/lib/sites";
+import {
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  FIELD,
+  LABEL,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 
 /**
  * Bulk import from a bot's profile export: AYCD's, or -- where the retailer takes it
@@ -24,8 +34,10 @@ import { siteImportsValor, siteStoresPassword, siteStyle } from "@/lib/sites";
  * never sends a value back, and this never asks for one.
  */
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-2 text-base sm:text-sm text-[var(--color-fg)] file:mr-3 file:rounded file:border-0 file:bg-[var(--color-elevated)] file:px-2 file:py-1 file:text-xs file:text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none";
+/** The shared field at full width, with the file inputs' own button styled to match. */
+const field = `${FIELD} w-full file:mr-3 file:rounded-control file:border-0 file:bg-[var(--color-elevated)] file:px-2 file:py-1 file:text-xs file:text-[var(--color-fg)]`;
+/** A button's touch height: 44px on a phone, its own from `sm` up. */
+const touch = "inline-flex min-h-11 items-center sm:min-h-0";
 
 export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
   const [open, setOpen] = useState(false);
@@ -48,8 +60,8 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
 
   return (
     <section className="mt-12">
-      <h2 className="mb-2 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-        <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+      <h2 className={`${SECTION_TITLE} mb-2`}>
+        <span aria-hidden className={SECTION_BAR} />
         {valorSites.length > 0 ? "Import from AYCD or Valor" : "Import from AYCD"}
       </h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
@@ -63,21 +75,15 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 sm:min-h-0"
+          className={`${BUTTON_OUTLINE_SM} ${touch}`}
         >
           Import a file
         </button>
       ) : (
-        <form
-          action={formAction}
-          className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-4"
-        >
+        <form action={formAction} className={`${PANEL} p-4 motion-safe:animate-reveal`}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label
-                htmlFor="siteKey"
-                className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-              >
+              <label htmlFor="siteKey" className={LABEL}>
                 Retailer
               </label>
               <select
@@ -103,10 +109,7 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
             </div>
 
             <div className={wantsLogins ? undefined : "sm:col-span-2"}>
-              <label
-                htmlFor="profiles"
-                className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-              >
+              <label htmlFor="profiles" className={LABEL}>
                 Profiles <span className="font-normal">(.json)</span>
               </label>
               <input
@@ -126,10 +129,7 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
 
             {wantsLogins && (
               <div>
-                <label
-                  htmlFor="accounts"
-                  className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-                >
+                <label htmlFor="accounts" className={LABEL}>
                   Logins <span className="font-normal">(optional, .txt)</span>
                 </label>
                 <input
@@ -149,17 +149,13 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              disabled={pending}
-              className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60 sm:min-h-0"
-            >
+            <button type="submit" disabled={pending} className={`${BUTTON_PRIMARY} ${touch}`}>
               {pending ? "Importing…" : "Import"}
             </button>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+              className={`${BUTTON_QUIET} ${touch}`}
             >
               Cancel
             </button>
@@ -180,7 +176,7 @@ function ImportReport({ result }: { result: ImportResult }) {
     return (
       <div
         role="alert"
-        className="mt-4 rounded-xl border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-4 py-3"
+        className="mt-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-4 py-3"
       >
         <p className="text-sm font-semibold text-white">{result.error}</p>
         {result.issues && result.issues.length > 0 && <IssueList issues={result.issues} />}
@@ -191,7 +187,7 @@ function ImportReport({ result }: { result: ImportResult }) {
   const { created, updated, skipped, needPassword, issues } = result;
 
   return (
-    <div className="mt-4 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-3">
+    <div className={`${PANEL} mt-4 px-4 py-3`}>
       <p className="text-sm font-semibold text-white">
         {created} added · {updated} updated
         {skipped > 0 && ` · ${skipped} skipped`}

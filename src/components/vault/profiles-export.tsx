@@ -19,6 +19,9 @@ import {
  *
  * Nothing here decides what may be exported. The route checks who is asking, and refuses a
  * format the retailer doesn't offer.
+ *
+ * Drawn exactly as AccountsExport is: one outlined tool with the select as a segment of it,
+ * each half rounding its own outer corners so neither focus ring is clipped.
  */
 
 const { useChoice: useProfileFormat, save: saveProfileFormat } = rememberedPerSite(
@@ -36,7 +39,7 @@ export function ProfilesExport({
   href: string;
   siteKey: string;
   label: string;
-  /** The bulk bar's smaller size. */
+  /** The bulk bar's version: a phone-sized touch height, and a surface fill to sit on its tint. */
   compact?: boolean;
 }) {
   const formats = siteProfileFormats(siteKey);
@@ -49,8 +52,8 @@ export function ProfilesExport({
   return (
     <span
       className={
-        "inline-flex items-stretch overflow-hidden rounded-lg border border-[var(--color-edge)] font-medium transition-colors focus-within:border-[var(--color-brand)]/50 hover:border-[var(--color-brand)]/50 " +
-        (compact ? "bg-[var(--color-surface)] text-[11px]" : "text-sm")
+        "inline-flex items-stretch rounded-control border border-[var(--color-edge-strong)] " +
+        (compact ? "bg-[var(--color-surface)]" : "")
       }
     >
       <a
@@ -58,12 +61,13 @@ export function ProfilesExport({
         // Plain anchor with `download`, not a Link: this is a file, not a route transition.
         download
         className={
-          "inline-flex items-center text-[var(--color-fg)] " +
-          (compact ? "min-h-11 px-2.5 py-1 sm:min-h-0" : "px-3 py-1.5")
+          "inline-flex items-center rounded-l-control px-3 py-1.5 text-sm font-semibold text-[var(--color-fg)] transition-colors hover:bg-[var(--color-elevated)] hover:text-white " +
+          (compact ? "min-h-11 sm:min-h-0" : "")
         }
       >
         {label}
       </a>
+      {/* A field, so 16px on a phone like every other (FIELD). */}
       <select
         aria-label={`${label}: file format`}
         title="Which bot loads the file. Remembered for this retailer, in this browser."
@@ -72,10 +76,7 @@ export function ProfilesExport({
           const next = event.currentTarget.value;
           if (isProfileFormat(next)) saveProfileFormat(siteKey, next);
         }}
-        className={
-          "border-l border-[var(--color-edge)] bg-[var(--color-ink)] text-[var(--color-muted)] focus:text-[var(--color-fg)] focus:outline-none " +
-          (compact ? "px-1.5" : "px-2")
-        }
+        className="rounded-r-control border-l border-[var(--color-edge-strong)] bg-[var(--color-ink)] px-2 text-base font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] focus:text-[var(--color-fg)] sm:text-sm"
       >
         {formats.map((key) => (
           <option key={key} value={key}>

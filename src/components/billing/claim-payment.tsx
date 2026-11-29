@@ -1,6 +1,14 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  FIELD,
+  LABEL,
+  PANEL,
+} from "@/components/ui/styles";
 import { claimBillPaid, unclaimBillPaid, type BillingResult } from "@/lib/billing/actions";
 import { PAYMENT_METHODS, methodLabel } from "@/lib/billing/methods";
 import { money } from "@/lib/money";
@@ -14,9 +22,6 @@ import { money } from "@/lib/money";
  *
  * Three states: nothing claimed, claim pending confirmation, confirmed received.
  */
-
-const field =
-  "rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-2 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
 
 export function ClaimPayment({
   billId,
@@ -58,7 +63,7 @@ export function ClaimPayment({
 
   if (paidAt) {
     return (
-      <div className="mt-6 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-4">
+      <div className={`${PANEL} mt-6 px-5 py-4`}>
         <p className="text-sm font-semibold text-white">Payment received</p>
         <p className="mt-1 text-xs text-[var(--color-muted)]">
           Confirmed on {paidAt.toLocaleDateString("en-US")}
@@ -79,7 +84,7 @@ export function ClaimPayment({
 
   if (claimedAt) {
     return (
-      <div className="mt-6 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-4">
+      <div className={`${PANEL} mt-6 px-5 py-4`}>
         <p className="text-sm font-semibold text-white">Waiting on confirmation</p>
         {partPaid}
         <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -93,7 +98,7 @@ export function ClaimPayment({
           <button
             type="submit"
             disabled={undoing}
-            className="text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-brand)] disabled:opacity-60"
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
           >
             {undoing ? "Undoing…" : "I haven't sent it yet"}
           </button>
@@ -106,7 +111,7 @@ export function ClaimPayment({
   }
 
   return (
-    <div className="mt-6 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-4">
+    <div className={`${PANEL} mt-6 px-5 py-4`}>
       <p className="text-sm font-semibold text-white">Already sent this?</p>
       {partPaid}
       <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -115,21 +120,17 @@ export function ClaimPayment({
       </p>
 
       {!open ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="mt-3 rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50"
-        >
+        <button type="button" onClick={() => setOpen(true)} className={`${BUTTON_OUTLINE} mt-3`}>
           I&rsquo;ve sent this
         </button>
       ) : (
-        <form action={claimAction} className="mt-3 flex flex-wrap items-end gap-3">
+        <form
+          action={claimAction}
+          className="mt-3 flex flex-wrap items-end gap-3 motion-safe:animate-reveal"
+        >
           <input type="hidden" name="billId" value={billId} />
           <div>
-            <label
-              htmlFor="amount"
-              className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-            >
+            <label htmlFor="amount" className={LABEL}>
               How much?
             </label>
             {/* Prefilled with the whole remaining balance, which is what almost everyone
@@ -139,7 +140,7 @@ export function ClaimPayment({
               name="amount"
               inputMode="decimal"
               defaultValue={(remaining / 100).toFixed(2)}
-              className={`${field} w-28`}
+              className={`${FIELD} w-28`}
               aria-describedby="amount-hint"
             />
             <span id="amount-hint" className="sr-only">
@@ -147,13 +148,10 @@ export function ClaimPayment({
             </span>
           </div>
           <div>
-            <label
-              htmlFor="method"
-              className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-            >
+            <label htmlFor="method" className={LABEL}>
               How did you send it?
             </label>
-            <select id="method" name="method" defaultValue="" className={field} required>
+            <select id="method" name="method" defaultValue="" className={FIELD} required>
               <option value="" disabled>
                 Pick one
               </option>
@@ -165,10 +163,7 @@ export function ClaimPayment({
             </select>
           </div>
           <div className="min-w-56 flex-1">
-            <label
-              htmlFor="note"
-              className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-            >
+            <label htmlFor="note" className={LABEL}>
               Reference <span className="font-normal">(optional)</span>
             </label>
             <input
@@ -176,20 +171,20 @@ export function ClaimPayment({
               name="note"
               maxLength={140}
               placeholder="Your cashtag, handle, or what the note said"
-              className={`${field} w-full`}
+              className={`${FIELD} w-full`}
             />
           </div>
           <button
             type="submit"
             disabled={claiming}
-            className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60 sm:min-h-0"
+            className={`${BUTTON_PRIMARY} inline-flex min-h-11 items-center sm:min-h-0`}
           >
             {claiming ? "Saving…" : "Submit"}
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="inline-flex min-h-11 items-center px-1 text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 sm:min-h-0`}
           >
             Cancel
           </button>

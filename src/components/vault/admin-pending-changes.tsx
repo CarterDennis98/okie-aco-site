@@ -6,6 +6,18 @@ import type { PendingChangeGroup, PendingChangeRow } from "@/db/queries/admin-va
 import { CHANGE_FILTER_PARAM, EMAIL_BUCKET } from "@/lib/vault/pending-filter";
 import { relativeTime } from "@/lib/format";
 import { confirmAllPendingChanges, markChangesApplied } from "@/lib/vault/site-admin-actions";
+import { Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY_SM,
+  BUTTON_QUIET,
+  COUNT_WARN,
+  FILTER,
+  FILTER_GROUP,
+  FILTER_OFF,
+  FILTER_ON,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * Edits members have made that nobody has confirmed yet.
@@ -23,9 +35,12 @@ import { confirmAllPendingChanges, markChangesApplied } from "@/lib/vault/site-a
  * Never on "All": a bot is loaded one retailer at a time, and so is confirmed one at a time.
  * The server holds the same line -- see confirmAllPendingChanges.
  *
- * The retailer chips FILTER the queue rather than acting on it -- same shape and behaviour
- * as the charges page's filter tabs. They live in the URL, so a filtered queue can be linked
- * and survives a reload.
+ * The retailer tabs FILTER the queue rather than acting on it -- the style guide's filters,
+ * the same shape and behaviour as the charges page's. They live in the URL, so a filtered
+ * queue can be linked and survives a reload.
+ *
+ * A quiet panel, with the amber on the count alone. It used to be an amber box, and a notice
+ * that's amber all over is one the eye learns to skip; the number is the part that needs you.
  *
  * MOVES BETWEEN RUNNERS are the one exception to one-row-one-confirm. A full admin moving
  * forty profiles writes forty rows into each runner's queue, all stamped with the same
@@ -80,7 +95,7 @@ const ENTITY_NOUN: Record<string, string> = {
   EMAIL_ALIAS: "forwarding",
 };
 
-/** One retailer tab. Same shape as the charges page's filters, for the same reason. */
+/** One retailer tab: the style guide's filter, the same as the charges page's, for that reason. */
 function FilterTab({
   href,
   label,
@@ -100,15 +115,10 @@ function FilterTab({
       // the page under you. The queue has its own scroll pane, so the row you were
       // reading is where you left it.
       scroll={false}
-      className={
-        "inline-flex min-h-11 items-center rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-0 " +
-        (active
-          ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-          : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-      }
+      className={`${FILTER} ${active ? FILTER_ON : FILTER_OFF}`}
     >
-      {label}
-      <span className={"ml-1.5 " + (active ? "text-[var(--color-muted)]" : "")}>{count}</span>
+      {label}{" "}
+      <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">{count}</span>
     </Link>
   );
 }
@@ -116,6 +126,10 @@ function FilterTab({
 /**
  * Confirms exactly the changes it lists: one edit, or every row of one move. There is no
  * "confirm everything" variant -- see the note on the section.
+ *
+ * Outlined, not filled: a queue can run to dozens of rows, and a column of red buttons would
+ * shout over the quiet notice the style guide asks for here (amber on the count, nothing else
+ * loud). The red is kept for "Confirm all" once it's armed -- the one deliberate, slower step.
  */
 function ConfirmButton({ changeIds, label = "Confirm" }: { changeIds: string[]; label?: string }) {
   const [state, formAction, pending] = useActionState(
@@ -133,12 +147,12 @@ function ConfirmButton({ changeIds, label = "Confirm" }: { changeIds: string[]; 
         type="submit"
         disabled={pending}
         title={state && !state.ok ? state.error : undefined}
-        className="inline-flex min-h-11 shrink-0 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-xs font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60 sm:min-h-0"
+        className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 shrink-0 items-center sm:min-h-0`}
       >
         {pending ? "Confirming…" : label}
       </button>
       {state && !state.ok && (
-        <span role="alert" className="text-[11px] text-[var(--color-warn)]">
+        <span role="alert" className="text-xs text-[var(--color-warn)]">
           {state.error}
         </span>
       )}
@@ -151,9 +165,14 @@ const ARMED_MS = 6000;
 const DOUBLE_CLICK_MS = 400;
 
 /**
- * "Confirm all N" for one tab. The first click only arms it -- it turns amber and says what a
- * second click will do -- and a second click inside a few seconds confirms. A second click
- * faster than a double-click is ignored: two clicks in one gesture are one click.
+ * "Confirm all N" for one tab. The first click only arms it -- the outlined tool turns into the
+ * filled confirm button and says what a second click will do -- and a second click inside a
+ * few seconds confirms. A second click faster than a double-click is ignored: two clicks in
+ * one gesture are one click.
+ *
+ * Filled only once armed, because only then is it the confirmation; unarmed it is a tool that
+ * opens that step, like any other. It used to arm amber, but amber on this notice is the
+ * count's alone now.
  */
 function ConfirmAllButton({
   bucket,
@@ -209,12 +228,7 @@ function ConfirmAllButton({
         onKeyDown={(event) => event.key === "Escape" && setArmedAt(null)}
         disabled={pending}
         aria-describedby={armed ? `${bucket}-confirm-all-hint` : undefined}
-        className={
-          "inline-flex min-h-11 items-center rounded-lg border px-3 text-xs font-semibold transition-colors disabled:opacity-60 sm:min-h-0 sm:py-1 " +
-          (armed
-            ? "border-[var(--color-warn)] bg-[var(--color-warn)]/15 text-[var(--color-warn)]"
-            : "border-[var(--color-edge)] text-[var(--color-fg)] hover:border-[var(--color-brand)]/50")
-        }
+        className={`${armed ? BUTTON_PRIMARY_SM : BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {pending
           ? "Confirming…"
@@ -226,7 +240,7 @@ function ConfirmAllButton({
         {armed ? `Click again to confirm all ${count} ${label} changes. There is no undo.` : ""}
       </span>
       {error && (
-        <span role="alert" className="text-[11px] text-[var(--color-warn)]">
+        <span role="alert" className="text-xs text-[var(--color-warn)]">
           {error}
         </span>
       )}
@@ -312,23 +326,24 @@ export function AdminPendingChanges({
     ) : null;
 
   if (total === 0) {
+    // The same quiet panel when the queue is empty, with the all-clear as a status.
     return (
-      <p className="mt-4 rounded-xl border border-[var(--color-good)]/40 bg-[var(--color-good)]/5 px-4 py-3 text-xs text-[var(--color-fg)]">
-        <span aria-hidden className="font-bold text-[var(--color-good)]">
-          ✓{" "}
-        </span>
-        No pending profile changes.
+      <p className={`${PANEL} mt-4 px-4 py-3`}>
+        <Status tone="good">No pending profile changes.</Status>
       </p>
     );
   }
 
   return (
-    <section className="mt-4 rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 p-4">
-      <h2 className="text-sm font-bold text-white">
-        {total} change{total === 1 ? "" : "s"} pending confirmation
+    <section className={`${PANEL} mt-4 p-4`}>
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+        {/* The space is for the accessible name: the flex gap separates the two visually,
+            but without it the heading reads "2changes". */}
+        <span className={COUNT_WARN}>{total}</span> change{total === 1 ? "" : "s"} pending
+        confirmation
       </h2>
 
-      <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+      <p className="mt-1 text-xs text-[var(--color-muted)]">
         Confirming turns the member&rsquo;s &ldquo;pending confirmation&rdquo; tag into a green
         tick. Do it after you have loaded the export, not before — row by row, or a whole
         retailer&rsquo;s tab with Confirm all. There is no undo.
@@ -340,21 +355,22 @@ export function AdminPendingChanges({
       {(groups.length > 1 || confirmAll) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {groups.length > 1 && (
-            <FilterTab href={hrefFor(null)} label="All" count={total} active={active === null} />
+            <div className={FILTER_GROUP}>
+              <FilterTab href={hrefFor(null)} label="All" count={total} active={active === null} />
+              {groups.map((group) => {
+                const key = group.siteKey ?? EMAIL_BUCKET;
+                return (
+                  <FilterTab
+                    key={key}
+                    href={hrefFor(key)}
+                    label={group.siteLabel}
+                    count={group.count}
+                    active={active === key}
+                  />
+                );
+              })}
+            </div>
           )}
-          {groups.length > 1 &&
-            groups.map((group) => {
-              const key = group.siteKey ?? EMAIL_BUCKET;
-              return (
-                <FilterTab
-                  key={key}
-                  href={hrefFor(key)}
-                  label={group.siteLabel}
-                  count={group.count}
-                  active={active === key}
-                />
-              );
-            })}
           {confirmAll}
         </div>
       )}
@@ -364,8 +380,11 @@ export function AdminPendingChanges({
 
           The top margin lives HERE rather than on the tabs above, so the gap is the same
           whether the tabs render or not -- with one bucket they don't, and hanging the
-          spacing off them left the list flush against the help text. */}
-      <ul className="mt-3 max-h-96 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-lg border border-[var(--color-edge)] bg-[var(--color-surface)]">
+          spacing off them left the list flush against the help text.
+
+          No fill of its own: it sits on the panel's surface, and the edge is what marks out the
+          scrolling part. */}
+      <ul className="mt-3 max-h-96 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-panel border border-[var(--color-edge)]">
         {entriesOf(rows).map((entry) => {
           // "Your bot" for the viewer's own queue; named for anyone else's, which only a
           // full admin looking past their own share ever sees.
@@ -389,7 +408,7 @@ export function AdminPendingChanges({
                     {ENTITY_NOUN[row.entity] ?? "record"}
                     {row.label && <span className="text-[var(--color-muted)]"> {row.label}</span>}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
+                  <p className="mt-0.5 text-xs text-[var(--color-muted)]">
                     {row.siteLabel} · {relativeTime(row.at)}
                     {row.fields.length > 0 && ` · ${row.fields.join(", ")}`}
                     {theirs && ` · ${theirs}'s bot`}
@@ -418,7 +437,7 @@ export function AdminPendingChanges({
                         ? `off ${theirs}'s bot`
                         : "off your bot"}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--color-muted)]">
+                  <p className="mt-0.5 text-xs text-[var(--color-muted)]">
                     {relativeTime(first.at)} ·{" "}
                     {arriving
                       ? `load ${n === 1 ? "it" : "them"} onto the bot, then confirm`
@@ -433,10 +452,12 @@ export function AdminPendingChanges({
               {/* Collapsed: a move of forty is one decision, and the names are for checking
                   the bot against, not for reading every time the page opens. */}
               <details className="mt-1.5">
-                <summary className="inline-flex min-h-11 cursor-pointer items-center text-[11px] text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0">
+                <summary
+                  className={`${BUTTON_QUIET} inline-flex min-h-11 cursor-pointer items-center sm:min-h-0`}
+                >
                   Which {noun}s
                 </summary>
-                <ul className="mt-1 space-y-0.5 pl-3 text-[11px] text-[var(--color-muted)]">
+                <ul className="mt-1 space-y-0.5 pl-3 text-xs text-[var(--color-muted)]">
                   {entry.rows.map((row) => (
                     <li key={row.id}>
                       <span className="text-[var(--color-fg)]">{row.label}</span> · {row.username}
@@ -450,7 +471,7 @@ export function AdminPendingChanges({
         {shown > rows.length && (
           // Never silently short. Counted against the ACTIVE bucket, not the overall total,
           // or a filtered list of 12 would claim to be hiding hundreds.
-          <li className="px-3 py-2 text-[11px] text-[var(--color-muted)]">
+          <li className="px-3 py-2 text-xs text-[var(--color-muted)]">
             Showing the {rows.length} most recent of {shown}. Confirm these to see the rest.
           </li>
         )}

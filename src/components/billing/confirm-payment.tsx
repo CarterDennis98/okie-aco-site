@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { BUTTON_PRIMARY_SM, BUTTON_QUIET, FIELD_SM } from "@/components/ui/styles";
 import { confirmBillPaid, reopenBill, type BillingResult } from "@/lib/billing/actions";
 import { PAYMENT_METHODS } from "@/lib/billing/methods";
 
@@ -46,13 +47,13 @@ export function ConfirmPayment({
         inputMode="decimal"
         defaultValue={((claimedCents ?? remaining) / 100).toFixed(2)}
         aria-label="Amount received"
-        className="w-20 rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-base sm:text-xs text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none"
+        className={`${FIELD_SM} w-20`}
       />
       <select
         name="method"
         defaultValue={claimedMethod ?? ""}
         aria-label="Payment method"
-        className="rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-base sm:text-xs text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none"
+        className={FIELD_SM}
       >
         <option value="">Method…</option>
         {PAYMENT_METHODS.map((m) => (
@@ -61,11 +62,7 @@ export function ConfirmPayment({
           </option>
         ))}
       </select>
-      <button
-        type="submit"
-        disabled={pending}
-        className="rounded-lg bg-[var(--color-brand)] px-3 py-1.5 text-xs font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60"
-      >
+      <button type="submit" disabled={pending} className={BUTTON_PRIMARY_SM}>
         {pending ? "Saving…" : "Mark received"}
       </button>
       {state && !state.ok && (
@@ -88,10 +85,13 @@ export function ReopenBill({ billId }: { billId: string }) {
 
   if (!confirming) {
     return (
+      // Quiet text, not BUTTON_DANGER: it sits on every paid row, where a column of
+      // red-edged buttons would shout about the rarest thing on the page. The step it opens
+      // is where the weight goes.
       <button
         type="button"
         onClick={() => setConfirming(true)}
-        className="text-xs text-[var(--color-muted)] transition-colors hover:text-[var(--color-brand)]"
+        className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         Reverse
       </button>
@@ -104,17 +104,13 @@ export function ReopenBill({ billId }: { billId: string }) {
       <span className="text-xs text-[var(--color-muted)]">
         {state && !state.ok ? state.error : "Put this back on their balance?"}
       </span>
-      <button
-        type="submit"
-        disabled={pending}
-        className="text-xs font-semibold text-[var(--color-brand)] disabled:opacity-60"
-      >
+      <button type="submit" disabled={pending} className={BUTTON_PRIMARY_SM}>
         Yes
       </button>
       <button
         type="button"
         onClick={() => setConfirming(false)}
-        className="text-xs text-[var(--color-muted)]"
+        className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 sm:min-h-0`}
       >
         No
       </button>

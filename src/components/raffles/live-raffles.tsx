@@ -8,6 +8,8 @@ import {
   type PickProfile,
 } from "@/components/products/pick-controls";
 import { DeleteRaffleButton, RaffleEditor } from "@/components/raffles/raffle-editor";
+import { Status } from "@/components/ui/status";
+import { COUNT_NEUTRAL, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import type { CatalogProduct } from "@/db/queries/products";
 import type { RaffleCount } from "@/db/queries/raffles";
 import { money } from "@/lib/money";
@@ -98,11 +100,8 @@ export function LiveRaffles({
   return (
     <section aria-labelledby="live-raffles" className="mt-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="live-raffles"
-          className="flex items-center gap-2.5 text-xl font-black tracking-tight text-white"
-        >
-          <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-[var(--color-brand)]" />
+        <h2 id="live-raffles" className={SECTION_TITLE}>
+          <span aria-hidden className={SECTION_BAR} />
           Live Raffles
         </h2>
         {admin && <RaffleEditor raffle={null} products={products} />}
@@ -114,7 +113,7 @@ export function LiveRaffles({
       </p>
 
       {open.length > 0 && (
-        <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+        <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
           {open.map((raffle) => {
             const entry = entries[raffle.id];
             const busy = saving.has(raffle.id);
@@ -155,8 +154,10 @@ export function LiveRaffles({
                     </p>
                   )}
 
+                  {/* Boxed buttons, so no negative margin: their edges line up with the text
+                      above, as on a product. */}
                   {admin && (
-                    <div className="mt-1 -ml-2 flex flex-wrap items-center">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <RaffleEditor raffle={raffle} products={products} />
                       <DeleteRaffleButton raffleId={raffle.id} entries={count?.entries ?? 0} />
                     </div>
@@ -206,7 +207,7 @@ function PastRaffles({
 }) {
   const entered = raffles.filter((r) => entries[r.id]).length;
   return (
-    <details className="group mt-3 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-2">
+    <details className={`${PANEL} group mt-3 px-4 py-2`}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-[var(--color-muted)] hover:text-[var(--color-fg)] [&::-webkit-details-marker]:hidden">
         <svg
           aria-hidden
@@ -222,11 +223,11 @@ function PastRaffles({
             strokeLinejoin="round"
           />
         </svg>
-        <span>
-          Past raffles ({raffles.length})
+        <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          Past raffles {/* A small count, so one of the few pills left. */}
+          <span className={COUNT_NEUTRAL}>{raffles.length}</span>
           {entered > 0 && (
             <span className="text-xs">
-              {" "}
               · you were entered in {entered === raffles.length ? "all" : entered}
             </span>
           )}
@@ -252,7 +253,7 @@ function PastRaffles({
                 {count && <Counted count={count} />}
               </div>
               {admin && (
-                <div className="mt-1 -ml-2 flex flex-wrap items-center">
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <RaffleEditor raffle={raffle} products={products} />
                   <DeleteRaffleButton raffleId={raffle.id} entries={count?.entries ?? 0} />
                 </div>
@@ -273,7 +274,11 @@ function EnteredWith({ mine }: { mine: ReturnType<typeof enteredWith> }) {
   }
   return (
     <p>
-      <span className="font-semibold text-[var(--color-good)]">Entered</span> with{" "}
+      {/* Top-aligned: see When. */}
+      <Status tone="good" className="align-top">
+        Entered
+      </Status>{" "}
+      with{" "}
       <span className="text-[var(--color-fg)]">
         {mine.all ? `all your profiles (${mine.names.length})` : mine.names.join(", ")}
       </span>
@@ -303,13 +308,20 @@ function RaffleTitle({ raffle }: { raffle: RaffleView }) {
   );
 }
 
-/** "Live now · entries due Sun, Nov 23, 11:59 PM CT", or when it starts and when they're due. */
+/**
+ * "Live now · entries due Sun, Nov 23, 11:59 PM CT", or when it starts and when they're due.
+ * "Live now" is a status, so a green dot and a word, as "Entered" is.
+ */
 function When({ raffle }: { raffle: RaffleView }) {
   if (raffle.phase === "live") {
     return (
       <p>
-        <span className="font-semibold text-[var(--color-good)]">Live now</span> · entries due{" "}
-        {raffle.dueLabel}
+        {/* Top-aligned: inline in a sentence, a Status otherwise sits on its dot's lower edge,
+            a pixel below the words around it. */}
+        <Status tone="good" className="align-top">
+          Live now
+        </Status>{" "}
+        · entries due {raffle.dueLabel}
       </p>
     );
   }

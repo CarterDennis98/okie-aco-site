@@ -10,6 +10,17 @@ import {
 } from "@/lib/vault/actions";
 import { domainOf } from "@/lib/vault/email-providers";
 import type { ForwardSkip } from "@/lib/vault/forwarding";
+import {
+  BUTTON_PRIMARY_SM,
+  BUTTON_QUIET,
+  FIELD,
+  FIELD_SM,
+  FILTER,
+  FILTER_GROUP,
+  FILTER_OFF,
+  FILTER_ON,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * The member's addresses with nowhere to read a code from, and the two ways to cover one:
@@ -61,7 +72,7 @@ function ForwardPicker({
         defaultValue=""
         aria-label={`Inbox that ${email} forwards to`}
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
-        className="max-w-52 min-h-11 rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-base text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none sm:min-h-0 sm:text-xs"
+        className={`${FIELD_SM} max-w-52 min-h-11 sm:min-h-0`}
       >
         <option value="" disabled>
           Forwards to…
@@ -73,7 +84,7 @@ function ForwardPicker({
         ))}
       </select>
       {state && !state.ok && (
-        <span className="text-[11px] text-[var(--color-warn)]">{state.error}</span>
+        <span className="text-xs text-[var(--color-warn)]">{state.error}</span>
       )}
     </form>
   );
@@ -207,36 +218,37 @@ export function UncoveredAddresses({
             placeholder="Filter, e.g. @yourdomain.com"
             aria-label="Filter these addresses"
             autoComplete="off"
-            className="min-h-11 w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none sm:min-h-0 sm:w-64 sm:text-xs"
+            className={`${FIELD} min-h-11 w-full sm:min-h-0 sm:w-64`}
           />
           {/* One per domain, when there's more than one to tell apart: a catch-all domain is
-              how members end up with hundreds of these, and its own inbox is where they go. */}
-          {domains.length > 1 &&
-            domains.map(([domain, count]) => {
-              const on = filter.trim().toLowerCase() === `@${domain}`;
-              return (
-                <button
-                  key={domain}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => applyFilter(on ? "" : `@${domain}`)}
-                  className={
-                    "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-none transition-colors sm:min-h-0 " +
-                    (on
-                      ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-                      : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-                  }
-                >
-                  <span className="min-w-0 truncate">@{domain}</span>
-                  <span className="tabular-nums">{count}</span>
-                </button>
-              );
-            })}
+              how members end up with hundreds of these, and its own inbox is where they go.
+              They filter the list, so they're the style guide's filters rather than pills. */}
+          {domains.length > 1 && (
+            <div className={FILTER_GROUP}>
+              {domains.map(([domain, count]) => {
+                const on = filter.trim().toLowerCase() === `@${domain}`;
+                return (
+                  <button
+                    key={domain}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => applyFilter(on ? "" : `@${domain}`)}
+                    className={`${FILTER} max-w-full ${on ? FILTER_ON : FILTER_OFF}`}
+                  >
+                    <span className="min-w-0 truncate">@{domain}</span>{" "}
+                    <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {bulk && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 px-1">
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 motion-safe:animate-reveal">
           <label className="flex min-h-11 items-center gap-2 text-xs text-[var(--color-muted)] sm:min-h-0">
             <input
               type="checkbox"
@@ -264,7 +276,7 @@ export function UncoveredAddresses({
                 value={inbox?.id ?? ""}
                 onChange={(e) => setInboxId(e.currentTarget.value)}
                 aria-label="Inbox the selected addresses forward to"
-                className="max-w-60 min-h-11 rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-base text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none sm:min-h-0 sm:text-xs"
+                className={`${FIELD_SM} max-w-60 min-h-11 sm:min-h-0`}
               >
                 <option value="" disabled>
                   Pick an inbox…
@@ -279,7 +291,7 @@ export function UncoveredAddresses({
                 type="button"
                 onClick={forward}
                 disabled={pending || !inbox}
-                className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-3 py-1 text-xs font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60 sm:min-h-0"
+                className={`${BUTTON_PRIMARY_SM} inline-flex min-h-11 items-center sm:min-h-0`}
               >
                 {pending ? "Forwarding…" : `Forward ${chosen.length}`}
               </button>
@@ -291,7 +303,9 @@ export function UncoveredAddresses({
       {result && <Outcome result={result} />}
 
       {/* Scrolls rather than running the page long: a member can have hundreds of these. */}
-      <ul className="max-h-64 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+      <ul
+        className={`${PANEL} max-h-64 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain`}
+      >
         {shown.map((email) => (
           <li
             key={email}
@@ -323,7 +337,7 @@ export function UncoveredAddresses({
             <button
               type="button"
               onClick={() => onAddPassword(email)}
-              className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-fg)] transition-colors hover:text-white sm:min-h-0 sm:text-xs"
+              className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
             >
               Add password
             </button>

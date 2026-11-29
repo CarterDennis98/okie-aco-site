@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { saveSetOrder } from "@/lib/products/admin-actions";
 import { useReorder } from "@/components/products/use-reorder";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, PANEL } from "@/components/ui/styles";
 
 /**
  * "Arrange sets": the sets in the order members see them, to drag by the handle or move with
@@ -13,12 +14,8 @@ import { useReorder } from "@/components/products/use-reorder";
  * moves among its line's sets, and changes line in the set editor.
  */
 
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
 const iconButton =
-  "inline-flex size-11 items-center justify-center rounded-lg text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
+  "inline-flex size-11 items-center justify-center rounded-control text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
 
 /** One line's sets, in page order. `title` is null without lines: one list, no heading. */
 type Section = { title: string | null; sets: { name: string; products: number }[] };
@@ -54,14 +51,18 @@ export function SetArranger({ sections }: { sections: Section[] }) {
 
   return (
     <>
-      <button type="button" onClick={open} className={secondary}>
+      <button
+        type="button"
+        onClick={open}
+        className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
+      >
         Arrange sets
       </button>
 
       <dialog
         ref={dialog}
         aria-labelledby="arrange-sets-title"
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col"
+        className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
           method="dialog"
@@ -73,7 +74,7 @@ export function SetArranger({ sections }: { sections: Section[] }) {
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--color-edge)] px-5 py-4 sm:px-6">
             <div>
-              <h2 id="arrange-sets-title" className="text-lg font-bold text-white">
+              <h2 id="arrange-sets-title" className="text-base font-semibold text-white">
                 Arrange sets
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -85,7 +86,7 @@ export function SetArranger({ sections }: { sections: Section[] }) {
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
             >
               ✕
             </button>
@@ -114,10 +115,14 @@ export function SetArranger({ sections }: { sections: Section[] }) {
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => dialog.current?.close()} className={secondary}>
+              <button
+                type="button"
+                onClick={() => dialog.current?.close()}
+                className={BUTTON_OUTLINE}
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={saving} className={primary}>
+              <button type="submit" disabled={saving} className={BUTTON_PRIMARY}>
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>
@@ -147,9 +152,7 @@ function ArrangeList({
   return (
     <div>
       {title !== null && (
-        <p className="mb-1.5 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
-          {title}
-        </p>
+        <p className="mb-1.5 text-xs font-semibold text-[var(--color-muted)]">{title}</p>
       )}
       <ol className="space-y-1.5">
         {names.map((name, index) => {
@@ -159,7 +162,7 @@ function ArrangeList({
               key={name}
               {...row(name, index)}
               className={
-                "flex items-center gap-2 rounded-lg border px-2 py-2 transition-colors " +
+                "flex items-center gap-2 rounded-panel border px-2 py-2 transition-colors " +
                 (over === name && dragging !== name
                   ? "border-[var(--color-brand)] bg-[var(--color-brand)]/5"
                   : "border-[var(--color-edge)]") +

@@ -22,6 +22,7 @@ import {
 } from "@/lib/sites";
 import { POSTAL_CODE_RE } from "@/lib/vault/profile-input";
 import { randomFirstName, randomLastName, randomPhone } from "@/lib/vault/random-identity";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, FIELD, LABEL } from "@/components/ui/styles";
 import { PasswordInput } from "@/components/vault/password-input";
 
 /**
@@ -62,15 +63,13 @@ const ZIP_TITLE = "Five digits, or ZIP+4 like 73069-1234.";
  */
 
 /*
- * `text-base sm:text-sm` -- 16px on a phone, 14px from `sm` up, and the 16 is not a taste
- * call. Mobile Safari zooms the page in on any input whose font-size is under 16px and
- * does not zoom back out when the field blurs, so filling this form on an iPhone left you
- * scrolled sideways inside a magnified page for every field after the first. The same
- * threshold applies to every input and select on the site.
+ * The shared FIELD, full width. Its `text-base sm:text-sm` -- 16px on a phone, 14px from `sm`
+ * up -- is not a taste call. Mobile Safari zooms the page in on any input whose font-size is
+ * under 16px and does not zoom back out when the field blurs, so filling this form on an
+ * iPhone left you scrolled sideways inside a magnified page for every field after the first.
+ * The same threshold applies to every input and select on the site.
  */
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-2 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
+const field = `${FIELD} w-full`;
 
 /**
  * A die, for the in-field randomize control.
@@ -168,7 +167,7 @@ function Field({
 
   return (
     <div className={className}>
-      <label htmlFor={name} className={label}>
+      <label htmlFor={name} className={LABEL}>
         {text}
         {required && <span className="ml-0.5 text-[var(--color-brand)]">*</span>}
       </label>
@@ -214,14 +213,14 @@ function Field({
               onClick={randomize.onClick}
               title={randomize.title}
               aria-label={randomize.title}
-              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-[var(--color-muted)] transition-colors hover:text-[var(--color-brand)]"
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-control text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
             >
               <DieIcon />
             </button>
           )}
         </div>
       )}
-      {hint && <p className="mt-1 text-[11px] text-[var(--color-muted)]">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-[var(--color-muted)]">{hint}</p>}
     </div>
   );
 }
@@ -349,7 +348,7 @@ export function ProfileForm({
       {state && !state.ok && (
         <p
           role="alert"
-          className="rounded-lg border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
+          className="rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
         >
           {state.error}
         </p>
@@ -368,14 +367,15 @@ export function ProfileForm({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
-          <span className={label}>Profile name</span>
+          <span className={LABEL}>Profile name</span>
           {/* Read-only, and not a form field at all -- names are generated server-side
               and never read from the submission, so there is nothing here for a crafted
-              POST to override. */}
-          <p className="rounded-lg border border-dashed border-[var(--color-edge)] px-3 py-2 text-sm text-[var(--color-fg)]">
+              POST to override. Field-shaped with the quiet dashed edge, not the #646464 one,
+              because nothing here can be typed into. */}
+          <p className="rounded-control border border-dashed border-[var(--color-edge)] px-3 py-2 text-sm text-[var(--color-fg)]">
             {profile ? profile.name : (nextName ?? "Assigned on save")}
           </p>
-          <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+          <p className="mt-1 text-xs text-[var(--color-muted)]">
             {profile
               ? "Fixed once created — your checkout history refers to it by name."
               : "Assigned automatically, counting on from your existing profiles."}
@@ -402,8 +402,8 @@ export function ProfileForm({
         />
       </div>
 
-      <fieldset className="rounded-lg border border-[var(--color-edge)] p-4">
-        <legend className="px-1 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
+      <fieldset className="rounded-panel border border-[var(--color-edge)] p-4">
+        <legend className="px-1 text-xs font-semibold text-[var(--color-muted)]">
           {usesAccounts ? "Retailer account" : "Checkout email"}
         </legend>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -441,11 +441,12 @@ export function ProfileForm({
           )}
           {/* Where the password would be: it is the other half of what the bot needs to know
               about this account. A checkbox, not a required choice -- most accounts won't
-              have it, and unticked is an honest default. */}
+              have it, and unticked is an honest default. Boxed with a field's edge and corner
+              so it lines up with the email beside it: the whole box is the thing you press. */}
           {membership && (
             <div>
-              <span className={label}>{membership.name}</span>
-              <label className="flex min-h-11 items-center gap-2.5 rounded-lg border border-[var(--color-edge)] px-3 py-2 text-sm text-[var(--color-fg)]">
+              <span className={LABEL}>{membership.name}</span>
+              <label className="flex min-h-11 items-center gap-2.5 rounded-control border border-[var(--color-edge-strong)] px-3 py-2 text-sm text-[var(--color-fg)]">
                 <input
                   type="checkbox"
                   name="hasMembership"
@@ -454,16 +455,14 @@ export function ProfileForm({
                 />
                 This account has {membership.short}
               </label>
-              <p className="mt-1 text-[11px] text-[var(--color-muted)]">{membership.hint}</p>
+              <p className="mt-1 text-xs text-[var(--color-muted)]">{membership.hint}</p>
             </div>
           )}
         </div>
       </fieldset>
 
-      <fieldset className="rounded-lg border border-[var(--color-edge)] p-4">
-        <legend className="px-1 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
-          Shipping
-        </legend>
+      <fieldset className="rounded-panel border border-[var(--color-edge)] p-4">
+        <legend className="px-1 text-xs font-semibold text-[var(--color-muted)]">Shipping</legend>
         {/* Keyed on the fill count -- see `fills`. */}
         <div key={fills} className="grid gap-3 sm:grid-cols-2">
           <Field
@@ -534,10 +533,8 @@ export function ProfileForm({
       </label>
 
       {!sameBilling && (
-        <fieldset className="rounded-lg border border-[var(--color-edge)] p-4">
-          <legend className="px-1 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
-            Billing
-          </legend>
+        <fieldset className="rounded-panel border border-[var(--color-edge)] p-4 motion-safe:animate-reveal">
+          <legend className="px-1 text-xs font-semibold text-[var(--color-muted)]">Billing</legend>
           <div key={fills} className="grid gap-3 sm:grid-cols-2">
             <Field name="billFirstName" label="First name" defaultValue={address?.billFirstName} />
             <Field name="billLastName" label="Last name" defaultValue={address?.billLastName} />
@@ -577,10 +574,8 @@ export function ProfileForm({
         </fieldset>
       )}
 
-      <fieldset className="rounded-lg border border-[var(--color-edge)] p-4">
-        <legend className="px-1 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
-          Card
-        </legend>
+      <fieldset className="rounded-panel border border-[var(--color-edge)] p-4">
+        <legend className="px-1 text-xs font-semibold text-[var(--color-muted)]">Card</legend>
 
         {isEdit && !savedCard && (
           <p className="mb-3 text-xs text-[var(--color-muted)]">
@@ -593,7 +588,7 @@ export function ProfileForm({
             address book on the server (saveProfile), so there is nothing to type, and a field
             left showing would invite typing a number that then silently wins. */}
         {savedCard ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 px-3 py-2.5">
             <p className="text-sm text-[var(--color-fg)]">
               {isEdit ? "Switching to " : "Paying with "}
               <span className="font-semibold text-white">{cardTitle(savedCard)}</span>, exp{" "}
@@ -601,14 +596,14 @@ export function ProfileForm({
               {savedCard.cardExpired && (
                 <span className="ml-1.5 text-[var(--color-warn)]">— expired</span>
               )}
-              <span className="block text-[11px] text-[var(--color-muted)]">
+              <span className="block text-xs text-[var(--color-muted)]">
                 From your address book. Its number and security code are copied in when you save.
               </span>
             </p>
             <button
               type="button"
               onClick={() => setSavedCardId("")}
-              className="inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:text-xs"
+              className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
             >
               {isEdit ? "Keep the current card" : "Type a card instead"}
             </button>
@@ -616,7 +611,7 @@ export function ProfileForm({
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label htmlFor="cardNumber" className={label}>
+              <label htmlFor="cardNumber" className={LABEL}>
                 Card number
                 {!isEdit && <span className="ml-0.5 text-[var(--color-brand)]">*</span>}
               </label>
@@ -634,7 +629,7 @@ export function ProfileForm({
                 className={field}
               />
               {cardBrand !== "Unknown" && (
-                <p className="mt-1 text-[11px] text-[var(--color-muted)]">Detected: {cardBrand}</p>
+                <p className="mt-1 text-xs text-[var(--color-muted)]">Detected: {cardBrand}</p>
               )}
             </div>
 
@@ -692,7 +687,7 @@ export function ProfileForm({
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-5 py-2.5 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60 sm:min-h-0"
+          className={`${BUTTON_PRIMARY} inline-flex min-h-11 items-center sm:min-h-0`}
         >
           {pending ? "Saving…" : isEdit ? "Save changes" : login ? "Finish profile" : "Add profile"}
         </button>
@@ -700,7 +695,7 @@ export function ProfileForm({
           <button
             type="button"
             onClick={onDone}
-            className="inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
           >
             Cancel
           </button>
@@ -717,7 +712,7 @@ export function ProfileForm({
  * have saved the typing, and not on an edit, where there is nothing left to type.
  *
  * The card list says which saved card is already on some of this retailer's profiles, the same
- * advice the profile list's "Shared card" chip gives: one card across many profiles on one
+ * advice the profile list's "Shared card" status gives: one card across many profiles on one
  * retailer is what makes its orders likelier to fail. Said, never refused.
  */
 function AddressBookPicker({
@@ -742,7 +737,7 @@ function AddressBookPicker({
   if (book.addresses.length === 0 && book.cards.length === 0) {
     if (isEdit) return null;
     return (
-      <p className="-mb-2 text-[11px] text-[var(--color-muted)]">
+      <p className="-mb-2 text-xs text-[var(--color-muted)]">
         Tip: keep the addresses and cards you use in your{" "}
         <a
           href="#address-book"
@@ -759,14 +754,14 @@ function AddressBookPicker({
   const pickedUses = picked ? profilesUsingCard(siblings, picked) : 0;
 
   return (
-    <fieldset className="rounded-lg border border-dashed border-[var(--color-edge)] p-4">
-      <legend className="px-1 text-xs font-semibold tracking-wide text-[var(--color-muted)] uppercase">
+    <fieldset className="rounded-panel border border-dashed border-[var(--color-edge)] p-4">
+      <legend className="px-1 text-xs font-semibold text-[var(--color-muted)]">
         From your address book
       </legend>
       <div className="grid gap-3 sm:grid-cols-2">
         {book.addresses.length > 0 && (
           <div>
-            <label htmlFor="bookAddress" className={label}>
+            <label htmlFor="bookAddress" className={LABEL}>
               Address
             </label>
             {/* No `name`: what is submitted is the fields it fills, which the member can still
@@ -790,7 +785,7 @@ function AddressBookPicker({
         )}
         {book.cards.length > 0 && (
           <div>
-            <label htmlFor="bookCard" className={label}>
+            <label htmlFor="bookCard" className={LABEL}>
               Card
             </label>
             <select
@@ -812,7 +807,7 @@ function AddressBookPicker({
               })}
             </select>
             {pickedUses > 0 && (
-              <p className="mt-1 text-[11px] text-[var(--color-warn)]">
+              <p className="mt-1 text-xs text-[var(--color-warn)]">
                 Already on {pickedUses} of your {retailer} profiles. Reusing a card on one retailer
                 can make its orders more likely to fail.
               </p>

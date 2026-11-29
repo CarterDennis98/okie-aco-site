@@ -2,11 +2,11 @@ import Image from "next/image";
 import { onTint, siteMonogram, siteStyle } from "@/lib/sites";
 
 /**
- * Retailer chip: logo + name on a low-alpha tint of the retailer's brand colour.
+ * Retailer label: logo + name, on the card's own surface.
  *
- * Identity comes from the logo and the label. The tint sits behind readable foreground
- * text at ~14% alpha, so it never has to clear a contrast threshold on its own -- which
- * matters, because several retailer brand colours can't (see lib/sites.ts).
+ * It used to sit on a low-alpha tint of the retailer's brand colour inside a pill. The style
+ * guide's quieter drop card dropped the pill: the logo already says which retailer it is, and
+ * a coloured lozenge in every card's corner competed with the numbers the card is for.
  *
  * `logo` is resolved on the SERVER (resolveSiteLogo in db/queries/public.ts) and passed
  * in. This renders inside the client-side carousel, so it must not touch the
@@ -17,13 +17,7 @@ export function SiteChip({ site, logo }: { site: string | null; logo?: string | 
   const style = siteStyle(site);
 
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 text-[11px] font-medium text-[var(--color-fg)]"
-      style={{
-        backgroundColor: `color-mix(in oklab, ${style.tint} 14%, transparent)`,
-        boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${style.tint} 35%, transparent)`,
-      }}
-    >
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-[var(--color-muted)]">
       {logo ? (
         // Bare by default -- these are transparent PNGs and a white plate behind every
         // one looked pasted on. Only marks measured as illegible on the dark surface
@@ -46,6 +40,8 @@ export function SiteChip({ site, logo }: { site: string | null; logo?: string | 
           />
         </span>
       ) : (
+        // A monogram in the retailer's colour; the label beside it carries the meaning, so
+        // the tile is decoration and hidden from assistive tech.
         <span
           aria-hidden
           className="grid h-4 w-5 place-items-center rounded-[3px] text-[8px] font-bold"

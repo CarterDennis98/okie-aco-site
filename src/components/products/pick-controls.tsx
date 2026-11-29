@@ -1,5 +1,7 @@
 "use client";
 
+import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON } from "@/components/ui/styles";
+
 /**
  * The controls a member picks with on Target Products -- a product's switch, its picture, and
  * "All profiles" or "Only some" -- shared by the product list and Live Raffles, so entering a
@@ -41,7 +43,7 @@ export function Switch({
       >
         <span
           className={
-            "absolute top-0.5 size-4 rounded-full bg-white transition-[left] " +
+            "absolute top-0.5 size-4 rounded-full bg-white motion-safe:transition-[left] motion-safe:duration-200 motion-safe:ease-out-soft " +
             (on ? "left-[1.125rem]" : "left-0.5")
           }
         />
@@ -52,7 +54,9 @@ export function Switch({
 
 export function ProductImage({ src }: { src: string | null }) {
   if (!src) {
-    return <span aria-hidden className="size-16 shrink-0 rounded-lg bg-[var(--color-elevated)]" />;
+    return (
+      <span aria-hidden className="size-16 shrink-0 rounded-panel bg-[var(--color-elevated)]" />
+    );
   }
   return (
     // A plain <img> on purpose: the operator pastes whatever host Target serves images from,
@@ -63,12 +67,16 @@ export function ProductImage({ src }: { src: string | null }) {
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
-      className="size-16 shrink-0 rounded-lg bg-white object-contain p-1"
+      className="size-16 shrink-0 rounded-panel bg-white object-contain p-1"
     />
   );
 }
 
-/** "All profiles" or "Only some", and which. */
+/**
+ * "All profiles" or "Only some", and which. It chooses what a pick runs on, so it's dressed as
+ * the style guide's filter -- a quiet panel, the chosen one in a neutral fill with a short red
+ * underline -- and the profile count is muted beside its name, as a retailer's is.
+ */
 export function ProfileChoice<T extends ProfilePick>({
   productName,
   choice,
@@ -94,11 +102,11 @@ export function ProfileChoice<T extends ProfilePick>({
       <div
         role="radiogroup"
         aria-label={`Which profiles for ${productName}`}
-        className="flex flex-wrap gap-1.5"
+        className={FILTER_GROUP}
       >
         {[
-          { all: true, label: `All profiles (${profiles.length})` },
-          { all: false, label: "Only some" },
+          { all: true, label: "All profiles", count: profiles.length },
+          { all: false, label: "Only some", count: null },
         ].map((option) => (
           <button
             key={option.label}
@@ -114,19 +122,19 @@ export function ProfileChoice<T extends ProfilePick>({
                   : { ...choice, all: false, profileIds: picked },
               )
             }
-            className={
-              "inline-flex min-h-11 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-60 sm:min-h-0 sm:py-1 " +
-              (choice.all === option.all
-                ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-                : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-            }
+            className={`${FILTER} ${choice.all === option.all ? FILTER_ON : FILTER_OFF} disabled:opacity-60`}
           >
-            {option.label}
+            {option.label}{" "}
+            {option.count !== null && (
+              <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
+                ({option.count})
+              </span>
+            )}
           </button>
         ))}
       </div>
       {!choice.all && (
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 motion-safe:animate-reveal">
           {profiles.map((profile) => {
             const checked = picked.includes(profile.id);
             // The last one can't be unticked: no profiles is "off", which is the switch's job.

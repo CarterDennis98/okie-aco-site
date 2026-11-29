@@ -14,7 +14,7 @@ function Thumb({ src }: { src: string | null }) {
     return (
       <div
         aria-hidden
-        className="grid size-11 shrink-0 place-items-center rounded-md border border-[var(--color-edge)] bg-[var(--color-elevated)] text-[var(--color-muted)]"
+        className="grid size-11 shrink-0 place-items-center rounded-control border border-[var(--color-edge)] bg-[var(--color-elevated)] text-[var(--color-muted)]"
       >
         {/* Neutral placeholder rather than a broken frame: rows ingested before
             thumbnails were captured simply have no image. */}
@@ -38,7 +38,7 @@ function Thumb({ src }: { src: string | null }) {
       alt=""
       width={44}
       height={44}
-      className="size-11 shrink-0 rounded-md border border-[var(--color-edge)] bg-white object-contain"
+      className="size-11 shrink-0 rounded-control border border-[var(--color-edge)] bg-white object-contain"
     />
   );
 }
@@ -46,7 +46,7 @@ function Thumb({ src }: { src: string | null }) {
 export function CheckoutFeed({ checkouts }: { checkouts: PublicCheckout[] }) {
   if (checkouts.length === 0) {
     return (
-      <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted)]">
+      <p className="rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted)]">
         No checkouts yet. The feed fills in after the next drop.
       </p>
     );
@@ -55,7 +55,7 @@ export function CheckoutFeed({ checkouts }: { checkouts: PublicCheckout[] }) {
   return (
     // Scrollable rather than paginated: the feed is for browsing, and a fixed-height
     // pane keeps the page from running to tens of thousands of pixels at 250 rows.
-    <FeedScroller className="max-h-[32rem] divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+    <FeedScroller className="max-h-[32rem] divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)]">
       {checkouts.map((checkout) => (
         <li
           key={checkout.id}

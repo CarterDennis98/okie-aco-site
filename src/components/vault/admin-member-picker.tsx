@@ -3,6 +3,14 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import type { AdminMemberRow } from "@/db/queries/admin-vault";
+import { Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY_SM,
+  BUTTON_QUIET,
+  FIELD_SM,
+  PANEL,
+} from "@/components/ui/styles";
 import { AccountsExport } from "@/components/vault/accounts-export";
 import { ProfilesExport } from "@/components/vault/profiles-export";
 import type { RunnerOption } from "@/components/vault/runner-select";
@@ -94,7 +102,7 @@ export function AdminMemberPicker({
   return (
     <div className="lg:sticky lg:top-6 lg:self-start">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-        <h2 className="text-sm font-semibold tracking-wide text-[var(--color-muted)] uppercase">
+        <h2 className="text-sm font-semibold text-white">
           Members ({filtering ? `${shown.length} of ${members.length}` : members.length})
         </h2>
         <label className="flex min-h-11 items-center gap-2 text-xs text-[var(--color-muted)] sm:min-h-0">
@@ -119,7 +127,7 @@ export function AdminMemberPicker({
       </div>
 
       {count > 0 && (
-        <div className="mb-3 rounded-xl border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 p-3">
+        <div className="mb-3 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 p-3">
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-xs font-semibold text-white">
               {count} member{count === 1 ? "" : "s"} selected
@@ -127,7 +135,7 @@ export function AdminMemberPicker({
             <button
               type="button"
               onClick={() => setChecked(new Set())}
-              className="inline-flex min-h-11 items-center text-[11px] font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+              className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
             >
               Clear
             </button>
@@ -136,7 +144,7 @@ export function AdminMemberPicker({
           {overCap ? (
             // Said before the click rather than after: the route refuses past this, and
             // finding that out from a failed download is a worse way to learn it.
-            <p className="text-[11px] text-[var(--color-warn)]">
+            <p className="text-xs text-[var(--color-warn)]">
               Too many to export at once (max {MAX_MEMBERS}). Use the whole-{style.label} export
               above.
             </p>
@@ -218,18 +226,20 @@ export function AdminMemberPicker({
       )}
 
       {moved && count === 0 && (
-        <p role="status" className="mb-3 text-[11px] text-[var(--color-muted)]">
+        <p role="status" className="mb-3 text-xs text-[var(--color-muted)]">
           {moved}
         </p>
       )}
 
       {shown.length === 0 && (
-        <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-8 text-center text-xs text-[var(--color-muted)]">
+        <p className={`${PANEL} px-4 py-8 text-center text-xs text-[var(--color-muted)]`}>
           No {style.label} {style.usesProfiles === false ? "logins" : "profiles"} match.
         </p>
       )}
 
-      <ul className="max-h-[min(32rem,calc(100vh-12rem))] divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] empty:hidden">
+      <ul
+        className={`${PANEL} max-h-[min(32rem,calc(100vh-12rem))] divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain empty:hidden`}
+      >
         {shown.map((m) => (
           <li
             key={m.discordUserId}
@@ -276,36 +286,46 @@ export function AdminMemberPicker({
               <p className="mt-0.5 text-xs text-[var(--color-muted)]">
                 {/* The match count leads when filtering, because it is the number you are
                     looking at the list for -- the ownership counts stay beside it so a
-                    search result never reads as the member's whole profile set. */}
+                    search result never reads as the member's whole profile set. In the body
+                    colour against the muted line, not red: red text is unreadable at 12px
+                    (globals.css). */}
                 {filtering && (
-                  <span className="font-medium text-[var(--color-brand)]">
+                  <span className="font-medium text-[var(--color-fg)]">
                     {m.matchCount} match{m.matchCount === 1 ? "" : "es"} ·{" "}
                   </span>
                 )}
                 {m.activeCount}/{m.profileCount} active
                 {m.onBackup > 0 && ` · ${m.onBackup} backup`}
                 {m.expiredCards > 0 && ` · ${m.expiredCards} expired`}
+                {/* The problems are statuses, so each is a dot and its words -- the colour
+                    is never the only signal. */}
                 {m.missingAppPasswords > 0 && (
-                  <span className="text-[var(--color-warn)]">
-                    {" "}
-                    · {m.missingAppPasswords} no app pw
-                  </span>
+                  <>
+                    {" · "}
+                    <Status tone="warn">{m.missingAppPasswords} no app pw</Status>
+                  </>
                 )}
-                {/* Brand red, not warn: on a retailer that requires a phone these
-                    profiles are not "worth a look", they are failing every order. */}
+                {/* A red dot, not amber: on a retailer that requires a phone these profiles
+                    are not "worth a look", they are failing every order. */}
                 {m.missingPhone > 0 && (
-                  <span className="text-[var(--color-brand)]"> · {m.missingPhone} no phone</span>
+                  <>
+                    {" · "}
+                    <Status tone="brand">{m.missingPhone} no phone</Status>
+                  </>
                 )}
                 {/* Same red, same reason: an order that hits the CVV prompt with nothing
                     stored stalls in the operator's hands mid-drop. */}
                 {m.missingCvv > 0 && (
-                  <span className="text-[var(--color-brand)]"> · {m.missingCvv} no CVV</span>
+                  <>
+                    {" · "}
+                    <Status tone="brand">{m.missingCvv} no CVV</Status>
+                  </>
                 )}
               </p>
               {/* Who runs them. More than one name is a member split between bots, which is
                   worth seeing before exporting or moving them. */}
               {runnerNames && m.runners.length > 0 && (
-                <p className="mt-0.5 truncate text-[11px] text-[var(--color-muted)]">
+                <p className="mt-0.5 truncate text-xs text-[var(--color-muted)]">
                   {m.runners.map((id) => runnerNames[id] ?? id).join(", ")}
                 </p>
               )}
@@ -356,7 +376,7 @@ function MoveMembers({
       {memberIds.map((id) => (
         <input key={id} type="hidden" name="memberId" value={id} />
       ))}
-      <label className="text-[11px] font-medium text-[var(--color-muted)]" htmlFor="move-to">
+      <label className="text-xs font-medium text-[var(--color-muted)]" htmlFor="move-to">
         Move their {noun} to
       </label>
       <select
@@ -365,7 +385,7 @@ function MoveMembers({
         value={to}
         onChange={(event) => setTo(event.currentTarget.value)}
         disabled={pending}
-        className="rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-[11px] text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none"
+        className={FIELD_SM}
       >
         <option value="">Pick a runner</option>
         {runners.map((runner) => (
@@ -374,16 +394,17 @@ function MoveMembers({
           </option>
         ))}
       </select>
+      {/* Filled, as RunnerSelect's Move is: it's the confirming step of the two. */}
       <button
         type="submit"
         disabled={!to || pending}
-        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-brand)]/60 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[var(--color-brand)]/10 disabled:opacity-50 sm:min-h-0"
+        className={`${BUTTON_PRIMARY_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {pending ? "Moving…" : "Move"}
       </button>
       {/* A success closes this bar with the selection, so only a refusal is said here. */}
       {state && !state.ok && (
-        <span role="alert" className="text-[11px] text-[var(--color-warn)]">
+        <span role="alert" className="text-xs text-[var(--color-warn)]">
           {state.error}
         </span>
       )}
@@ -391,13 +412,17 @@ function MoveMembers({
   );
 }
 
+/**
+ * A file in the bulk bar: an outlined tool, filled with the surface so it reads on the bar's
+ * tint -- the same as the compact AccountsExport and ProfilesExport beside it.
+ */
 function BulkLink({ href, label }: { href: string; label: string }) {
   return (
     <a
       href={href}
       // Plain anchor with `download`, not a Link: this is a file, not a route transition.
       download
-      className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] bg-[var(--color-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 sm:min-h-0"
+      className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center bg-[var(--color-surface)] sm:min-h-0`}
     >
       {label}
     </a>

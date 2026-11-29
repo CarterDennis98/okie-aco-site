@@ -12,6 +12,8 @@ import {
   type SummaryTone,
 } from "@/lib/shikari/summary";
 import type { BuildReport, ProfileLine } from "@/lib/shikari/types";
+import { Status } from "@/components/ui/status";
+import { BUTTON_QUIET, type Tone } from "@/components/ui/styles";
 
 /**
  * The short version of what an export changes -- which profiles are new, activated,
@@ -23,11 +25,16 @@ import type { BuildReport, ProfileLine } from "@/lib/shikari/types";
 /** Past this many names, a heading's names are folded away behind their count. */
 const FOLD = 12;
 
-const TONES: Record<SummaryTone, string> = {
-  good: "text-[var(--color-good)]",
-  fg: "text-[var(--color-fg)]",
-  warn: "text-[var(--color-warn)]",
-  muted: "text-[var(--color-muted)]",
+/**
+ * Each heading is a status -- a dot and its word -- coloured by where its profiles end up:
+ * green for still running (new, activated, and updated, which keep running with fresh
+ * details), amber for deactivated, which stop, and grey for removed, which are gone.
+ */
+const TONES: Record<SummaryTone, Tone> = {
+  good: "good",
+  fg: "good",
+  warn: "warn",
+  muted: "neutral",
 };
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -45,7 +52,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     <button
       type="button"
       onClick={copy}
-      className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+      className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2 sm:min-h-0`}
     >
       {copied ? "Copied" : label}
     </button>
@@ -57,8 +64,9 @@ function Names({ lines, withWhy }: { lines: ProfileLine[]; withWhy: boolean }) {
   if (lines.length <= FOLD) return <span className="text-[var(--color-fg)]">{text}</span>;
   return (
     <details className="inline">
+      {/* Left at the list's 12px: it sits mid-line among the names it unfolds. */}
       <summary className="inline cursor-pointer text-[var(--color-muted)] hover:text-[var(--color-fg)]">
-        show {lines.length}
+        Show {lines.length}
       </summary>
       <span className="block text-[var(--color-fg)]">{text}</span>
     </details>
@@ -69,8 +77,12 @@ function SectionView({ section }: { section: SummarySection }) {
   if (section.lines.length === 0) return null;
   return (
     <div>
-      <p className={`font-semibold ${TONES[section.tone]}`}>
-        {section.title} <span className="font-normal">({section.lines.length})</span>
+      {/* A flex row: as inline text, the status would take its baseline from the dot and sit
+          low. */}
+      <p className="flex">
+        <Status tone={TONES[section.tone]}>
+          {section.title} <span className="font-normal tabular-nums">({section.lines.length})</span>
+        </Status>
       </p>
       {section.by === "line" ? (
         <ul className="mt-0.5 max-h-60 space-y-0.5 overflow-y-auto">
@@ -112,7 +124,7 @@ export function ChangeSummary({
 }) {
   const also = extras(report);
   return (
-    <div className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-ink)]/40 px-4 py-3 text-xs">
+    <div className="rounded-panel border border-[var(--color-edge)] bg-[var(--color-ink)]/40 px-4 py-3 text-xs">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <p className="text-sm">
           <span className="font-semibold text-white">Profiles</span>{" "}

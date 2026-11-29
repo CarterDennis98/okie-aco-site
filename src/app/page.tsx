@@ -1,13 +1,10 @@
 import { CheckoutFeed } from "@/components/checkout-feed";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { StatsPanel } from "@/components/stats-panel";
+import { SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import { MemberSuccess } from "@/components/member-success";
 import { SupportedSites } from "@/components/supported-sites";
-import {
-  getPublicFeed,
-  getRangeStats,
-  getRecentDrops,
-} from "@/db/queries/public";
+import { getPublicFeed, getRangeStats, getRecentDrops } from "@/db/queries/public";
 import { currentViewer } from "@/lib/auth/guard";
 
 /**
@@ -29,8 +26,8 @@ const DISCORD_INVITE = process.env.DISCORD_INVITE_URL ?? "#";
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
   return (
-    <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-      <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+    <h2 className={`${SECTION_TITLE} mb-4`}>
+      <span aria-hidden className={SECTION_BAR} />
       {children}
     </h2>
   );
@@ -39,17 +36,16 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
 export default async function HomePage() {
   // Both ranges are computed server-side and handed to the panel, so switching
   // between them is instant and the page stays static.
-  const [feed, recentStats, allStats, recentDrops, allDrops, viewer] =
-    await Promise.all([
-      getPublicFeed(),
-      getRangeStats("recent"),
-      getRangeStats("all"),
-      getRecentDrops("recent"),
-      getRecentDrops("all"),
-      // Only flips the header between "Sign in" and "Dashboard". Costs nothing for a
-      // signed-out visitor -- with no session cookie this never reaches the database.
-      currentViewer(),
-    ]);
+  const [feed, recentStats, allStats, recentDrops, allDrops, viewer] = await Promise.all([
+    getPublicFeed(),
+    getRangeStats("recent"),
+    getRangeStats("all"),
+    getRecentDrops("recent"),
+    getRecentDrops("all"),
+    // Only flips the header between "Sign in" and "Dashboard". Costs nothing for a
+    // signed-out visitor -- with no session cookie this never reaches the database.
+    currentViewer(),
+  ]);
 
   return (
     <>
@@ -57,7 +53,7 @@ export default async function HomePage() {
 
       <main className="mx-auto max-w-5xl px-5">
         <section className="py-16 sm:py-24">
-          <h1 className="max-w-3xl text-4xl leading-[1.05] font-black tracking-tight text-balance text-white sm:text-6xl">
+          <h1 className="max-w-3xl text-4xl leading-[1.05] font-bold tracking-tight text-balance text-white sm:text-6xl">
             Automated checkout for{" "}
             <span className="text-[var(--color-brand)]">high-demand collectibles</span>
           </h1>
@@ -85,14 +81,14 @@ export default async function HomePage() {
             without rebuilding anything. */}
         <MemberSuccess />
 
-        <section className="mt-20 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-6 py-10 text-center">
-          <h2 className="text-2xl font-bold tracking-tight text-white">Join Okie ACO</h2>
+        <section className="mt-20 rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)] px-6 py-10 text-center">
+          <h2 className="text-xl font-bold tracking-tight text-white">Join Okie ACO</h2>
           <p className="mx-auto mt-2.5 max-w-sm text-[var(--color-muted)]">
             Like what you see? Get set up before the next drop.
           </p>
           <a
             href={DISCORD_INVITE}
-            className="mt-6 inline-block rounded-lg bg-[var(--color-brand)] px-6 py-3 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
+            className="mt-6 inline-block rounded-control bg-[var(--color-brand)] px-6 py-3 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
           >
             Discord invite
           </a>

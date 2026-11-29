@@ -1,6 +1,15 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  FIELD,
+  LABEL,
+  PANEL,
+  TABLE_HEAD,
+} from "@/components/ui/styles";
 import type { AdHocProfileOption, AdHocSite } from "@/db/queries/ad-hoc";
 import {
   adHocDropLabel,
@@ -43,13 +52,7 @@ type Issued = Extract<IssueResult, { ok: true }>;
 /** Profiles listed at once. The filter box is how you reach the rest. */
 const SHOWN = 200;
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
+const field = `${FIELD} w-full`;
 
 const blankRow = (): AdHocLineInput => ({ product: "", fee: "", qty: "1" });
 
@@ -164,14 +167,14 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
 
   return (
     <>
-      <button type="button" onClick={open} className={secondary}>
+      <button type="button" onClick={open} className={BUTTON_OUTLINE}>
         Issue a fee
       </button>
 
       <dialog
         ref={dialog}
         aria-labelledby="ad-hoc-title"
-        className="m-auto w-[min(34rem,calc(100vw-2rem))] rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60"
+        className={`${PANEL} m-auto w-[min(34rem,calc(100vw-2rem))] p-0 text-[var(--color-fg)] backdrop:bg-black/60`}
       >
         {/* Nothing inside until the first open: the form defaults to today's date, and the
             server's "today" and the browser's can disagree around midnight. */}
@@ -179,7 +182,7 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
           <div className="max-h-[calc(100vh-4rem)] overflow-y-auto p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="ad-hoc-title" className="text-lg font-bold text-white">
+                <h2 id="ad-hoc-title" className="text-base font-semibold text-white">
                   {step === "review"
                     ? "Review the fee"
                     : step === "done"
@@ -195,7 +198,7 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                 type="button"
                 onClick={() => dialog.current?.close()}
                 aria-label="Close"
-                className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+                className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
               >
                 ✕
               </button>
@@ -205,7 +208,7 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
               <div className="mt-5 space-y-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="ad-hoc-site" className={label}>
+                    <label htmlFor="ad-hoc-site" className={LABEL}>
                       Retailer
                     </label>
                     <select
@@ -226,7 +229,7 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="ad-hoc-date" className={label}>
+                    <label htmlFor="ad-hoc-date" className={LABEL}>
                       Drop date
                     </label>
                     <input
@@ -241,7 +244,7 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                 </div>
 
                 <div>
-                  <label htmlFor="ad-hoc-profile" className={label}>
+                  <label htmlFor="ad-hoc-profile" className={LABEL}>
                     Profile
                   </label>
                   <input
@@ -277,14 +280,14 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                     ))}
                   </select>
                   {matching.length > SHOWN && (
-                    <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                    <p className="mt-1 text-xs text-[var(--color-muted)]">
                       Showing {SHOWN} of {matching.length} — filter to narrow it.
                     </p>
                   )}
                 </div>
 
                 <fieldset>
-                  <legend className={label}>Products</legend>
+                  <legend className={LABEL}>Products</legend>
                   <div className="space-y-2">
                     {rows.map((row, index) => (
                       <div key={index} className="grid grid-cols-[1fr_5.5rem_4rem_auto] gap-2">
@@ -320,7 +323,7 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                           }
                           disabled={rows.length === 1}
                           aria-label={`Remove product ${index + 1}`}
-                          className="inline-flex min-h-11 items-center px-1 text-sm text-[var(--color-muted)] hover:text-[var(--color-fg)] disabled:invisible sm:min-h-0"
+                          className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 disabled:invisible sm:min-h-0`}
                         >
                           ✕
                         </button>
@@ -330,11 +333,11 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                   <button
                     type="button"
                     onClick={() => setRows((current) => [...current, blankRow()])}
-                    className="mt-2 inline-flex min-h-11 items-center text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0"
+                    className={`${BUTTON_QUIET} mt-2 inline-flex min-h-11 items-center sm:min-h-0`}
                   >
                     + Another product
                   </button>
-                  <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
                     Fee is per unit, in dollars.
                   </p>
                 </fieldset>
@@ -349,11 +352,16 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                   <button
                     type="button"
                     onClick={() => dialog.current?.close()}
-                    className={secondary}
+                    className={BUTTON_OUTLINE}
                   >
                     Cancel
                   </button>
-                  <button type="button" onClick={toReview} disabled={loading} className={primary}>
+                  <button
+                    type="button"
+                    onClick={toReview}
+                    disabled={loading}
+                    className={BUTTON_PRIMARY}
+                  >
                     Review
                   </button>
                 </div>
@@ -375,11 +383,11 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
 
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--color-edge)] text-left text-[11px] tracking-[0.1em] text-[var(--color-muted)] uppercase">
-                      <th className="py-1.5 font-medium">Product</th>
-                      <th className="py-1.5 pl-3 text-right font-medium">Qty</th>
-                      <th className="py-1.5 pl-3 text-right font-medium">Fee</th>
-                      <th className="py-1.5 pl-3 text-right font-medium">Subtotal</th>
+                    <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)] text-left`}>
+                      <th className="py-1.5">Product</th>
+                      <th className="py-1.5 pl-3 text-right">Qty</th>
+                      <th className="py-1.5 pl-3 text-right">Fee</th>
+                      <th className="py-1.5 pl-3 text-right">Subtotal</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--color-edge)]">
@@ -432,11 +440,16 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                       setStep("form");
                     }}
                     disabled={issuing}
-                    className={secondary}
+                    className={BUTTON_OUTLINE}
                   >
                     Back
                   </button>
-                  <button type="button" onClick={issue} disabled={issuing} className={primary}>
+                  <button
+                    type="button"
+                    onClick={issue}
+                    disabled={issuing}
+                    className={BUTTON_PRIMARY}
+                  >
                     {issuing ? "Issuing…" : `Issue ${money(review.totals.totalCents)}`}
                   </button>
                 </div>
@@ -454,10 +467,14 @@ export function AdHocFee({ sites }: { sites: AdHocSiteOption[] }) {
                   let them know it&rsquo;s there.
                 </p>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => startBill()} className={secondary}>
+                  <button type="button" onClick={() => startBill()} className={BUTTON_OUTLINE}>
                     Issue another
                   </button>
-                  <button type="button" onClick={() => dialog.current?.close()} className={primary}>
+                  <button
+                    type="button"
+                    onClick={() => dialog.current?.close()}
+                    className={BUTTON_PRIMARY}
+                  >
                     Done
                   </button>
                 </div>

@@ -3,7 +3,16 @@ import Link from "next/link";
 import { DropCheckouts } from "@/components/drop-checkouts";
 import { MemberCheckoutList } from "@/components/member-checkout-list";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { FAILURE_CHIP } from "@/components/vault/failure-styles";
+import { Status, StatusDot } from "@/components/ui/status";
+import {
+  COUNT_WARN,
+  NAV_LINK,
+  NAV_LINK_OFF,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
+import { FAILURE_CHIP, FAILURE_TONE } from "@/components/vault/failure-styles";
 import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
 import { getPendingChangeCount } from "@/db/queries/admin-vault";
 import { getMemberDropCheckouts } from "@/db/queries/drop-checkouts";
@@ -90,10 +99,10 @@ export default async function DashboardPage() {
               </div>
             )}
             <div>
-              <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight text-white">
+              <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-white">
                 {viewer.displayName}
                 {viewer.isOg && (
-                  <span className="rounded-full bg-[var(--color-brand)] px-2 py-0.5 text-[10px] font-bold tracking-[0.1em] text-[var(--color-on-brand)] uppercase">
+                  <span className="rounded-control bg-[var(--color-brand)] px-1.5 py-1 text-xs leading-none font-bold text-[var(--color-on-brand)]">
                     OG
                   </span>
                 )}
@@ -117,56 +126,44 @@ export default async function DashboardPage() {
           {/* Wraps rather than overflowing: the operator's row is seven links long, and on a
               phone it would otherwise push "Sign out" off the screen. */}
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/dashboard/profiles"
-              className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-            >
+            <Link href="/dashboard/profiles" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
               Profiles
             </Link>
             {/* Target Products: which ones to be run for. Every member's. "SKUs" here, to keep
                 a long row of links short. */}
-            <Link
-              href="/dashboard/products"
-              className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-            >
+            <Link href="/dashboard/products" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
               SKUs
             </Link>
             {showAdmin && (
               <>
-                <Link
-                  href="/admin/charges"
-                  className="relative inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-                >
+                <Link href="/admin/charges" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
                   Charges
                   {pendingConfirmation > 0 && (
-                    <span
-                      // Announced rather than left as a bare number: a badge reading "3"
-                      // next to "Charges" means nothing to a screen reader on its own.
-                      aria-label={`${pendingConfirmation} awaiting confirmation`}
-                      className="absolute -top-0.5 -right-0.5 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-[var(--color-warn)] px-1 text-[10px] font-bold text-[var(--color-ink)] tabular-nums"
-                    >
-                      {pendingConfirmation > 99 ? "99+" : pendingConfirmation}
-                    </span>
+                    <>
+                      <span aria-hidden className={`${COUNT_WARN} absolute -top-0.5 -right-0.5`}>
+                        {pendingConfirmation > 99 ? "99+" : pendingConfirmation}
+                      </span>
+                      {/* Announced as words: a badge reading "3" next to "Charges" means
+                          nothing to a screen reader on its own. */}
+                      <span className="sr-only">, {pendingConfirmation} awaiting confirmation</span>
+                    </>
                   )}
                 </Link>
-                <Link
-                  href="/admin/profiles"
-                  className="relative inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-                >
+                <Link href="/admin/profiles" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
                   Admin
                   {pendingChanges > 0 && (
-                    <span
-                      // Same treatment as the Charges badge beside it: announced rather
-                      // than a bare number, since "3" next to "Admin" says nothing on its
-                      // own. Both queues are the operator confirming something a member
-                      // reported, so they read as one family.
-                      aria-label={`${pendingChanges} profile change${
-                        pendingChanges === 1 ? "" : "s"
-                      } pending confirmation`}
-                      className="absolute -top-0.5 -right-0.5 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-[var(--color-warn)] px-1 text-[10px] font-bold text-[var(--color-ink)] tabular-nums"
-                    >
-                      {pendingChanges > 99 ? "99+" : pendingChanges}
-                    </span>
+                    // Same treatment as the Charges badge beside it. Both queues are the
+                    // operator confirming something a member reported, so they read as one
+                    // family.
+                    <>
+                      <span aria-hidden className={`${COUNT_WARN} absolute -top-0.5 -right-0.5`}>
+                        {pendingChanges > 99 ? "99+" : pendingChanges}
+                      </span>
+                      <span className="sr-only">
+                        , {pendingChanges} profile change{pendingChanges === 1 ? "" : "s"} pending
+                        confirmation
+                      </span>
+                    </>
                   )}
                 </Link>
                 {/* App passwords, which belong to people rather than retailers -- see
@@ -176,30 +173,21 @@ export default async function DashboardPage() {
                     passwords behind their own profiles from the export on the profiles page,
                     never this page's view of every mailbox. */}
                 {viewer.isAdmin && (
-                  <Link
-                    href="/admin/imap"
-                    className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-                  >
+                  <Link href="/admin/imap" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
                     IMAP
                   </Link>
                 )}
                 {/* Quick exports load the operator's own bots, so the tab is theirs alone --
                     and the page 404s for anyone else, whatever the link does. */}
                 {viewer.discordUserId === operatorId() && (
-                  <Link
-                    href="/admin/export"
-                    className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-                  >
+                  <Link href="/admin/export" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
                     Export
                   </Link>
                 )}
               </>
             )}
             <form action={signOutOfSite}>
-              <button
-                type="submit"
-                className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-              >
+              <button type="submit" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
                 Sign out
               </button>
             </form>
@@ -213,8 +201,8 @@ export default async function DashboardPage() {
             reach through their charges. */}
         {drops ? (
           <section className="mt-8">
-            <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-              <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+            <h2 className={`${SECTION_TITLE} mb-4`}>
+              <span aria-hidden className={SECTION_BAR} />
               Your checkouts by drop
             </h2>
             <DropCheckouts data={drops} />
@@ -223,14 +211,14 @@ export default async function DashboardPage() {
           /* Balance first -- it's the one thing a member opens this page to find. Amount
              left, action right, both vertically centred: stacked to the left it left
              three quarters of a full-width box empty. */
-          <section className="mt-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-5 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-6">
+          <section
+            className={`${PANEL} mt-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-5 p-6`}
+          >
             <div>
-              <p className="text-[11px] tracking-[0.14em] text-[var(--color-muted)] uppercase">
-                You owe
-              </p>
+              <p className="text-xs font-medium text-[var(--color-muted)]">You owe</p>
               {/* Proportional figures, not tabular: equal-width digits make a large
                   standalone number look loose. */}
-              <p className="mt-1.5 text-5xl font-black tracking-tight text-white">
+              <p className="mt-1.5 text-5xl font-bold tracking-tight text-white">
                 {money(data.unpaidTotalCents)}
               </p>
               <p className="mt-2 text-sm text-[var(--color-muted)]">
@@ -289,7 +277,7 @@ export default async function DashboardPage() {
                   // `window.opener` handle back to this one.
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-lg bg-[var(--color-brand)] px-6 py-3 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
+                  className="rounded-control bg-[var(--color-brand)] px-6 py-3 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
                 >
                   {/* Named when there is someone else to pay, so it can't be taken for "how
                       to pay everything above". */}
@@ -302,8 +290,9 @@ export default async function DashboardPage() {
             ) : (
               // Something on the right in the settled state too, so the box doesn't read
               // as lopsided the one time there's no call to action -- and green rather
-              // than grey, because settled up is the good outcome, not an absence.
-              <span className="inline-flex items-center gap-2 rounded-full border border-[var(--color-good)]/40 bg-[var(--color-good)]/15 px-4 py-2 text-sm font-semibold text-[var(--color-good)]">
+              // than grey, because settled up is the good outcome, not an absence. A mark
+              // and a word, not a pill: it's a status, and pills are for switches and counts.
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-good)]">
                 <svg
                   viewBox="0 0 24 24"
                   className="size-4"
@@ -320,17 +309,17 @@ export default async function DashboardPage() {
         )}
 
         <section className="mt-12">
-          <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-            <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+          <h2 className={`${SECTION_TITLE} mb-4`}>
+            <span aria-hidden className={SECTION_BAR} />
             Charges
           </h2>
 
           {data.charges.length === 0 ? (
-            <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted)]">
+            <p className={`${PANEL} px-5 py-10 text-center text-sm text-[var(--color-muted)]`}>
               No charges yet. Fees appear here after a drop is billed.
             </p>
           ) : (
-            <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+            <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
               {data.charges.map((charge) => (
                 <li key={charge.id}>
                   {/* `group` so the chevron can respond to a hover anywhere on the row,
@@ -342,36 +331,34 @@ export default async function DashboardPage() {
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 text-sm font-semibold text-white">
                         {charge.dropLabel}
+                        {/* A dot and a word for each state, so the colour is never the only
+                            signal. */}
                         {charge.paidAt ? (
-                          <span className="inline-flex items-center rounded-full bg-[var(--color-elevated)] px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-muted)] uppercase">
-                            Paid
-                          </span>
+                          <Status tone="good">Paid</Status>
                         ) : charge.paidCents > 0 ? (
                           // Part-paid outranks the sent claim: money actually received is
                           // a firmer fact than a claim about money, and it is what changes
                           // the number they owe.
-                          <span
+                          <Status
+                            tone="warn"
                             title={`${money(charge.paidCents)} of ${money(charge.totalCents)} received`}
-                            className="inline-flex items-center rounded-full bg-[var(--color-warn)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-warn)] uppercase"
                           >
                             Part paid
-                          </span>
+                          </Status>
                         ) : charge.paidClaimedAt ? (
-                          <span
+                          <Status
+                            tone="warn"
                             title="You marked this sent — waiting on confirmation"
-                            className="inline-flex items-center rounded-full bg-[var(--color-warn)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-warn)] uppercase"
                           >
                             Sent
-                          </span>
+                          </Status>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-[var(--color-brand)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-fg)] uppercase">
-                            Unpaid
-                          </span>
+                          <Status tone="brand">Unpaid</Status>
                         )}
                         {/* Who it goes to, when it isn't the operator: the one thing that
                             changes where the money is sent. */}
                         {otherPayee(charge.payeeId) && (
-                          <span className="inline-flex items-center rounded-full bg-[var(--color-elevated)] px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-muted)] uppercase">
+                          <span className="text-xs font-medium text-[var(--color-muted)]">
                             to {otherPayee(charge.payeeId)!.name}
                           </span>
                         )}
@@ -424,8 +411,8 @@ export default async function DashboardPage() {
         </section>
 
         <section className="mt-12">
-          <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-            <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+          <h2 className={`${SECTION_TITLE} mb-4`}>
+            <span aria-hidden className={SECTION_BAR} />
             Your checkouts
           </h2>
           <MemberCheckoutList checkouts={data.recentCheckouts} />
@@ -442,14 +429,14 @@ export default async function DashboardPage() {
         {/* Entry point to the profile manager. The old inline "Linked profiles" list
             lived here; a summary plus a way in is more useful than the list was. */}
         <section className="mt-12">
-          <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-            <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+          <h2 className={`${SECTION_TITLE} mb-4`}>
+            <span aria-hidden className={SECTION_BAR} />
             Your profiles
           </h2>
 
           <Link
             href="/dashboard/profiles"
-            className="group flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-6 transition-colors hover:border-[var(--color-brand)]/40"
+            className={`${PANEL} group flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-6 transition-colors hover:border-[var(--color-edge-strong)]`}
           >
             <div>
               <p className="text-sm text-[var(--color-fg)]">
@@ -462,23 +449,23 @@ export default async function DashboardPage() {
               </p>
 
               {(expiredCards > 0 || needingAppPassword.length > 0 || flaggedProfiles > 0) && (
-                <p className="mt-3 flex flex-wrap gap-2">
+                <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
                   {flaggedProfiles > 0 && (
                     <span className={FAILURE_CHIP[highRiskProfiles > 0 ? "high" : "flagged"]}>
-                      <span aria-hidden>⚠</span>
+                      <StatusDot tone={FAILURE_TONE[highRiskProfiles > 0 ? "high" : "flagged"]} />
                       {count(flaggedProfiles)} {plural(flaggedProfiles, "profile")} with failed
                       checkouts
                     </span>
                   )}
                   {expiredCards > 0 && (
-                    <span className="inline-flex items-center rounded-full bg-[var(--color-brand)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-fg)] uppercase">
+                    <Status tone="brand">
                       {count(expiredCards)} expired {plural(expiredCards, "card")}
-                    </span>
+                    </Status>
                   )}
                   {needingAppPassword.length > 0 && (
-                    <span className="rounded-full bg-[var(--color-elevated)] px-2 py-0.5 text-[10px] font-medium tracking-wide text-[var(--color-muted)] uppercase">
+                    <Status tone="warn">
                       {count(needingAppPassword.length)} without an app password
-                    </span>
+                    </Status>
                   )}
                 </p>
               )}

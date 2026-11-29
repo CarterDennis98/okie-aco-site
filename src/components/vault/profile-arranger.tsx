@@ -5,6 +5,8 @@ import type { VaultProfileSummary } from "@/db/queries/vault";
 import { siteStyle } from "@/lib/sites";
 import { reorderProfiles } from "@/lib/vault/actions";
 import { useReorder } from "@/components/products/use-reorder";
+import { Status } from "@/components/ui/status";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, PANEL } from "@/components/ui/styles";
 
 /**
  * "Reorder": one retailer's profiles, to drag by the handle or move with the arrows, saved
@@ -21,12 +23,8 @@ import { useReorder } from "@/components/products/use-reorder";
  * notification for every step of an arrangement.
  */
 
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
 const iconButton =
-  "inline-flex size-11 items-center justify-center rounded-lg text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
+  "inline-flex size-11 items-center justify-center rounded-control text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
 
 export function ProfileArranger({
   siteKey,
@@ -57,7 +55,7 @@ export function ProfileArranger({
   }).length;
 
   // Where the main bot's share ends: after the cap-th ENABLED profile, by the same rule as
-  // the list's "Backup bot" chips. Null when everything enabled fits on the main bot.
+  // the list's "Backup bot" statuses. Null when everything enabled fits on the main bot.
   let lastOnMain: string | null = null;
   if (cap !== undefined) {
     const enabled = order.filter((id) => byId.get(id)?.active);
@@ -85,10 +83,12 @@ export function ProfileArranger({
 
   return (
     <>
+      {/* A tool that opens an editor, so outlined like the others beside it; the dialog's
+          Save is the filled red one. */}
       <button
         type="button"
         onClick={open}
-        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 sm:min-h-0"
+        className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         Reorder
       </button>
@@ -96,7 +96,7 @@ export function ProfileArranger({
       <dialog
         ref={dialog}
         aria-labelledby={titleId}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col"
+        className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
           method="dialog"
@@ -108,7 +108,7 @@ export function ProfileArranger({
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--color-edge)] px-5 py-4 sm:px-6">
             <div>
-              <h2 id={titleId} className="text-lg font-bold text-white">
+              <h2 id={titleId} className="text-base font-semibold text-white">
                 Reorder {style.label} profiles
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -125,7 +125,7 @@ export function ProfileArranger({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
             >
               ✕
             </button>
@@ -141,7 +141,7 @@ export function ProfileArranger({
                   key={id}
                   {...row(id, index)}
                   className={
-                    "flex items-center gap-2 rounded-lg border px-2 py-2 transition-colors " +
+                    "flex items-center gap-2 rounded-panel border px-2 py-2 transition-colors " +
                     (over === id && dragging !== id
                       ? "border-[var(--color-brand)] bg-[var(--color-brand)]/5"
                       : "border-[var(--color-edge)]") +
@@ -160,7 +160,9 @@ export function ProfileArranger({
                     {index + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-baseline gap-x-2">
+                    {/* Centred rather than baseline-aligned: a status starts with its dot,
+                        which has no text baseline to line up by. */}
+                    <span className="flex flex-wrap items-center gap-x-3">
                       <span
                         className={
                           "truncate text-sm font-medium " +
@@ -169,16 +171,10 @@ export function ProfileArranger({
                       >
                         {name}
                       </span>
-                      {name !== profile.name && (
-                        <span className="text-[11px] text-[var(--color-warn)]">
-                          was {profile.name}
-                        </span>
-                      )}
-                      {!profile.active && (
-                        <span className="text-[10px] tracking-wide text-[var(--color-muted)] uppercase">
-                          Disabled
-                        </span>
-                      )}
+                      {/* Amber, as the rename is pending until the bot reloads it -- the
+                          footer says so. */}
+                      {name !== profile.name && <Status tone="warn">Was {profile.name}</Status>}
+                      {!profile.active && <Status tone="neutral">Disabled</Status>}
                     </span>
                     {/* The card and the city are what tell two profiles apart -- the name is
                         only a number, and it's the number that's changing. */}
@@ -212,7 +208,7 @@ export function ProfileArranger({
                   <li
                     key={`${id}-cap`}
                     role="separator"
-                    className="flex items-center gap-2 py-1 text-[10px] tracking-wide text-[var(--color-muted)] uppercase"
+                    className="flex items-center gap-2 py-1 text-xs text-[var(--color-muted)]"
                   >
                     <span aria-hidden className="h-px flex-1 bg-[var(--color-edge)]" />
                     Main bot above · backup below
@@ -237,10 +233,14 @@ export function ProfileArranger({
                   ? "No names change in this order."
                   : `${renaming} profile${renaming === 1 ? "" : "s"} will be renamed and show as pending until the bot is updated.`}
               </p>
-              <button type="button" onClick={() => dialog.current?.close()} className={secondary}>
+              <button
+                type="button"
+                onClick={() => dialog.current?.close()}
+                className={BUTTON_OUTLINE}
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={saving} className={primary}>
+              <button type="submit" disabled={saving} className={BUTTON_PRIMARY}>
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>

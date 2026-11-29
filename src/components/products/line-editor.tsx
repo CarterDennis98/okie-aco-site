@@ -5,6 +5,13 @@ import type { ProductLine } from "@/db/queries/products";
 import { saveProductLines } from "@/lib/products/admin-actions";
 import { LINE_NAME_LIMIT, parseLineName, parseLogo } from "@/lib/products/product-input";
 import { useReorder } from "@/components/products/use-reorder";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  FIELD_SM,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * "Product lines": the lines sets are listed under -- Pokémon, Topps, One Piece -- each a name
@@ -21,19 +28,17 @@ type Row = { key: string; id: string | null; name: string; logoUrl: string };
 let nextKey = 0;
 const newKey = () => `line-${(nextKey += 1)}`;
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2.5 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
+/** A line's name and logo link, two to a row among its arrows: the dense size. */
+const field = `${FIELD_SM} w-full`;
 const iconButton =
-  "inline-flex size-11 items-center justify-center rounded-lg text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
+  "inline-flex size-11 items-center justify-center rounded-control text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
 
 function Logo({ src }: { src: string }) {
   const link = src.trim();
   if (!link.startsWith("https://")) {
-    return <span aria-hidden className="h-8 w-12 shrink-0 rounded-md bg-[var(--color-elevated)]" />;
+    return (
+      <span aria-hidden className="h-8 w-12 shrink-0 rounded-panel bg-[var(--color-elevated)]" />
+    );
   }
   return (
     // A plain <img>, as on the page: see ProductEditor for why not next/image.
@@ -114,14 +119,18 @@ export function LineEditor({
 
   return (
     <>
-      <button type="button" onClick={open} className={secondary}>
+      <button
+        type="button"
+        onClick={open}
+        className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
+      >
         Product lines
       </button>
 
       <dialog
         ref={dialog}
         aria-labelledby="product-lines-title"
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col"
+        className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(40rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
           method="dialog"
@@ -133,7 +142,7 @@ export function LineEditor({
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--color-edge)] px-5 py-4 sm:px-6">
             <div>
-              <h2 id="product-lines-title" className="text-lg font-bold text-white">
+              <h2 id="product-lines-title" className="text-base font-semibold text-white">
                 Product lines
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -145,7 +154,7 @@ export function LineEditor({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
             >
               ✕
             </button>
@@ -153,7 +162,7 @@ export function LineEditor({
 
           <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 sm:px-6">
             {rows.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-[var(--color-edge)] px-3 py-4 text-center text-xs text-[var(--color-muted)]">
+              <p className="rounded-panel border border-dashed border-[var(--color-edge)] px-3 py-4 text-center text-xs text-[var(--color-muted)]">
                 No product lines yet. Every set shows on its own, as it always has.
               </p>
             ) : (
@@ -166,7 +175,7 @@ export function LineEditor({
                       key={r.key}
                       {...row(r.key, index)}
                       className={
-                        "rounded-lg border px-2 py-2 transition-colors " +
+                        "rounded-panel border px-2 py-2 transition-colors " +
                         (over === r.key && dragging !== r.key
                           ? "border-[var(--color-brand)] bg-[var(--color-brand)]/5"
                           : "border-[var(--color-edge)]") +
@@ -245,7 +254,7 @@ export function LineEditor({
                 })}
               </ol>
             )}
-            <button type="button" onClick={add} className={`${secondary} py-1.5`}>
+            <button type="button" onClick={add} className={BUTTON_OUTLINE_SM}>
               Add a product line
             </button>
           </div>
@@ -265,10 +274,14 @@ export function LineEditor({
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => dialog.current?.close()} className={secondary}>
+              <button
+                type="button"
+                onClick={() => dialog.current?.close()}
+                className={BUTTON_OUTLINE}
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={saving} className={primary}>
+              <button type="submit" disabled={saving} className={BUTTON_PRIMARY}>
                 {saving ? "Saving…" : "Save"}
               </button>
             </div>

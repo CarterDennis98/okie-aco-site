@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdminNav } from "@/components/admin-nav";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { Status } from "@/components/ui/status";
+import { BUTTON_OUTLINE, BUTTON_QUIET, FIELD, LABEL, PANEL } from "@/components/ui/styles";
 import { AdminMemberEmailsPanel } from "@/components/vault/admin-member-emails";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 import { SweepMailboxes, TestButton } from "@/components/vault/imap-test-controls";
@@ -11,14 +14,11 @@ import {
   getMemberIdentity,
   getPendingChangeCount,
 } from "@/db/queries/admin-vault";
-import { vaultScopeFor } from "@/lib/auth/admin-scope";
+import { operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { requireAdmin } from "@/lib/auth/guard";
 import { count, plural, relativeTime } from "@/lib/format";
 import { siteStyle } from "@/lib/sites";
-import {
-  revealAppPasswordForAdmin,
-  testEmailCredentialForAdmin,
-} from "@/lib/vault/admin-actions";
+import { revealAppPasswordForAdmin, testEmailCredentialForAdmin } from "@/lib/vault/admin-actions";
 
 /**
  * IMAP mailboxes — every app password on file, and what each one covers.
@@ -39,9 +39,6 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata = { robots: { index: false, follow: false } };
-
-const field =
-  "rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
 
 export default async function AdminImapPage({
   searchParams,
@@ -77,46 +74,16 @@ export default async function AdminImapPage({
       <SiteHeader signedIn />
 
       <main className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
-        <div className="flex flex-wrap items-center gap-4">
-          <Link
-            href="/dashboard"
-            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            ← Dashboard
-          </Link>
-          <Link
-            href="/admin/charges"
-            className="relative text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            Charges
-            {pendingCharges > 0 && (
-              <span
-                aria-label={`${pendingCharges} awaiting confirmation`}
-                className="absolute -top-2 -right-3 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-[var(--color-warn)] px-1 text-[10px] font-bold text-[var(--color-ink)] tabular-nums"
-              >
-                {pendingCharges > 99 ? "99+" : pendingCharges}
-              </span>
-            )}
-          </Link>
-          <Link
-            href="/admin/profiles"
-            className="relative text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            Profiles
-            {pendingChanges > 0 && (
-              <span
-                aria-label={`${pendingChanges} profile change${
-                  pendingChanges === 1 ? "" : "s"
-                } pending confirmation`}
-                className="absolute -top-2 -right-3 inline-flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-[var(--color-warn)] px-1 text-[10px] font-bold text-[var(--color-ink)] tabular-nums"
-              >
-                {pendingChanges > 99 ? "99+" : pendingChanges}
-              </span>
-            )}
-          </Link>
-        </div>
+        {/* A full admin's page (requireAdmin), so IMAP is always in the row. */}
+        <AdminNav
+          current="imap"
+          showImap
+          showExport={viewer.discordUserId === operatorId()}
+          pendingCharges={pendingCharges}
+          pendingChanges={pendingChanges}
+        />
 
-        <h1 className="mt-5 text-3xl font-black tracking-tight text-white">IMAP mailboxes</h1>
+        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">IMAP mailboxes</h1>
         <p className="mt-2 max-w-3xl text-sm text-[var(--color-muted)]">
           Every app password on file, with the retailer accounts whose verification codes land in
           it. Signed in as {viewer.displayName} — revealing or exporting a password is logged
@@ -152,10 +119,7 @@ export default async function AdminImapPage({
           <form method="get" action="/admin/imap" className="flex flex-wrap items-end gap-3">
             {memberId && <input type="hidden" name="member" value={memberId} />}
             <div>
-              <label
-                htmlFor="q"
-                className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-              >
+              <label htmlFor="q" className={LABEL}>
                 Search
               </label>
               <input
@@ -163,20 +127,19 @@ export default async function AdminImapPage({
                 name="q"
                 defaultValue={search ?? ""}
                 placeholder="inbox, member, retailer account"
-                className={`${field} w-72`}
+                className={`${FIELD} w-72`}
               />
             </div>
-            <button
-              type="submit"
-              className="rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50"
-            >
+            {/* Full-size outlines here and on the export: they share a bottom edge with the
+                field, and BUTTON_OUTLINE is its height. */}
+            <button type="submit" className={BUTTON_OUTLINE}>
               Search
             </button>
           </form>
           {(search || memberId) && (
             <Link
               href="/admin/imap"
-              className="pb-1.5 text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+              className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 py-2 sm:min-h-0`}
             >
               Clear
             </Link>
@@ -185,7 +148,7 @@ export default async function AdminImapPage({
             href={exportHref}
             // Plain anchor with `download`: a file, not a route transition.
             download
-            className="ml-auto rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50"
+            className={`${BUTTON_OUTLINE} ml-auto`}
           >
             {memberId ? "Export their app passwords" : "Export all app passwords (CSV)"}
           </a>
@@ -197,22 +160,24 @@ export default async function AdminImapPage({
             to require clicking every row. Scoped to the member when one is open, so it
             doubles as "check this person" without sweeping everybody. */}
         {view.total > 0 && (
-          <div className="mt-4 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-3">
+          <div className={`${PANEL} mt-4 px-4 py-3`}>
             <SweepMailboxes discordUserId={memberId} total={memberId ? view.shown : view.total} />
-            <p className="mt-1.5 text-[11px] text-[var(--color-muted)]">
+            <p className="mt-1.5 text-xs text-[var(--color-muted)]">
               Signs in to each mailbox and opens the inbox — the same login the bot makes on drop
               night. Nothing is read, and no password leaves the server.
               {/* The sweep takes the MEMBER filter but not the search box, and the button's
                   count says so plainly rather than matching a list it won't match. Silently
                   sweeping 41 mailboxes while one row is on screen is the confusing version. */}
-              {search && !memberId && " The search box doesn't narrow this — it checks every mailbox."}
+              {search &&
+                !memberId &&
+                " The search box doesn't narrow this — it checks every mailbox."}
             </p>
           </div>
         )}
 
         {memberId && memberEmails && member ? (
           <>
-            <p className="mt-6 rounded-xl border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 px-4 py-2.5 text-sm text-[var(--color-fg)]">
+            <p className="mt-6 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/5 px-4 py-2.5 text-sm text-[var(--color-fg)]">
               Showing {member.displayName} only.{" "}
               <Link href="/admin/imap" className="underline underline-offset-2">
                 Back to every mailbox
@@ -234,7 +199,7 @@ export default async function AdminImapPage({
             </p>
 
             {view.rows.length > 0 && (
-              <ul className="mt-3 divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+              <ul className={`${PANEL} mt-3 divide-y divide-[var(--color-edge)] overflow-hidden`}>
                 {view.rows.map((row) => (
                   <li key={row.id} className="px-4 py-3.5 sm:px-5">
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -250,32 +215,37 @@ export default async function AdminImapPage({
                             {row.ownerName}
                           </Link>
                           {row.pendingSince && (
-                            <span
+                            <Status
+                              tone="warn"
                               title={`Changed ${relativeTime(
                                 row.pendingSince,
                               )} — the bot is still using the previous password until you confirm it on the profiles page.`}
-                              className="inline-flex items-center rounded-full bg-[var(--color-warn)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-warn)] uppercase"
                             >
                               Pending
-                            </span>
+                            </Status>
                           )}
                         </p>
                         <p className="mt-1 text-xs text-[var(--color-muted)]">
                           {/* The Test button on this row is what writes these. "Saved" now
-                              means nobody has checked it yet, not that a check is pending. */}
-                          <span
+                              means nobody has checked it yet, not that a check is pending --
+                              so it takes the grey dot, not the amber one. */}
+                          <Status
+                            tone={row.lastError ? "warn" : row.verifiedAt ? "good" : "neutral"}
                             // The provider's own refusal. Too long for the line, and the
                             // exact wording is what says whether to regenerate the password
                             // or go and turn IMAP back on.
                             title={row.lastError ?? undefined}
-                            className={row.lastError ? "text-[var(--color-warn)]" : undefined}
+                            // Top-aligned because it sits in running text: an inline-flex box
+                            // takes its baseline from its first item, the dot, which would drop
+                            // the word ~2px below the " · checked …" beside it.
+                            className="align-top"
                           >
                             {row.lastError
                               ? "Last check failed — needs re-entering"
                               : row.verifiedAt
                                 ? "Working"
                                 : "Saved"}
-                          </span>
+                          </Status>
                           {row.lastCheckedAt && ` · checked ${relativeTime(row.lastCheckedAt)}`}
                           {row.provider ? ` · ${row.provider}` : " · unknown provider"}
                           {row.imapHost && ` · ${row.imapHost}:${row.imapPort ?? 993}`}
@@ -303,18 +273,19 @@ export default async function AdminImapPage({
                         {row.covers.map((account) => (
                           <li
                             key={account.email}
-                            className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-muted)]"
+                            className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-muted)]"
                           >
                             <span aria-hidden>↳</span>
                             <span className="break-all">{account.email}</span>
-                            {account.siteKeys.map((key) => (
-                              <span
-                                key={key}
-                                className="inline-flex items-center rounded-full bg-[var(--color-elevated)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-[var(--color-muted)]"
-                              >
-                                {siteStyle(key).label}
+                            {/* Which retailers use it, as quiet names -- the same as the member
+                                panel's list (admin-member-emails.tsx). Not pills, which are for
+                                switches and counts, and not status dots: a retailer isn't a state. */}
+                            {account.siteKeys.length > 0 && (
+                              <span className="font-medium">
+                                <span aria-hidden>· </span>
+                                {account.siteKeys.map((key) => siteStyle(key).label).join(", ")}
                               </span>
-                            ))}
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -332,7 +303,7 @@ export default async function AdminImapPage({
             member view, where the panel above already carries that member's gaps. */}
         {!memberId && view.uncovered.length > 0 && (
           <section className="mt-10">
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-base font-semibold text-white">
               Nowhere to read a code
               <span className="ml-2 text-sm font-normal text-[var(--color-muted)]">
                 {count(view.uncoveredCount)} {plural(view.uncoveredCount, "account")} ·{" "}
@@ -344,7 +315,7 @@ export default async function AdminImapPage({
               their codes have to be chased by hand during a drop. Retailers that never email a code
               are excluded — a Pokémon Center account is not a gap.
             </p>
-            <ul className="max-h-96 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5">
+            <ul className="max-h-96 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5">
               {view.uncovered.map((owner) => (
                 <li key={owner.discordUserId} className="px-4 py-3">
                   <p className="text-sm font-medium text-white">
@@ -357,17 +328,15 @@ export default async function AdminImapPage({
                     {owner.accounts.map((account) => (
                       <li
                         key={account.email}
-                        className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--color-muted)]"
+                        className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-muted)]"
                       >
                         <span className="break-all text-[var(--color-fg)]">{account.email}</span>
-                        {account.siteKeys.map((key) => (
-                          <span
-                            key={key}
-                            className="inline-flex items-center rounded-full bg-[var(--color-elevated)] px-1.5 py-0.5 text-[10px] leading-none font-medium text-[var(--color-muted)]"
-                          >
-                            {siteStyle(key).label}
+                        {account.siteKeys.length > 0 && (
+                          <span className="font-medium">
+                            <span aria-hidden>· </span>
+                            {account.siteKeys.map((key) => siteStyle(key).label).join(", ")}
                           </span>
-                        ))}
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -395,18 +364,13 @@ function Stat({
   highlight?: boolean;
 }) {
   return (
-    <div
-      className={
-        "rounded-xl border bg-[var(--color-surface)] px-4 py-3.5 " +
-        (highlight ? "border-[var(--color-warn)]/40" : "border-[var(--color-edge)]")
-      }
-    >
-      <p className="text-xs font-medium tracking-wide text-[var(--color-muted)] uppercase">
-        {label}
-      </p>
+    // Amber on the figure, not the box: a highlighted tile keeps the quiet panel edge, the
+    // same treatment as the Admin pending-changes notice.
+    <div className={`${PANEL} px-4 py-3.5`}>
+      <p className="text-xs font-medium text-[var(--color-muted)]">{label}</p>
       <p
         className={
-          "mt-1 text-2xl font-black tabular-nums " +
+          "mt-1 text-2xl font-bold tabular-nums " +
           (highlight ? "text-[var(--color-warn)]" : "text-white")
         }
       >

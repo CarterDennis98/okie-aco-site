@@ -18,6 +18,17 @@ import {
 } from "@/lib/shikari/snapshot";
 import type { Sections, TaskSettings } from "@/lib/shikari/types";
 import type { BotScope } from "@/lib/vault/bot-split";
+import { LeadDot, Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE_SM,
+  BUTTON_QUIET,
+  FIELD,
+  FILTER,
+  FILTER_GROUP,
+  FILTER_OFF,
+  FILTER_ON,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * One Shikari instance's setup: its backup, whose profiles it runs, what the export may
@@ -88,13 +99,12 @@ const SECTIONS: { key: keyof Sections; label: string; hint: string; within?: key
   },
 ];
 
-const field =
-  "rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2.5 py-1.5 text-base sm:text-sm text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none";
-const chip = (on: boolean) =>
-  "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm font-medium transition-colors sm:min-h-0 sm:py-1.5 " +
-  (on
-    ? "border-[var(--color-brand)] bg-[var(--color-brand)]/10 text-white"
-    : "border-[var(--color-edge)] text-[var(--color-muted)] hover:text-[var(--color-fg)]");
+/**
+ * The file inputs here are sr-only inside their labels, so the global focus ring would land on
+ * a 1px box nobody can see: the label shows the ring instead while its input has keyboard focus.
+ */
+const FILE_FOCUS =
+  "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-[var(--color-focus)]";
 
 function megabytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -129,19 +139,16 @@ export function InstanceCard({
   const titleId = useId();
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-5 sm:p-6"
-    >
+    <section aria-labelledby={titleId} className={`${PANEL} p-5 sm:p-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 id={titleId} className="text-lg font-bold text-white">
+        <h3 id={titleId} className="text-base font-semibold text-white">
           Instance {position}
         </h3>
         {onRemove && (
           <button
             type="button"
             onClick={onRemove}
-            className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2 sm:min-h-0`}
           >
             Remove instance
           </button>
@@ -150,12 +157,12 @@ export function InstanceCard({
 
       {/* --- the backup --- */}
       <div className="mt-4">
+        {/* A field's #646464 edge, dashed to say "choose a file". It used to be red while
+            empty, but red is kept for the one button that confirms. */}
         <label
           className={
-            "flex cursor-pointer flex-wrap items-center gap-3 rounded-xl border border-dashed px-4 py-3 text-sm transition-colors " +
-            (backup
-              ? "border-[var(--color-edge)] text-[var(--color-muted)]"
-              : "border-[var(--color-brand)]/50 text-[var(--color-fg)] hover:bg-[var(--color-brand)]/5")
+            `flex cursor-pointer flex-wrap items-center gap-3 rounded-control border border-dashed border-[var(--color-edge-strong)] px-4 py-3 text-sm transition-colors hover:bg-[var(--color-elevated)] ${FILE_FOCUS} ` +
+            (backup ? "text-[var(--color-muted)]" : "text-[var(--color-fg)]")
           }
         >
           <input
@@ -188,9 +195,12 @@ export function InstanceCard({
           </p>
         )}
         {backup?.newerVersion && (
-          <p className="mt-2 text-xs text-[var(--color-warn)]">
-            This backup is from a newer Shikari than the export was built against. Its tables check
-            out, but read the review closely.
+          <p className="mt-2 flex gap-1.5 text-xs text-[var(--color-warn)]">
+            <LeadDot tone="warn" />
+            <span>
+              This backup is from a newer Shikari than the export was built against. Its tables
+              check out, but read the review closely.
+            </span>
           </p>
         )}
         {backup && <BackupDetails summary={backup.summary} />}
@@ -198,8 +208,10 @@ export function InstanceCard({
 
       {/* --- whose profiles --- */}
       <div className="mt-6">
-        <h4 className="text-sm font-bold text-white">Profiles to run</h4>
-        <div role="radiogroup" aria-label="Which profiles" className="mt-2 flex flex-wrap gap-2">
+        <h4 className="text-sm font-semibold text-white">Profiles to run</h4>
+        {/* A choice of one, not an on/off setting, so the style guide's filter shape: a
+            neutral fill and a short red underline on the option chosen. */}
+        <div role="radiogroup" aria-label="Which profiles" className={`${FILTER_GROUP} mt-2`}>
           {(
             [
               { key: "main", label: cap ? `Main (first ${cap})` : "Main" },
@@ -213,7 +225,7 @@ export function InstanceCard({
               role="radio"
               aria-checked={config.bot === option.key}
               onClick={() => setConfig({ bot: option.key })}
-              className={chip(config.bot === option.key)}
+              className={`${FILTER} ${config.bot === option.key ? FILTER_ON : FILTER_OFF}`}
             >
               {option.label}
             </button>
@@ -230,7 +242,7 @@ export function InstanceCard({
 
       {/* --- what to rewrite --- */}
       <div className="mt-6">
-        <h4 className="text-sm font-bold text-white">Update in this backup</h4>
+        <h4 className="text-sm font-semibold text-white">Update in this backup</h4>
         <ul className="mt-2 grid gap-2 sm:grid-cols-2">
           {SECTIONS.map((section) => {
             const needs = section.within && !config.sections[section.within];
@@ -282,12 +294,12 @@ export function InstanceCard({
       {/* --- proxies --- */}
       {backup && config.sections.proxies && (
         <div className="mt-6">
-          <h4 className="text-sm font-bold text-white">Proxy lists</h4>
+          <h4 className="text-sm font-semibold text-white">Proxy lists</h4>
           <p className="mt-1 text-xs text-[var(--color-muted)]">
             A new list replaces a group&rsquo;s proxies in place, line for line; browsers pinned to
             a proxy that goes away are moved to one that&rsquo;s left.
           </p>
-          <ul className="mt-2 divide-y divide-[var(--color-edge)] rounded-xl border border-[var(--color-edge)]">
+          <ul className="mt-2 divide-y divide-[var(--color-edge)] rounded-panel border border-[var(--color-edge)]">
             {backup.summary.proxyGroups.map((group) => {
               const upload = draft.proxyLists[group.id];
               return (
@@ -311,7 +323,10 @@ export function InstanceCard({
                     )}
                   </span>
                   <span className="flex items-center gap-1">
-                    <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-[var(--color-edge)] px-2.5 text-xs font-medium text-[var(--color-fg)] hover:border-[var(--color-brand)]/50 sm:min-h-0 sm:py-1">
+                    {/* Opens a file picker, so an outlined tool rather than a field. */}
+                    <label
+                      className={`${BUTTON_OUTLINE_SM} ${FILE_FOCUS} inline-flex min-h-11 cursor-pointer items-center sm:min-h-0`}
+                    >
                       <input
                         type="file"
                         accept=".txt,text/plain"
@@ -332,7 +347,7 @@ export function InstanceCard({
                           delete next[group.id];
                           onChange({ proxyLists: next });
                         }}
-                        className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0"
+                        className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2 sm:min-h-0`}
                       >
                         Keep current
                       </button>
@@ -343,8 +358,9 @@ export function InstanceCard({
             })}
           </ul>
           {Object.values(draft.proxyLists).some((list) => list.proxies.length === 0) && (
-            <p className="mt-2 text-xs text-[var(--color-warn)]">
-              A list with no readable proxies would empty its group. Check the file.
+            <p className="mt-2 flex gap-1.5 text-xs text-[var(--color-warn)]">
+              <LeadDot tone="warn" />
+              <span>A list with no readable proxies would empty its group. Check the file.</span>
             </p>
           )}
         </div>
@@ -396,8 +412,8 @@ function BackupDetails({ summary }: { summary: BackupSummary }) {
         touched.
       </p>
       <div className="mt-2 grid gap-2 lg:grid-cols-3">
-        <details className="rounded-lg border border-[var(--color-edge)] px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)]">
+        <details className="rounded-panel border border-[var(--color-edge)] px-3 py-2">
+          <summary className={`${BUTTON_QUIET} cursor-pointer`}>
             Users and their profiles ({summary.users.length})
           </summary>
           <ul className="mt-2 max-h-64 space-y-1.5 overflow-y-auto text-xs">
@@ -413,8 +429,8 @@ function BackupDetails({ summary }: { summary: BackupSummary }) {
             ))}
           </ul>
         </details>
-        <details className="rounded-lg border border-[var(--color-edge)] px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)]">
+        <details className="rounded-panel border border-[var(--color-edge)] px-3 py-2">
+          <summary className={`${BUTTON_QUIET} cursor-pointer`}>
             Proxy lists ({summary.proxyGroups.length})
           </summary>
           <ul className="mt-2 space-y-1 text-xs">
@@ -426,8 +442,8 @@ function BackupDetails({ summary }: { summary: BackupSummary }) {
             ))}
           </ul>
         </details>
-        <details className="rounded-lg border border-[var(--color-edge)] px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)]">
+        <details className="rounded-panel border border-[var(--color-edge)] px-3 py-2">
+          <summary className={`${BUTTON_QUIET} cursor-pointer`}>
             Task groups ({summary.taskGroups.length})
           </summary>
           <ul className="mt-2 space-y-2 text-xs">
@@ -436,7 +452,7 @@ function BackupDetails({ summary }: { summary: BackupSummary }) {
                 <span className="font-medium text-white">{g.name}</span>
                 <span className="block text-[var(--color-muted)]">
                   {g.kinds.length === 0
-                    ? "empty"
+                    ? "Empty"
                     : g.kinds.map((k) => `${k.count} ${k.kind}`).join(", ")}
                   {g.checkoutSkus > 0 && ` · ${g.checkoutSkus} products across checkout tasks`}
                 </span>
@@ -489,7 +505,7 @@ function GroupChoices({
 
   return (
     <div className="mt-5">
-      <h4 className="text-sm font-bold text-white">Clean-up</h4>
+      <h4 className="text-sm font-semibold text-white">Clean-up</h4>
       <p className="mt-1 text-xs text-[var(--color-muted)]">
         &ldquo;{target?.name ?? TARGET_GROUP}&rdquo; ends up holding exactly this instance&rsquo;s
         active profiles
@@ -498,7 +514,7 @@ function GroupChoices({
         names each one, and why, before anything downloads.
       </p>
       {others.length > 0 && (
-        <ul className="mt-2 divide-y divide-[var(--color-edge)] rounded-xl border border-[var(--color-edge)]">
+        <ul className="mt-2 divide-y divide-[var(--color-edge)] rounded-panel border border-[var(--color-edge)]">
           {others.map((group) => {
             const choice = groupChoice(group, saved);
             return (
@@ -515,15 +531,17 @@ function GroupChoices({
                       : "nothing runs them"}
                   </span>
                   {choice === "remove" && group.tasks > 0 && (
-                    <span className="block text-[11px] text-[var(--color-warn)]">
-                      Their Target tasks come out too.
+                    <span className="mt-0.5 block">
+                      <Status tone="warn">Their Target tasks come out too.</Status>
                     </span>
                   )}
                 </span>
+                {/* Keep or clear out is a choice of one, like "Profiles to run": the same
+                    filter shape. */}
                 <span
                   role="radiogroup"
                   aria-label={`What to do with ${group.name}`}
-                  className="flex gap-1.5"
+                  className={FILTER_GROUP}
                 >
                   {(
                     [
@@ -537,7 +555,7 @@ function GroupChoices({
                       role="radio"
                       aria-checked={choice === key}
                       onClick={() => choose(group, key)}
-                      className={chip(choice === key)}
+                      className={`${FILTER} ${choice === key ? FILTER_ON : FILTER_OFF}`}
                     >
                       {label}
                     </button>
@@ -599,14 +617,14 @@ function MemberList({
           onChange={(event) => setFilter(event.currentTarget.value)}
           placeholder="Filter members"
           aria-label="Filter members"
-          className={`${field} w-56`}
+          className={`${FIELD} w-56`}
         />
         <button
           type="button"
           onClick={() =>
             onChange([...new Set([...config.memberIds, ...shown.map((m) => m.discordUserId)])])
           }
-          className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0"
+          className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2 sm:min-h-0`}
         >
           Select {terms.length ? "shown" : "all"}
         </button>
@@ -616,16 +634,16 @@ function MemberList({
             const hide = new Set(shown.map((m) => m.discordUserId));
             onChange(config.memberIds.filter((id) => !hide.has(id)));
           }}
-          className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0"
+          className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2 sm:min-h-0`}
         >
           Clear {terms.length ? "shown" : "all"}
         </button>
-        <span className="text-xs text-[var(--color-muted)]">
+        <span className="text-xs text-[var(--color-muted)] tabular-nums">
           {picked.length} of {inScope.length} members · {profiles} profile
           {profiles === 1 ? "" : "s"}
         </span>
       </div>
-      <ul className="mt-2 grid max-h-72 gap-x-4 overflow-y-auto rounded-xl border border-[var(--color-edge)] px-3 py-2 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-2 grid max-h-72 gap-x-4 overflow-y-auto rounded-panel border border-[var(--color-edge)] px-3 py-2 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((member) => {
           const n = countFor(member);
           // Another instance running the same profiles of this member: the review refuses that,
@@ -658,12 +676,20 @@ function MemberList({
                   >
                     {member.displayName}
                   </span>{" "}
-                  <span className="text-xs text-[var(--color-muted)]">
-                    {n === 0 ? `not included — ${none}` : `${n} profile${n === 1 ? "" : "s"}`}
-                  </span>
+                  {/* The statuses take a line of their own: a dot and a word inline would sit
+                      off the name's baseline. */}
+                  {n === 0 ? (
+                    <span className="mt-0.5 block">
+                      <Status tone="neutral">Not included — {none}</Status>
+                    </span>
+                  ) : (
+                    <span className="text-xs text-[var(--color-muted)]">
+                      {n} profile{n === 1 ? "" : "s"}
+                    </span>
+                  )}
                   {clash && chosen.has(member.discordUserId) && (
-                    <span className="block text-[11px] text-[var(--color-warn)]">
-                      Also on Instance {clash.position}
+                    <span className="mt-0.5 block">
+                      <Status tone="warn">Also on Instance {clash.position}</Status>
                     </span>
                   )}
                 </span>
@@ -684,10 +710,11 @@ function MemberList({
           {showEmpty
             ? `Showing the ${empty} member${empty === 1 ? "" : "s"} with ${none}, crossed out: they aren't included.`
             : `${empty} member${empty === 1 ? "" : "s"} with ${none} ${empty === 1 ? "isn't" : "aren't"} listed or included.`}
+          {/* Underlined, unlike the other quiet actions, because it sits inside a sentence. */}
           <button
             type="button"
             onClick={() => setShowEmpty((on) => !on)}
-            className="inline-flex min-h-11 items-center font-medium text-[var(--color-fg)] underline underline-offset-2 sm:min-h-0"
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-0`}
           >
             {showEmpty ? "Hide them" : "Show them"}
           </button>
@@ -726,7 +753,7 @@ function IntervalsInput({
         value={text}
         onChange={(event) => setText(event.currentTarget.value)}
         onBlur={commit}
-        className={`${field} mt-1 block w-full`}
+        className={`${FIELD} mt-1 block w-full`}
       />
     </label>
   );
@@ -756,7 +783,7 @@ function TaskSettingsForm({
         onChange={(event) =>
           set(event.currentTarget.value === "" ? null : Number(event.currentTarget.value))
         }
-        className={`${field} mt-1 block w-full`}
+        className={`${FIELD} mt-1 block w-full`}
       >
         <option value="">Leave as each task has it</option>
         {groups.map((g) => (
@@ -769,8 +796,8 @@ function TaskSettingsForm({
   );
 
   return (
-    <details className="mt-6 rounded-xl border border-[var(--color-edge)] px-4 py-3">
-      <summary className="cursor-pointer text-sm font-bold text-white">
+    <details className="mt-6 rounded-panel border border-[var(--color-edge)] px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold text-white">
         Task settings{" "}
         <span className="text-xs font-normal text-[var(--color-muted)]">
           — standard qty {settings.checkoutQty}, {settings.watchdogIntervals.length} watchdogs per{" "}
@@ -794,7 +821,7 @@ function TaskSettingsForm({
                 ),
               })
             }
-            className={`${field} mt-1 block w-full`}
+            className={`${FIELD} mt-1 block w-full`}
           />
           {/* Not a warning: the builder applies it (defaultQtyFor), so a product Target limits
               to 1 never runs untouched members at this. */}
@@ -802,8 +829,9 @@ function TaskSettingsForm({
             A product with a lower limit runs at its limit where a member picked none.
           </span>
           {settings.checkoutQty !== STANDARD_QTY && (
-            <span className="mt-1 block text-[var(--color-warn)]">
-              Members are told {STANDARD_QTY} is the standard.
+            <span className="mt-1 flex gap-1.5 text-[var(--color-warn)]">
+              <LeadDot tone="warn" />
+              <span>Members are told {STANDARD_QTY} is the standard.</span>
             </span>
           )}
         </label>
@@ -834,7 +862,7 @@ function TaskSettingsForm({
                 skusPerWatchdog: Math.min(30, Math.max(1, number(event.currentTarget.value, 30))),
               })
             }
-            className={`${field} mt-1 block w-full`}
+            className={`${FIELD} mt-1 block w-full`}
           />
         </label>
         <label className="text-xs text-[var(--color-muted)]">
@@ -850,7 +878,7 @@ function TaskSettingsForm({
                 remoteWatchdogs: Math.min(3, number(event.currentTarget.value, 1)),
               })
             }
-            className={`${field} mt-1 block w-full`}
+            className={`${FIELD} mt-1 block w-full`}
           />
         </label>
       </div>

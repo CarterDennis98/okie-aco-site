@@ -1,3 +1,4 @@
+import type { Tone } from "@/components/ui/styles";
 import { relativeTime } from "@/lib/format";
 import type { FailureFlag, FailureRisk } from "@/lib/vault/failure-flags";
 
@@ -5,8 +6,10 @@ import type { FailureFlag, FailureRisk } from "@/lib/vault/failure-flags";
  * How a failed-checkout flag looks, wherever a profile is listed: the profile list, the Flagged
  * tab, the dashboard. One place, so orange and red mean the same thing on every page.
  *
- * Orange for a profile that has failed; solid red, white text, once it has failed three times
- * without being changed -- red as text is too dark to read at this size (globals.css).
+ * Orange for a profile that has failed; red once it has failed three times without being
+ * changed. A status, so a dot and a word rather than a pill (components/ui/styles.ts): render
+ * <StatusDot tone={FAILURE_TONE[risk]} /> first inside the chip. At high risk the dot is red and
+ * the word is white and heavier -- red as text is too dark to read at this size (globals.css).
  *
  * No "use client" here on purpose: the dashboard is a server component, and a constant
  * imported from a client module reaches a server component as a reference, not as its value.
@@ -14,9 +17,14 @@ import type { FailureFlag, FailureRisk } from "@/lib/vault/failure-flags";
  */
 
 export const FAILURE_CHIP: Record<FailureRisk, string> = {
-  flagged:
-    "inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--color-risk)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-risk)] uppercase",
-  high: "inline-flex min-h-6 items-center gap-1 rounded-full bg-[var(--color-brand)] px-2 py-1 text-[10px] leading-none font-semibold tracking-wide text-[var(--color-on-brand)] uppercase",
+  flagged: "inline-flex min-h-6 items-center gap-1.5 text-xs font-medium text-[var(--color-risk)]",
+  high: "inline-flex min-h-6 items-center gap-1.5 text-xs font-semibold text-white",
+};
+
+/** The dot's colour for each risk -- see FAILURE_CHIP. */
+export const FAILURE_TONE: Record<FailureRisk, Tone> = {
+  flagged: "risk",
+  high: "brand",
 };
 
 /**

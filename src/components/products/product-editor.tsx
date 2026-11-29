@@ -12,6 +12,14 @@ import {
   targetSku,
   type ProductFields,
 } from "@/lib/products/product-input";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  FIELD,
+  LABEL,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * "Edit" on one product -- a native <dialog>, like "Issue a fee" and "ACO credit". Adding,
@@ -24,13 +32,7 @@ import {
  * Checked here for a fast answer and again by the action, which is the check that holds.
  */
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
+const field = `${FIELD} w-full`;
 
 function fieldsOf(product: CatalogProduct): ProductFields {
   return {
@@ -101,7 +103,7 @@ export function ProductEditor({
       <button
         type="button"
         onClick={open}
-        className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:py-1"
+        className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         Edit
       </button>
@@ -111,7 +113,7 @@ export function ProductEditor({
       <dialog
         ref={dialog}
         aria-labelledby={`product-${id}-title`}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col"
+        className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
           method="dialog"
@@ -123,7 +125,7 @@ export function ProductEditor({
         >
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 id={`product-${id}-title`} className="text-lg font-bold text-white">
+              <h2 id={`product-${id}-title`} className="text-base font-semibold text-white">
                 Edit product
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -135,14 +137,14 @@ export function ProductEditor({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
             >
               ✕
             </button>
           </div>
 
           <div>
-            <label htmlFor={`product-${id}-url`} className={label}>
+            <label htmlFor={`product-${id}-url`} className={LABEL}>
               Target link
             </label>
             <input
@@ -158,7 +160,7 @@ export function ProductEditor({
 
           <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
             <div>
-              <label htmlFor={`product-${id}-set`} className={label}>
+              <label htmlFor={`product-${id}-set`} className={LABEL}>
                 Set
               </label>
               <input
@@ -177,7 +179,7 @@ export function ProductEditor({
               </datalist>
             </div>
             <div>
-              <label htmlFor={`product-${id}-sku`} className={label}>
+              <label htmlFor={`product-${id}-sku`} className={LABEL}>
                 SKU (TCIN)
               </label>
               <input
@@ -192,7 +194,7 @@ export function ProductEditor({
           </div>
 
           <div>
-            <label htmlFor={`product-${id}-name`} className={label}>
+            <label htmlFor={`product-${id}-name`} className={LABEL}>
               Name
             </label>
             <input
@@ -208,7 +210,7 @@ export function ProductEditor({
           <div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-[9rem_9rem_9rem]">
               <div>
-                <label htmlFor={`product-${id}-price`} className={label}>
+                <label htmlFor={`product-${id}-price`} className={LABEL}>
                   Price <span className="font-normal">(retail)</span>
                 </label>
                 <input
@@ -221,7 +223,7 @@ export function ProductEditor({
                 />
               </div>
               <div>
-                <label htmlFor={`product-${id}-pas`} className={label}>
+                <label htmlFor={`product-${id}-pas`} className={LABEL}>
                   PAS fee <span className="font-normal">(per unit)</span>
                 </label>
                 <input
@@ -234,7 +236,7 @@ export function ProductEditor({
                 />
               </div>
               <div>
-                <label htmlFor={`product-${id}-limit`} className={label}>
+                <label htmlFor={`product-${id}-limit`} className={LABEL}>
                   Limit <span className="font-normal">(per checkout)</span>
                 </label>
                 <input
@@ -255,7 +257,7 @@ export function ProductEditor({
           </div>
 
           <div>
-            <label htmlFor={`product-${id}-image`} className={label}>
+            <label htmlFor={`product-${id}-image`} className={LABEL}>
               Image link
             </label>
             <input
@@ -278,7 +280,7 @@ export function ProductEditor({
                 src={preview}
                 alt=""
                 referrerPolicy="no-referrer"
-                className="size-16 rounded-lg bg-white object-contain p-1"
+                className="size-16 rounded-panel bg-white object-contain p-1"
               />
               <span className="text-xs text-[var(--color-muted)]">
                 How it will look on the page.
@@ -293,10 +295,14 @@ export function ProductEditor({
           )}
 
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => dialog.current?.close()} className={secondary}>
+            <button
+              type="button"
+              onClick={() => dialog.current?.close()}
+              className={BUTTON_OUTLINE}
+            >
               Cancel
             </button>
-            <button type="submit" disabled={saving} className={primary}>
+            <button type="submit" disabled={saving} className={BUTTON_PRIMARY}>
               {saving ? "Saving…" : "Save"}
             </button>
           </div>

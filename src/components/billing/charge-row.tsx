@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { CheckoutsByProfile } from "@/components/checkouts-by-profile";
 import { ConfirmPayment, ReopenBill } from "@/components/billing/confirm-payment";
+import { Status } from "@/components/ui/status";
+import { BUTTON_QUIET } from "@/components/ui/styles";
 import type { AdHocDetail } from "@/db/queries/ad-hoc";
 import type { AdminChargeRow } from "@/db/queries/admin-charges";
 import type { BillCheckouts } from "@/db/queries/drop-checkouts";
@@ -82,11 +84,7 @@ export function ChargeRow({
         <td className={cell}>
           <span className="font-medium text-white">{row.username}</span>
           {owedTo && (
-            <span className="mt-1 block">
-              <span className="inline-flex items-center rounded-full bg-[var(--color-elevated)] px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-muted)] uppercase">
-                owed to {owedTo}
-              </span>
-            </span>
+            <span className="mt-0.5 block text-xs text-[var(--color-muted)]">Owed to {owedTo}</span>
           )}
         </td>
         <td className={cell}>
@@ -102,7 +100,7 @@ export function ChargeRow({
             type="button"
             onClick={toggle}
             aria-expanded={open}
-            className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_QUIET} mt-1 inline-flex min-h-11 items-center gap-1 sm:min-h-0`}
           >
             <span
               aria-hidden
@@ -122,9 +120,10 @@ export function ChargeRow({
           </button>
         </td>
         <td className={cell}>
+          {/* A dot and a word for each state, so the colour is never the only signal. */}
           {row.paidAt ? (
             <>
-              <span className="text-[var(--color-muted)]">Received {formatDate(row.paidAt)}</span>
+              <Status tone="good">Received {formatDate(row.paidAt)}</Status>
               {row.paidClaimedMethod && (
                 <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
                   {methodLabel(row.paidClaimedMethod)}
@@ -133,9 +132,9 @@ export function ChargeRow({
             </>
           ) : row.paidClaimedAt ? (
             <>
-              <span className="text-[var(--color-warn)]">
+              <Status tone="warn">
                 Sent {formatDate(row.paidClaimedAt)} · {methodLabel(row.paidClaimedMethod)}
-              </span>
+              </Status>
               {row.paidClaimedNote && (
                 <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
                   &ldquo;{row.paidClaimedNote}&rdquo;
@@ -143,7 +142,7 @@ export function ChargeRow({
               )}
             </>
           ) : (
-            <span className="text-[var(--color-muted)]">Unpaid</span>
+            <Status tone="brand">Unpaid</Status>
           )}
         </td>
         <td className={`${cell} text-right`}>
@@ -182,7 +181,7 @@ export function ChargeRow({
 
       {open && (
         <tr>
-          <td colSpan={5} className="bg-[var(--color-ink)]/40 px-5 py-4">
+          <td colSpan={5} className="bg-[var(--color-ink)]/40 px-5 py-4 motion-safe:animate-reveal">
             {pending && !checkouts && !detail ? (
               <p className="text-xs text-[var(--color-muted)]">Loading…</p>
             ) : failed ? (

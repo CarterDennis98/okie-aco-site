@@ -68,7 +68,7 @@ export function FeedScroller({
           crisp at rest and the last row is crisp at the bottom. */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-px top-px rounded-t-xl transition-opacity duration-300"
+        className="pointer-events-none absolute inset-x-px top-px rounded-t-panel transition-opacity duration-300"
         style={{
           height: FADE_HEIGHT,
           opacity: edges.atTop ? 0 : 1,
@@ -77,7 +77,7 @@ export function FeedScroller({
       />
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-px bottom-px rounded-b-xl transition-opacity duration-300"
+        className="pointer-events-none absolute inset-x-px bottom-px rounded-b-panel transition-opacity duration-300"
         style={{
           height: FADE_HEIGHT,
           opacity: edges.atBottom ? 0 : 1,

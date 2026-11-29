@@ -12,7 +12,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <header className="sticky top-0 z-20 border-b border-[var(--color-edge)] bg-[var(--color-ink)]/90 backdrop-blur-md">
       <nav className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3">
-        <Link href="/" aria-label="Okie ACO home" className="rounded-md">
+        <Link href="/" aria-label="Okie ACO home" className="rounded-control">
           <Logo height={44} />
         </Link>
 
@@ -21,13 +21,13 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
         <div className="flex items-center gap-2 sm:gap-3">
           <a
             href={DISCORD_INVITE}
-            className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
+            className="inline-flex min-h-11 items-center rounded-control px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
           >
             Discord
           </a>
           <Link
             href={signedIn ? "/dashboard" : "/signin"}
-            className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] sm:min-h-0"
+            className="inline-flex min-h-11 items-center rounded-control bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] sm:min-h-0"
           >
             {signedIn ? "Dashboard" : "Sign in"}
           </Link>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
+import { BUTTON_PRIMARY_SM, FIELD_SM } from "@/components/ui/styles";
 import { assignProfiles, type AssignResult } from "@/lib/vault/assign-actions";
 
 /**
@@ -9,13 +10,14 @@ import { assignProfiles, type AssignResult } from "@/lib/vault/assign-actions";
  *
  * TWO STEPS, never a move on change: picking a name only arms the Move button. A select
  * that moved on change would send a member's card to the wrong bot on a mis-scroll, and the
- * pair of changes that writes lands in two runners' queues.
+ * pair of changes that writes lands in two runners' queues. Move is the filled red button
+ * because pressing it is the confirming step (components/ui/styles.ts).
  */
 
 export type RunnerOption = { id: string; name: string };
 
-const control =
-  "rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-xs text-[var(--color-fg)] focus:border-[var(--color-brand)] focus:outline-none";
+/** Move's button: the primary confirmation, at the row's touch height. */
+const moveButton = `${BUTTON_PRIMARY_SM} inline-flex min-h-11 items-center sm:min-h-0`;
 
 export function RunnerSelect({
   siteKey,
@@ -55,7 +57,7 @@ export function RunnerSelect({
         onChange={(event) => setChoice(event.currentTarget.value)}
         aria-label="Runner"
         disabled={pending}
-        className={control}
+        className={FIELD_SM}
       >
         {listed.map((runner) => (
           <option key={runner.id} value={runner.id}>
@@ -64,16 +66,12 @@ export function RunnerSelect({
         ))}
       </select>
       {choice !== current && (
-        <button
-          type="submit"
-          disabled={pending}
-          className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-brand)]/60 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[var(--color-brand)]/10 disabled:opacity-60 sm:min-h-0"
-        >
+        <button type="submit" disabled={pending} className={moveButton}>
           {pending ? "Moving…" : "Move"}
         </button>
       )}
       {state && !state.ok && (
-        <span role="alert" className="text-[11px] text-[var(--color-warn)]">
+        <span role="alert" className="text-xs text-[var(--color-warn)]">
           {state.error}
         </span>
       )}
@@ -125,7 +123,7 @@ export function MoveAll({
         value={to}
         onChange={(event) => setTo(event.currentTarget.value)}
         disabled={pending}
-        className={control}
+        className={FIELD_SM}
       >
         <option value="">Pick a runner</option>
         {runners.map((runner) => (
@@ -134,11 +132,7 @@ export function MoveAll({
           </option>
         ))}
       </select>
-      <button
-        type="submit"
-        disabled={!to || pending}
-        className="inline-flex min-h-11 items-center rounded-lg border border-[var(--color-brand)]/60 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[var(--color-brand)]/10 disabled:opacity-50 sm:min-h-0"
-      >
+      <button type="submit" disabled={!to || pending} className={moveButton}>
         {pending ? "Moving…" : "Move"}
       </button>
       {/* Said either way: a move can be a no-op ("already there"), and a refusal names why. */}
@@ -146,7 +140,7 @@ export function MoveAll({
         <span
           role={state.ok ? "status" : "alert"}
           className={
-            "text-[11px] " + (state.ok ? "text-[var(--color-muted)]" : "text-[var(--color-warn)]")
+            "text-xs " + (state.ok ? "text-[var(--color-muted)]" : "text-[var(--color-warn)]")
           }
         >
           {state.ok

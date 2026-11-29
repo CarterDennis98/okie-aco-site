@@ -23,6 +23,7 @@ import { backupBytes, openBackup } from "@/lib/shikari/sqlite";
 import type { RaffleGap } from "@/lib/shikari/types";
 import { InstanceCard, type InstanceDraft } from "@/components/export/shikari-instance";
 import { ShikariReview, type BuiltInstance } from "@/components/export/shikari-review";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY } from "@/components/ui/styles";
 
 /**
  * The Shikari export, start to finish: set up each instance, review what the export would
@@ -52,11 +53,6 @@ function draft(config: ShikariInstanceConfig): InstanceDraft {
     error: null,
   };
 }
-
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
 
 /** Gives the browser a frame to paint "Building…" before the main thread goes heads-down. */
 const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -270,12 +266,12 @@ export function ShikariExport({
   return (
     <div className="space-y-6">
       {members.length === 0 && (
-        <p className="rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm">
+        <p className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm">
           No member has an active Target profile assigned to you, so there is nothing to export.
         </p>
       )}
       {productCount === 0 && (
-        <p className="rounded-xl border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm">
+        <p className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm">
           No products are listed on Target Products yet, so checkout tasks would be built with
           nothing to run. Add them there first.
         </p>
@@ -310,12 +306,14 @@ export function ShikariExport({
             onClick={() =>
               setDrafts((c) => [...c, draft({ ...defaultInstanceConfig(), bot: "backup" })])
             }
-            className={secondary}
+            className={BUTTON_OUTLINE}
           >
             Add instance
           </button>
         )}
-        <button type="button" onClick={review} disabled={busy !== null} className={primary}>
+        {/* Red, as the setup's one confirmation: it saves the setup and builds the files the
+            review shows. The review's own red button is the one that downloads them. */}
+        <button type="button" onClick={review} disabled={busy !== null} className={BUTTON_PRIMARY}>
           {busy ?? "Review changes"}
         </button>
         {error && (

@@ -8,6 +8,8 @@ import { siteStyle, siteUsesProfiles } from "@/lib/sites";
 import { FlaggedProfiles } from "@/components/vault/flagged-profiles";
 import { LoginManager } from "@/components/vault/login-manager";
 import { ProfileManager } from "@/components/vault/profile-manager";
+import { StatusDot } from "@/components/ui/status";
+import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON } from "@/components/ui/styles";
 
 /** The Flagged tab's key among the retailer keys. No retailer key starts with an underscore. */
 const FLAGGED = "_flagged";
@@ -34,9 +36,14 @@ const FLAGGED = "_flagged";
  * finish should land on Costco, not on an empty Target tab.
  *
  * FLAGGED, first in the row whenever anything is: every profile with failed checkouts
- * counting against it, across retailers (FlaggedProfiles). Orange, or red when any of them is
- * high risk. It doesn't open by default -- a member with one flag among 700 profiles still
- * lands on their retailer -- but it sits where the eye starts, in the flag's own colour.
+ * counting against it, across retailers (FlaggedProfiles). Its dot is orange, or red when any
+ * of them is high risk. It doesn't open by default -- a member with one flag among 700
+ * profiles still lands on their retailer -- but it sits where the eye starts.
+ *
+ * The chips are filters, so they look like the style guide's filters: a quiet panel holding
+ * them, and the selected one in a solid neutral fill with a semibold name and a short red
+ * underline. They used to be pills tinted in each retailer's colour, which made a filter look
+ * like a status chip; the logo still says which retailer is which.
  */
 export function SiteSwitcher({
   siteKeys,
@@ -84,12 +91,11 @@ export function SiteSwitcher({
 
   const flagged = siteKeys.flatMap((key) => profilesBySite[key] ?? []).filter((p) => p.failures);
   const anyHigh = flagged.some((p) => p.failures?.risk === "high");
-  const flagTint = anyHigh ? "var(--color-brand)" : "var(--color-risk)";
   const onFlagged = active === FLAGGED;
 
   return (
     <section className="mt-10">
-      <div className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="Retailer" className={FILTER_GROUP}>
         {/* Kept while it is open even once it empties, so fixing the last one doesn't yank
             the member to another tab mid-read: they see the all-clear instead. */}
         {(flagged.length > 0 || onFlagged) && (
@@ -97,18 +103,11 @@ export function SiteSwitcher({
             type="button"
             onClick={() => setActive(FLAGGED)}
             aria-pressed={onFlagged}
-            className={
-              "inline-flex items-center gap-2 rounded-full py-1.5 pr-3.5 pl-2.5 text-sm font-medium transition-colors " +
-              (onFlagged ? "text-white" : "text-[var(--color-fg)] hover:text-white")
-            }
-            style={{
-              backgroundColor: `color-mix(in oklab, ${flagTint} ${onFlagged ? 28 : 14}%, transparent)`,
-              boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${flagTint} ${onFlagged ? 70 : 45}%, transparent)`,
-            }}
+            className={`${FILTER} ${onFlagged ? FILTER_ON : FILTER_OFF}`}
           >
-            <span aria-hidden>⚠</span>
-            Flagged
-            <span className={onFlagged ? "text-white/70" : "text-[var(--color-muted)]"}>
+            {flagged.length > 0 && <StatusDot tone={anyHigh ? "brand" : "risk"} />}
+            Flagged{" "}
+            <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
               {flagged.length}
             </span>
           </button>
@@ -125,18 +124,7 @@ export function SiteSwitcher({
               type="button"
               onClick={() => setActive(key)}
               aria-pressed={isActive}
-              className={
-                "inline-flex items-center gap-2 rounded-full py-1.5 pr-3.5 pl-1.5 text-sm font-medium transition-colors " +
-                (isActive ? "text-white" : "text-[var(--color-muted)] hover:text-[var(--color-fg)]")
-              }
-              style={{
-                backgroundColor: isActive
-                  ? `color-mix(in oklab, ${style.tint} 20%, transparent)`
-                  : "var(--color-surface)",
-                boxShadow: isActive
-                  ? `inset 0 0 0 1px color-mix(in oklab, ${style.tint} 55%, transparent)`
-                  : "inset 0 0 0 1px var(--color-edge)",
-              }}
+              className={`${FILTER} ${isActive ? FILTER_ON : FILTER_OFF}`}
             >
               {logo ? (
                 <Image
@@ -156,8 +144,9 @@ export function SiteSwitcher({
                   style={{ backgroundColor: style.tint }}
                 />
               )}
-              {style.label}
-              <span className={isActive ? "text-white/70" : "text-[var(--color-muted)]"}>
+              {/* The space keeps the accessible name "Target 3" rather than "Target3". */}
+              {style.label}{" "}
+              <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
                 {count}
               </span>
             </button>

@@ -37,7 +37,7 @@ export default async function SignInPage({
       <SiteHeader />
 
       <main className="mx-auto flex max-w-md flex-col px-5 py-20 sm:py-28">
-        <h1 className="text-3xl font-black tracking-tight text-white">Member sign-in</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">Member sign-in</h1>
         <p className="mt-3 text-[var(--color-muted)]">
           Sign in with the Discord account you use in the Okie ACO server to see your checkouts and
           fees.
@@ -46,7 +46,7 @@ export default async function SignInPage({
         {message && (
           <p
             role="alert"
-            className="mt-6 rounded-lg border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-4 py-3 text-sm text-[var(--color-fg)]"
+            className="mt-6 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-4 py-3 text-sm text-[var(--color-fg)]"
           >
             {message}
           </p>
@@ -55,7 +55,7 @@ export default async function SignInPage({
         <form action={signInWithDiscord} className="mt-8">
           <button
             type="submit"
-            className="flex w-full items-center justify-center gap-2.5 rounded-lg bg-[var(--color-brand)] px-5 py-3.5 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
+            className="flex w-full items-center justify-center gap-2.5 rounded-control bg-[var(--color-brand)] px-5 py-3.5 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
           >
             <DiscordMark />
             Continue with Discord

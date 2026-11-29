@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Drop } from "@/db/queries/public";
 import { DropCard } from "@/components/drop-card";
+import { SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 
 const PER_PAGE = 3;
 
@@ -13,9 +14,16 @@ const PER_PAGE = 3;
  * instant and needs no extra request. Deliberately not an auto-advancing carousel:
  * this is reference data people read, not a hero banner, and self-moving content is
  * hostile to anyone reading slowly.
+ *
+ * A page turn slides the new cards in from the side they came from -- from the right going
+ * forward, from the left going back -- so the arrows read as moving along a row rather than
+ * swapping the contents of a box. Nothing moves until someone presses an arrow.
  */
 export function DropsCarousel({ drops }: { drops: Drop[] }) {
   const [page, setPage] = useState(0);
+  // Which way the last turn went. Null until the first one: on load the cards arrive with
+  // the page itself, not from either side.
+  const [travel, setTravel] = useState<"forward" | "back" | null>(null);
   const pages = Math.ceil(drops.length / PER_PAGE);
 
   if (drops.length === 0) return null;
@@ -38,11 +46,8 @@ export function DropsCarousel({ drops }: { drops: Drop[] }) {
           change. Anchoring to the heading is stable by construction -- no magic
           offset, no measuring card heights. */}
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h2
-          id="recent-drops-heading"
-          className="flex items-center gap-2.5 text-xl font-bold tracking-tight"
-        >
-          <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+        <h2 id="recent-drops-heading" className={SECTION_TITLE}>
+          <span aria-hidden className={SECTION_BAR} />
           Recent drops
         </h2>
 
@@ -51,13 +56,19 @@ export function DropsCarousel({ drops }: { drops: Drop[] }) {
             <PageButton
               label="Previous drops"
               disabled={safePage === 0}
-              onClick={() => setPage((p) => Math.max(0, Math.min(p, pages - 1) - 1))}
+              onClick={() => {
+                setTravel("back");
+                setPage((p) => Math.max(0, Math.min(p, pages - 1) - 1));
+              }}
               direction="left"
             />
             <PageButton
               label="Next drops"
               disabled={safePage === pages - 1}
-              onClick={() => setPage((p) => Math.min(pages - 1, Math.min(p, pages - 1) + 1))}
+              onClick={() => {
+                setTravel("forward");
+                setPage((p) => Math.min(pages - 1, Math.min(p, pages - 1) + 1));
+              }}
               direction="right"
             />
           </div>
@@ -67,9 +78,21 @@ export function DropsCarousel({ drops }: { drops: Drop[] }) {
       {/* grid-cols-1 is load-bearing: without an explicit column the implicit track
           is auto-sized and the cards grow to their longest product name, overflowing
           the container. grid-cols-N compiles to minmax(0, 1fr), which doesn't. */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        {visible.map((drop) => (
-          <DropCard key={drop.id} drop={drop} />
+      <div
+        // Keyed on the page, so a turn mounts fresh cards: that's what lets them slide in, and
+        // their bars grow again. A range switch that keeps the page doesn't replay it.
+        key={safePage}
+        className={
+          "grid grid-cols-1 gap-3 lg:grid-cols-3 " +
+          (travel === "forward"
+            ? "motion-safe:animate-slide-from-right"
+            : travel === "back"
+              ? "motion-safe:animate-slide-from-left"
+              : "")
+        }
+      >
+        {visible.map((drop, index) => (
+          <DropCard key={drop.id} drop={drop} index={index} />
         ))}
       </div>
 
@@ -101,7 +124,7 @@ function PageButton({
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      className="grid size-9 shrink-0 place-items-center rounded-full border border-[var(--color-edge)] bg-[var(--color-surface)] text-[var(--color-fg)] transition-colors hover:bg-[var(--color-elevated)] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-[var(--color-surface)]"
+      className="grid size-9 shrink-0 place-items-center rounded-control border border-[var(--color-edge-strong)] text-[var(--color-fg)] transition-colors hover:bg-[var(--color-elevated)] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent"
     >
       <svg
         viewBox="0 0 24 24"

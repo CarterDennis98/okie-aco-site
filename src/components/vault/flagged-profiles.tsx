@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import type { VaultProfileDetail, VaultProfileSummary } from "@/db/queries/vault";
 import { relativeTime } from "@/lib/format";
-import { siteStyle } from "@/lib/sites";
 import { loadProfileForEdit } from "@/lib/vault/actions";
 import type { AddressBook } from "@/lib/vault/address-book";
 import { HIGH_RISK_AT } from "@/lib/vault/failure-flags";
+import { SiteChip } from "@/components/site-chip";
+import { BUTTON_OUTLINE_SM, PANEL } from "@/components/ui/styles";
 import { FailureChip } from "@/components/vault/failure-flag";
 import { FAILURE_ROW_ACCENT } from "@/components/vault/failure-styles";
 import { ProfileForm } from "@/components/vault/profile-form";
@@ -71,16 +71,14 @@ export function FlaggedProfiles({
       </header>
 
       {sorted.length === 0 ? (
-        <p className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted)]">
+        <p className={`${PANEL} px-5 py-10 text-center text-sm text-[var(--color-muted)]`}>
           <span className="font-bold text-[var(--color-good)]">✓</span> Nothing flagged — none of
           your profiles has a failed checkout since it was last changed.
         </p>
       ) : (
-        <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+        <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
           {sorted.map((profile) => {
             const flag = profile.failures!;
-            const style = siteStyle(profile.siteKey);
-            const logo = logos[profile.siteKey];
             const open = editing?.id === profile.id;
 
             return (
@@ -90,36 +88,12 @@ export function FlaggedProfiles({
               >
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm font-semibold text-white">
-                      <span
-                        className="inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2 pl-0.5 text-[11px] font-medium text-[var(--color-fg)]"
-                        style={{
-                          backgroundColor: `color-mix(in oklab, ${style.tint} 14%, transparent)`,
-                          boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${style.tint} 35%, transparent)`,
-                        }}
-                      >
-                        {logo ? (
-                          <Image
-                            src={logo}
-                            alt=""
-                            width={16}
-                            height={16}
-                            className="size-4 rounded-full object-contain"
-                            style={
-                              style.needsLightBacking
-                                ? { backgroundColor: "#fff", padding: 1 }
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <span
-                            aria-hidden
-                            className="size-4 rounded-full"
-                            style={{ backgroundColor: style.tint }}
-                          />
-                        )}
-                        {style.label}
-                      </span>
+                    {/* The retailer as the drop cards and the profile list name it -- logo and
+                        name, no tinted pill -- so it can't be mistaken for the flag beside it.
+                        12px between items so each status dot reads with its own word, as on
+                        the profile list. */}
+                    <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm font-semibold text-white">
+                      <SiteChip site={profile.siteKey} logo={logos[profile.siteKey]} />
                       <span
                         className={profile.active ? "" : "text-[var(--color-muted)] line-through"}
                       >
@@ -141,17 +115,19 @@ export function FlaggedProfiles({
                       {profile.cardExpYear.slice(-2)}
                     </p>
                   </div>
+                  {/* The profile list's row action, Edit, by another name: the same outlined
+                      4px box, 44px tall on touch with the row height held by the margin. */}
                   <button
                     type="button"
                     onClick={() => onEdit(profile.id)}
-                    className="-my-2 flex min-h-11 shrink-0 items-center self-center rounded-lg border border-[var(--color-edge)] px-3 text-sm font-medium text-[var(--color-fg)] transition-colors hover:text-white sm:my-0 sm:min-h-0 sm:py-1.5 sm:text-xs"
+                    className={`${BUTTON_OUTLINE_SM} -my-2 flex min-h-11 shrink-0 items-center self-center sm:my-0 sm:min-h-0`}
                   >
                     {open ? "Close" : "Fix"}
                   </button>
                 </div>
 
                 {open && editing && (
-                  <div className="mt-4 rounded-xl border border-[var(--color-brand)]/40 bg-[var(--color-ink)]/40 p-4 sm:p-5">
+                  <div className="mt-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-ink)]/40 p-4 sm:p-5 motion-safe:animate-reveal">
                     {/* Keyed on the profile, for the reason ProfileManager keys its own: a
                         second Fix must remount the form, not inherit the first one's fields. */}
                     <ProfileForm

@@ -21,6 +21,18 @@ import {
 import type { ActionResult } from "@/lib/vault/actions";
 import { POSTAL_CODE_RE } from "@/lib/vault/profile-input";
 import { siteStyle } from "@/lib/sites";
+import { Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  BUTTON_PRIMARY_SM,
+  BUTTON_QUIET,
+  FIELD,
+  LABEL,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 import { PasswordInput } from "@/components/vault/password-input";
 
 /**
@@ -35,17 +47,16 @@ import { PasswordInput } from "@/components/vault/password-input";
  * and card of one of them go into the book, server-side, with nothing retyped.
  */
 
-/* 16px on a phone, for the reason profile-form.tsx gives: Mobile Safari zooms into anything
-   smaller and doesn't zoom back out. */
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-2 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
-const quiet =
-  "inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:text-xs";
-const outline =
-  "inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 sm:min-h-0";
-const primary =
-  "inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60 sm:min-h-0";
+/* 16px on a phone (FIELD), for the reason profile-form.tsx gives: Mobile Safari zooms into
+   anything smaller and doesn't zoom back out. */
+const field = `${FIELD} w-full`;
+/* The shared buttons at a thumb's height on a phone. Outlined for the tools that open a form
+   (Add address, a row's Edit), filled red only for a confirmation (Save, Add, the Yes that
+   removes), and plain text for Cancel and Remove. */
+const touch = "inline-flex min-h-11 items-center sm:min-h-0";
+const quiet = `${BUTTON_QUIET} ${touch}`;
+const outline = `${BUTTON_OUTLINE_SM} ${touch}`;
+const primary = `${BUTTON_PRIMARY} ${touch}`;
 
 const ZIP_PATTERN = POSTAL_CODE_RE.source.replace(/^\^/, "").replace(/\$$/, "");
 const ZIP_TITLE = "Five digits, or ZIP+4 like 73069-1234.";
@@ -72,7 +83,7 @@ function Input({
   // Ids are scoped by the form they sit in, so two open forms can't share one.
   return (
     <div className={className}>
-      <label className={label}>
+      <label className={LABEL}>
         {text}
         {required && <span className="ml-0.5 text-[var(--color-brand)]">*</span>}
         <input
@@ -93,7 +104,7 @@ function ErrorLine({ result }: { result: ActionResult | null }) {
   return (
     <p
       role="alert"
-      className="rounded-lg border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
+      className="rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
     >
       {result.error}
     </p>
@@ -174,7 +185,7 @@ function AddressForm({ entry, onDone }: { entry?: SavedAddressSummary; onDone: (
       </label>
 
       {!sameBilling && (
-        <div className="grid gap-3 rounded-lg border border-[var(--color-edge)] p-4 sm:grid-cols-2">
+        <div className="grid gap-3 rounded-panel border border-[var(--color-edge)] p-4 sm:grid-cols-2 motion-safe:animate-reveal">
           <Input
             name="billFirstName"
             text="Billing first name"
@@ -286,7 +297,7 @@ function CardForm({ card, onDone }: { card?: SavedCardSummary; onDone: () => voi
           />
         </div>
         <div>
-          <label className={label}>
+          <label className={LABEL}>
             Security code
             {/* A new card always has a number, so it always needs its code. An edit needs one
                 only with a new number, which no attribute can say -- the action checks. */}
@@ -303,7 +314,7 @@ function CardForm({ card, onDone }: { card?: SavedCardSummary; onDone: () => voi
               />
             </span>
           </label>
-          <p className="mt-1 text-[11px] text-[var(--color-muted)]">
+          <p className="mt-1 text-xs text-[var(--color-muted)]">
             {card ? "Only needed with a new number." : "3 digits on the back — 4 for Amex."}
           </p>
         </div>
@@ -321,7 +332,13 @@ function CardForm({ card, onDone }: { card?: SavedCardSummary; onDone: () => voi
   );
 }
 
-/** Remove, in two clicks: the first one only asks. An entry is cheap to re-add, not free. */
+/**
+ * Remove, in two clicks: the first one only asks. An entry is cheap to re-add, not free.
+ *
+ * The asking click stays plain text beside the row's outlined Edit, so the row doesn't lead
+ * with its destructive action; the answering "Yes" is the filled confirmation. It used to be
+ * red text, which is unreadable at this size (globals.css).
+ */
 function Remove({
   name,
   id,
@@ -350,11 +367,7 @@ function Remove({
       <span className="text-xs text-[var(--color-muted)]">
         {state && !state.ok ? state.error : "Remove it?"}
       </span>
-      <button
-        type="submit"
-        disabled={pending}
-        className="inline-flex min-h-11 items-center text-xs font-semibold text-[var(--color-brand)] disabled:opacity-60 sm:min-h-0"
-      >
+      <button type="submit" disabled={pending} className={`${BUTTON_PRIMARY_SM} ${touch}`}>
         {pending ? "Removing…" : "Yes"}
       </button>
       <button type="button" onClick={() => setAsking(false)} className={quiet}>
@@ -380,10 +393,7 @@ function CopyFromProfile({ profiles }: { profiles: CopyableProfile[] }) {
   }
 
   return (
-    <form
-      action={formAction}
-      className="mt-4 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-4"
-    >
+    <form action={formAction} className={`${PANEL} mt-4 p-4`}>
       <label htmlFor="copyProfile" className="text-sm font-semibold text-white">
         Copy from one of your profiles
       </label>
@@ -443,8 +453,8 @@ export function AddressBook({
 
   return (
     <section id="address-book" className="mt-12 scroll-mt-6">
-      <h2 className="mb-2 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-        <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+      <h2 className={`${SECTION_TITLE} mb-2`}>
+        <span aria-hidden className={SECTION_BAR} />
         Address book
       </h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
@@ -456,7 +466,7 @@ export function AddressBook({
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* --- addresses --- */}
-        <div className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+        <div className={PANEL}>
           <header className="flex items-center justify-between gap-3 border-b border-[var(--color-edge)] px-4 py-3">
             <h3 className="text-sm font-semibold text-white">
               Addresses{" "}
@@ -492,7 +502,7 @@ export function AddressBook({
                     <button
                       type="button"
                       onClick={() => toggle(`address:${entry.id}`)}
-                      className={quiet}
+                      className={outline}
                     >
                       {open === `address:${entry.id}` ? "Close" : "Edit"}
                     </button>
@@ -510,7 +520,7 @@ export function AddressBook({
         </div>
 
         {/* --- cards --- */}
-        <div className="rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+        <div className={PANEL}>
           <header className="flex items-center justify-between gap-3 border-b border-[var(--color-edge)] px-4 py-3">
             <h3 className="text-sm font-semibold text-white">
               Cards{" "}
@@ -537,11 +547,7 @@ export function AddressBook({
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
                         {cardTitle(card)}
-                        {card.cardExpired && (
-                          <span className="inline-flex items-center rounded-full bg-[var(--color-brand)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-fg)] uppercase">
-                            Expired
-                          </span>
-                        )}
+                        {card.cardExpired && <Status tone="brand">Expired</Status>}
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--color-muted)]">
                         exp {card.cardExpMonth}/{card.cardExpYear.slice(-2)}
@@ -550,7 +556,7 @@ export function AddressBook({
                     <button
                       type="button"
                       onClick={() => toggle(`card:${card.id}`)}
-                      className={quiet}
+                      className={outline}
                     >
                       {open === `card:${card.id}` ? "Close" : "Edit"}
                     </button>

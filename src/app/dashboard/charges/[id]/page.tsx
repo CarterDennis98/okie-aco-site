@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { ClaimPayment } from "@/components/billing/claim-payment";
 import { SiteChip } from "@/components/site-chip";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { Status } from "@/components/ui/status";
+import { PANEL, TABLE_HEAD } from "@/components/ui/styles";
 import { getMemberCharge } from "@/db/queries/member";
 import { count, plural } from "@/lib/format";
 import { methodLabel } from "@/lib/billing/methods";
@@ -60,7 +62,7 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
 
         <header className="mt-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div>
-            <h1 className="text-3xl font-black tracking-tight text-white">{charge.dropLabel}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-white">{charge.dropLabel}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <p className="text-sm text-[var(--color-muted)]">{formatDate(charge.windowStart)}</p>
               {charge.sites.map(({ site, logo }) => (
@@ -68,18 +70,14 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
               ))}
             </div>
           </div>
-          <span
-            className={
-              "rounded-full px-3 py-1 text-xs font-semibold tracking-wide uppercase " +
-              (charge.paidAt
-                ? "bg-[var(--color-elevated)] text-[var(--color-muted)]"
-                : charge.paidClaimedAt
-                  ? "bg-[var(--color-warn)]/15 text-[var(--color-warn)]"
-                  : "bg-[var(--color-brand)] text-[var(--color-on-brand)]")
-            }
+          {/* A dot and a word, as on the dashboard's list. mt-2 centres the 12px line on the
+              title's first line. */}
+          <Status
+            tone={charge.paidAt ? "good" : charge.paidClaimedAt ? "warn" : "brand"}
+            className="mt-2"
           >
             {charge.paidAt ? "Paid" : charge.paidClaimedAt ? "Sent" : "Unpaid"}
-          </span>
+          </Status>
         </header>
 
         {/* Same treatment the two admin tables get: four columns with fixed numeric widths
@@ -93,17 +91,17 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
             <thead>
               {/* Explicit widths on the numeric columns. Left to auto-layout they collapse
                   to their content and Qty ends up almost touching Fee. */}
-              <tr className="border-b border-[var(--color-edge)] text-left text-[11px] tracking-[0.12em] text-[var(--color-muted)] uppercase">
-                <th scope="col" className="py-2 font-medium">
+              <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)] text-left`}>
+                <th scope="col" className="py-2">
                   Product
                 </th>
-                <th scope="col" className="w-20 py-2 pl-6 text-right font-medium">
+                <th scope="col" className="w-20 py-2 pl-6 text-right">
                   Qty
                 </th>
-                <th scope="col" className="w-24 py-2 pl-6 text-right font-medium">
+                <th scope="col" className="w-24 py-2 pl-6 text-right">
                   Fee
                 </th>
-                <th scope="col" className="w-28 py-2 pl-6 text-right font-medium">
+                <th scope="col" className="w-28 py-2 pl-6 text-right">
                   Subtotal
                 </th>
               </tr>
@@ -119,12 +117,12 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
                           alt=""
                           width={36}
                           height={36}
-                          className="size-9 shrink-0 rounded border border-[var(--color-edge)] bg-white object-contain"
+                          className="size-9 shrink-0 rounded-control border border-[var(--color-edge)] bg-white object-contain"
                         />
                       ) : (
                         <div
                           aria-hidden
-                          className="size-9 shrink-0 rounded border border-[var(--color-edge)] bg-[var(--color-elevated)]"
+                          className="size-9 shrink-0 rounded-control border border-[var(--color-edge)] bg-[var(--color-elevated)]"
                         />
                       )}
                       <span className="text-[var(--color-fg)]">{line.label}</span>
@@ -180,8 +178,8 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
             settled: who the money goes to. Paying the operator for a charge that is Chess's
             is the mistake this exists to prevent. Hidden once settled -- nothing to send. */}
         {payee && !charge.paidAt && (
-          <section className="mt-8 rounded-xl border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-5 py-4">
-            <h2 className="text-sm font-bold text-white">Pay {payee.name}</h2>
+          <section className="mt-8 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-5 py-4">
+            <h2 className="text-sm font-semibold text-white">Pay {payee.name}</h2>
             <p className="mt-1 text-sm text-[var(--color-muted)]">
               This charge is paid to {payee.name}, not to Okie ACO.
             </p>
@@ -203,7 +201,7 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
         {/* Settled on arrival, with no payment behind it -- "Payment received" would be
             telling them money moved that never did. See PasBill.creditCents. */}
         {charge.creditCents > 0 && charge.totalCents === 0 ? (
-          <div className="mt-6 rounded-xl border border-[var(--color-good)]/40 bg-[var(--color-good)]/10 px-5 py-4">
+          <div className="mt-6 rounded-panel border border-[var(--color-good)]/40 bg-[var(--color-good)]/10 px-5 py-4">
             <p className="text-sm font-semibold text-white">Covered by ACO credit</p>
             <p className="mt-1 text-xs text-[var(--color-muted)]">
               Your ACO credit paid this charge in full. Nothing to send.
@@ -224,8 +222,8 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
 
         {charge.payments.length > 0 && (
           <section className="mt-10">
-            <h2 className="text-sm font-bold tracking-tight text-white">Payments</h2>
-            <ul className="mt-3 divide-y divide-[var(--color-edge)] rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+            <h2 className="text-sm font-semibold tracking-tight text-white">Payments</h2>
+            <ul className={`${PANEL} mt-3 divide-y divide-[var(--color-edge)]`}>
               {charge.payments.map((payment) => (
                 <li key={payment.id} className="flex items-center justify-between px-4 py-3">
                   <span className="text-sm text-[var(--color-muted)]">

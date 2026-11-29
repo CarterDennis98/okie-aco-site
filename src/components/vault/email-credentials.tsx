@@ -11,6 +11,17 @@ import {
   testOwnEmailCredential,
   type ActionResult,
 } from "@/lib/vault/actions";
+import { LeadDot, Status } from "@/components/ui/status";
+import {
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  FIELD,
+  LABEL,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 import { TestButton } from "@/components/vault/imap-test-controls";
 import { PasswordInput } from "@/components/vault/password-input";
 import { UncoveredAddresses } from "@/components/vault/uncovered-addresses";
@@ -33,13 +44,14 @@ import { UncoveredAddresses } from "@/components/vault/uncovered-addresses";
  * or hundreds at once (see uncovered-addresses.tsx).
  */
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-3 py-2 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
+const field = `${FIELD} w-full`;
+/** A button's touch height: 44px on a phone, its own from `sm` up. */
+const touch = "inline-flex min-h-11 items-center sm:min-h-0";
 
 function AppPasswordGuide() {
   return (
-    <details className="group mt-3 rounded-lg border border-[var(--color-edge)] bg-[var(--color-surface)] p-4">
-      <summary className="inline-flex min-h-11 list-none items-center gap-1.5 text-sm font-medium text-[var(--color-fg)] sm:min-h-0">
+    <details className={`${PANEL} group mt-3 p-4`}>
+      <summary className="inline-flex min-h-11 list-none items-center gap-1.5 rounded-control text-sm font-medium text-[var(--color-fg)] sm:min-h-0">
         <span aria-hidden className="transition-transform group-open:rotate-90">
           ›
         </span>
@@ -57,13 +69,15 @@ function AppPasswordGuide() {
           {EMAIL_PROVIDERS.map((provider) => (
             <li
               key={provider.key}
-              className="rounded-md border border-[var(--color-edge)] px-3 py-2"
+              className="rounded-panel border border-[var(--color-edge)] px-3 py-2"
             >
+              {/* Underlined in the controls' grey, brightening on hover. It used to turn red,
+                  and red is the primary button's colour. */}
               <a
                 href={provider.setupUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-fg)] underline decoration-[var(--color-edge)] underline-offset-2 transition-colors hover:decoration-[var(--color-brand)] sm:min-h-0"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-fg)] underline decoration-[var(--color-edge-strong)] underline-offset-2 transition-colors hover:text-white hover:decoration-[var(--color-fg)] sm:min-h-0"
               >
                 {provider.label} app passwords ↗
               </a>
@@ -82,11 +96,11 @@ function AppPasswordGuide() {
             and we now check who actually handles its mail rather than guessing from the
             name. The forwarding route stays, for the ones that really aren't. */}
         <p className="text-xs">
-          Using a work address or your own domain? Add it here anyway. Most are hosted on one of
-          the providers above — we check who handles the domain&rsquo;s mail and use their app
-          password. If yours isn&rsquo;t one of them, we&rsquo;ll say so; set it to forward into
-          one of the inboxes above, add that inbox here, then point the address at it with
-          &ldquo;Forwards to&rdquo;.
+          Using a work address or your own domain? Add it here anyway. Most are hosted on one of the
+          providers above — we check who handles the domain&rsquo;s mail and use their app password.
+          If yours isn&rsquo;t one of them, we&rsquo;ll say so; set it to forward into one of the
+          inboxes above, add that inbox here, then point the address at it with &ldquo;Forwards
+          to&rdquo;.
         </p>
       </div>
     </details>
@@ -109,7 +123,7 @@ function RemoveCredential({ id }: { id: string }) {
         type="submit"
         disabled={pending}
         title={state && !state.ok ? state.error : undefined}
-        className="inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-brand)] disabled:opacity-60 sm:min-h-0 sm:text-xs"
+        className={`${BUTTON_QUIET} ${touch}`}
       >
         Remove
       </button>
@@ -126,7 +140,7 @@ function RemoveAlias({ id, alias }: { id: string; alias: string }) {
   return (
     <form action={formAction} className="contents">
       <input type="hidden" name="aliasId" value={id} />
-      {/* The glyph is 8px wide; the button is not. A negative margin keeps the pill its
+      {/* The glyph is 8px wide; the button is not. A negative margin keeps the tag its
           original size while the hit area extends past it, which is the difference
           between "tap the ×" working on a phone and not. */}
       <button
@@ -134,7 +148,7 @@ function RemoveAlias({ id, alias }: { id: string; alias: string }) {
         disabled={pending}
         aria-label={`Stop forwarding ${alias}`}
         title={state && !state.ok ? state.error : "No longer forwards here"}
-        className="-my-2 -mr-1.5 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center text-[var(--color-muted)] transition-colors hover:text-[var(--color-brand)] disabled:opacity-60"
+        className="-my-2 -mr-1.5 inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-60"
       >
         ×
       </button>
@@ -148,6 +162,9 @@ function RemoveAlias({ id, alias }: { id: string; alias: string }) {
  * Capped at VISIBLE_ALIASES because a member who routes twenty retailer accounts through
  * one Gmail turned this row into a wall of chips taller than the rest of the section.
  * The rest are one click away rather than hidden.
+ *
+ * Each is a 4px tag holding its own ×, not a pill: the style guide keeps pills for switches
+ * and counts.
  */
 const VISIBLE_ALIASES = 5;
 
@@ -162,11 +179,11 @@ function AliasChips({ aliases }: { aliases: { id: string; email: string }[] }) {
     <ul className="mt-1.5 flex flex-wrap items-center gap-1.5">
       {shown.map((alias) => (
         // max-w-full and a truncating address: these are single unbreakable tokens, and a
-        // long one sized this pill wider than a phone screen -- which, on a flex-item
+        // long one sized this tag wider than a phone screen -- which, on a flex-item
         // <main>, took the whole page's layout with it.
         <li
           key={alias.id}
-          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-[var(--color-elevated)] py-1 pr-1.5 pl-2 text-[11px] leading-none text-[var(--color-muted)]"
+          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-control bg-[var(--color-elevated)] py-1 pr-1.5 pl-2 text-xs leading-none text-[var(--color-muted)]"
         >
           <span aria-hidden>↳</span>
           <span className="min-w-0 truncate text-[var(--color-fg)]">{alias.email}</span>
@@ -178,7 +195,7 @@ function AliasChips({ aliases }: { aliases: { id: string; email: string }[] }) {
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="inline-flex min-h-11 items-center rounded-full px-2 py-1 text-[11px] leading-none font-medium text-[var(--color-muted)] underline underline-offset-2 transition-colors hover:text-[var(--color-fg)] sm:min-h-0"
+            className={`${BUTTON_QUIET} ${touch} px-2 py-1 underline underline-offset-2`}
           >
             {expanded ? "Show fewer" : `Show ${hidden} more`}
           </button>
@@ -209,8 +226,8 @@ export function EmailCredentials({
 
   return (
     <section className="mt-12">
-      <h2 className="mb-2 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-        <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+      <h2 className={`${SECTION_TITLE} mb-2`}>
+        <span aria-hidden className={SECTION_BAR} />
         Email app passwords
       </h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
@@ -233,14 +250,14 @@ export function EmailCredentials({
       {state && !state.ok && (
         <p
           role="alert"
-          className="mb-4 rounded-lg border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
+          className="mb-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
         >
           {state.error}
         </p>
       )}
 
       {credentials.length > 0 && (
-        <ul className="divide-y divide-[var(--color-edge)] overflow-hidden rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)]">
+        <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
           {credentials.map((credential) => (
             <li key={credential.id} className="flex items-start gap-4 px-4 py-3 sm:px-5">
               <div className="min-w-0 flex-1">
@@ -252,12 +269,12 @@ export function EmailCredentials({
                   {/* Same rule as a profile row: pending beats the tick, and no pending
                       change means up to date rather than requiring a change record. */}
                   {credential.pendingSince ? (
-                    <span
+                    <Status
+                      tone="warn"
                       title={`Changed ${relativeTime(credential.pendingSince)}. Until it's confirmed, the bot is still using the previous password.`}
-                      className="inline-flex items-center rounded-full bg-[var(--color-warn)]/15 px-2 py-1 text-[10px] leading-none font-medium tracking-wide text-[var(--color-warn)] uppercase"
                     >
                       Pending confirmation
-                    </span>
+                    </Status>
                   ) : (
                     <span
                       title={
@@ -271,13 +288,21 @@ export function EmailCredentials({
                       ✓
                     </span>
                   )}
+                  {/* A failed check is a warning, so its amber words get the warning's dot --
+                      a LeadDot inside the same flex box, held to the first line, so a narrow
+                      phone column can't wrap the dot onto a line of its own. */}
                   <span
                     // The server's own refusal, on hover: "Invalid credentials" and
                     // "Application-specific password required" are different fixes, and
                     // the line is too narrow to carry either one inline.
                     title={credential.lastError ?? undefined}
-                    className={credential.lastError ? "text-[var(--color-warn)]" : undefined}
+                    className={
+                      credential.lastError
+                        ? "flex items-start gap-1.5 text-[var(--color-warn)]"
+                        : undefined
+                    }
                   >
+                    {credential.lastError && <LeadDot tone="warn" />}
                     {credential.lastError
                       ? `Last check failed — re-enter the app password`
                       : credential.verifiedAt
@@ -307,7 +332,7 @@ export function EmailCredentials({
                   <button
                     type="button"
                     onClick={() => setAdding(credential.email)}
-                    className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--color-fg)] transition-colors hover:text-white sm:min-h-0 sm:text-xs"
+                    className={`${BUTTON_QUIET} ${touch}`}
                   >
                     Replace
                   </button>
@@ -332,20 +357,17 @@ export function EmailCredentials({
         <button
           type="button"
           onClick={() => setAdding("")}
-          className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-[var(--color-edge)] px-3 py-1.5 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 sm:min-h-0"
+          className={`${BUTTON_OUTLINE_SM} ${touch} mt-4`}
         >
           Add an app password
         </button>
       ) : (
         <form
           action={formAction}
-          className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-4"
+          className={`${PANEL} mt-4 flex flex-wrap items-end gap-3 p-4 motion-safe:animate-reveal`}
         >
           <div className="min-w-56 flex-1">
-            <label
-              htmlFor="credEmail"
-              className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-            >
+            <label htmlFor="credEmail" className={LABEL}>
               Email address
             </label>
             <input
@@ -360,10 +382,7 @@ export function EmailCredentials({
             />
           </div>
           <div className="min-w-56 flex-1">
-            <label
-              htmlFor="appPassword"
-              className="mb-1 block text-xs font-medium text-[var(--color-muted)]"
-            >
+            <label htmlFor="appPassword" className={LABEL}>
               App password
             </label>
             <PasswordInput
@@ -377,17 +396,13 @@ export function EmailCredentials({
             />
           </div>
           <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={pending}
-              className="inline-flex min-h-11 items-center rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60 sm:min-h-0"
-            >
+            <button type="submit" disabled={pending} className={`${BUTTON_PRIMARY} ${touch}`}>
               {pending ? "Saving…" : "Save"}
             </button>
             <button
               type="button"
               onClick={() => setAdding(null)}
-              className="inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:min-h-0"
+              className={`${BUTTON_QUIET} ${touch}`}
             >
               Cancel
             </button>

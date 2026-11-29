@@ -46,12 +46,12 @@ export function CheckoutsByProfile({ profiles }: { profiles: ProfileCheckouts[] 
                       alt=""
                       width={28}
                       height={28}
-                      className="size-7 shrink-0 rounded border border-[var(--color-edge)] bg-white object-contain"
+                      className="size-7 shrink-0 rounded-control border border-[var(--color-edge)] bg-white object-contain"
                     />
                   ) : (
                     <div
                       aria-hidden
-                      className="size-7 shrink-0 rounded border border-[var(--color-edge)] bg-[var(--color-elevated)]"
+                      className="size-7 shrink-0 rounded-control border border-[var(--color-edge)] bg-[var(--color-elevated)]"
                     />
                   )}
                   <span className="min-w-0 flex-1 truncate text-xs text-[var(--color-fg)]">
@@ -60,7 +60,7 @@ export function CheckoutsByProfile({ profiles }: { profiles: ProfileCheckouts[] 
                   </span>
                   {/* Retailer as text, not a logo tile: these rows are 28px tall and nested
                       two lists deep, and the name is what tells them apart at that size. */}
-                  <span className="shrink-0 text-[11px] text-[var(--color-muted)]">
+                  <span className="shrink-0 text-xs text-[var(--color-muted)]">
                     {checkout.site ? `${style.label} · ` : ""}
                     <time dateTime={checkout.occurredAt.toISOString()}>
                       {relativeTime(checkout.occurredAt)}

@@ -17,6 +17,17 @@ import {
 } from "@/lib/products/product-input";
 import { bySetOrder } from "@/lib/products/sets";
 import { useReorder } from "@/components/products/use-reorder";
+import { Status } from "@/components/ui/status";
+import {
+  BUTTON_DANGER,
+  BUTTON_OUTLINE,
+  BUTTON_OUTLINE_SM,
+  BUTTON_PRIMARY,
+  FIELD,
+  FIELD_SM,
+  LABEL,
+  PANEL,
+} from "@/components/ui/styles";
 
 /**
  * One set, all at once: "Add products" and each set's "Edit set". A native <dialog>, like
@@ -66,18 +77,13 @@ const ARMED_MS = 6000;
 /** A second click this soon after the first is a double-click, not a decision. */
 const DOUBLE_CLICK_MS = 400;
 
-const field =
-  "w-full rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2.5 py-1.5 text-base sm:text-sm text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none";
-const label = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
-const primary =
-  "rounded-lg bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] disabled:opacity-60";
-const secondary =
-  "rounded-lg border border-[var(--color-edge)] px-4 py-2 text-sm font-medium text-[var(--color-fg)] transition-colors hover:border-[var(--color-brand)]/50 disabled:opacity-60";
+const field = `${FIELD} w-full`;
+/** A new product's own fields, up to five to a row: the dense size. */
+const rowField = `${FIELD_SM} w-full`;
 const iconButton =
-  "inline-flex size-11 items-center justify-center rounded-lg text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
+  "inline-flex size-11 items-center justify-center rounded-control text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] disabled:opacity-30 sm:size-7";
 /** A listed row's limit: small enough to sit inside the row's own facts, even on a phone. */
-const limitField =
-  "w-16 rounded-lg border border-[var(--color-edge)] bg-[var(--color-ink)] px-2 py-1 text-base text-[var(--color-fg)] placeholder:text-[var(--color-muted)]/60 focus:border-[var(--color-brand)] focus:outline-none sm:w-14 sm:py-0.5 sm:text-sm";
+const limitField = `${FIELD_SM} w-16 sm:w-14`;
 
 /** Rows are checked before the set has a name; the name is checked on its own, at Save. */
 const ANY_SET = "set";
@@ -100,7 +106,9 @@ const limitChanged = (row: Extract<Row, { kind: "listed" }>) => {
 
 function Thumb({ src }: { src: string | null }) {
   if (!src || !src.startsWith("https://")) {
-    return <span aria-hidden className="size-10 shrink-0 rounded-md bg-[var(--color-elevated)]" />;
+    return (
+      <span aria-hidden className="size-10 shrink-0 rounded-panel bg-[var(--color-elevated)]" />
+    );
   }
   return (
     // A plain <img>, as on the page: see ProductEditor for why not next/image.
@@ -109,7 +117,7 @@ function Thumb({ src }: { src: string | null }) {
       src={src}
       alt=""
       referrerPolicy="no-referrer"
-      className="size-10 shrink-0 rounded-md bg-white object-contain p-0.5"
+      className="size-10 shrink-0 rounded-panel bg-white object-contain p-0.5"
     />
   );
 }
@@ -349,16 +357,21 @@ export function SetEditor({
 
   return (
     <>
+      {/* Both open an editor, so both are outlined: the red button is Save, inside it. */}
       {editing ? (
         <button
           type="button"
           onClick={open}
-          className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] sm:min-h-0 sm:py-1"
+          className={`${BUTTON_OUTLINE_SM} inline-flex min-h-11 items-center sm:min-h-0`}
         >
           Edit set
         </button>
       ) : (
-        <button type="button" onClick={open} className={primary}>
+        <button
+          type="button"
+          onClick={open}
+          className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
+        >
           Add products
         </button>
       )}
@@ -371,7 +384,7 @@ export function SetEditor({
       <dialog
         ref={dialog}
         aria-labelledby={`${id}-title`}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(46rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col"
+        className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(46rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
           method="dialog"
@@ -383,7 +396,7 @@ export function SetEditor({
         >
           <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--color-edge)] px-5 py-4 sm:px-6">
             <div>
-              <h2 id={`${id}-title`} className="text-lg font-bold text-white">
+              <h2 id={`${id}-title`} className="text-base font-semibold text-white">
                 {editing ? "Edit set" : "Add products"}
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
@@ -396,7 +409,7 @@ export function SetEditor({
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Close"
-              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
+              className="-mt-1 -mr-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] hover:text-[var(--color-fg)] sm:size-8"
             >
               ✕
             </button>
@@ -404,7 +417,7 @@ export function SetEditor({
 
           <div className="relative min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
             <div>
-              <label htmlFor={`${id}-name`} className={label}>
+              <label htmlFor={`${id}-name`} className={LABEL}>
                 {editing ? "Set name" : "Set"}
               </label>
               <input
@@ -434,7 +447,7 @@ export function SetEditor({
 
             {lines.length > 0 && (
               <div>
-                <label htmlFor={`${id}-line`} className={label}>
+                <label htmlFor={`${id}-line`} className={LABEL}>
                   Product line
                 </label>
                 <select
@@ -454,7 +467,7 @@ export function SetEditor({
             )}
 
             <div>
-              <label htmlFor={`${id}-logo`} className={label}>
+              <label htmlFor={`${id}-logo`} className={LABEL}>
                 Set logo link — optional
               </label>
               <div className="flex items-center gap-3">
@@ -483,7 +496,7 @@ export function SetEditor({
             </div>
 
             <div>
-              <label htmlFor={`${id}-paste`} className={label}>
+              <label htmlFor={`${id}-paste`} className={LABEL}>
                 Target links — as many as you like, one per line
               </label>
               <textarea
@@ -500,14 +513,16 @@ export function SetEditor({
                 placeholder={
                   "https://www.target.com/p/…/-/A-95082118  $49.99\nhttps://www.target.com/p/…/-/A-95093989"
                 }
-                className={`${field} font-mono text-xs sm:text-xs`}
+                // Mono at the field's own size, no smaller: 16px on a phone, below which iOS
+                // zooms the page in on a tap.
+                className={`${field} font-mono`}
               />
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <button
                   type="button"
                   onClick={addLinks}
                   disabled={!paste.trim()}
-                  className={`${secondary} py-1.5`}
+                  className={BUTTON_OUTLINE_SM}
                 >
                   Add to the list
                 </button>
@@ -523,13 +538,13 @@ export function SetEditor({
             </div>
 
             <div>
-              <p className={label}>
+              <p className={LABEL}>
                 {rows.length === 0
                   ? "Order on the page"
                   : `Order on the page — ${rows.length} product${rows.length === 1 ? "" : "s"}${fresh > 0 ? `, ${fresh} new` : ""}`}
               </p>
               {rows.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-[var(--color-edge)] px-3 py-4 text-center text-xs text-[var(--color-muted)]">
+                <p className="rounded-panel border border-dashed border-[var(--color-edge)] px-3 py-4 text-center text-xs text-[var(--color-muted)]">
                   Paste links above and they&rsquo;ll appear here, ready to arrange.
                 </p>
               ) : (
@@ -543,7 +558,7 @@ export function SetEditor({
                         key={row.key}
                         {...dragRow(row.key, index)}
                         className={
-                          "rounded-lg border px-2 py-2 transition-colors " +
+                          "rounded-panel border px-2 py-2 transition-colors " +
                           (over === row.key && dragging !== row.key
                             ? "border-[var(--color-brand)] bg-[var(--color-brand)]/5"
                             : problem
@@ -606,9 +621,10 @@ export function SetEditor({
                             </div>
                           ) : (
                             <div className="flex min-w-0 flex-1 items-center gap-2">
-                              <span className="shrink-0 rounded bg-[var(--color-good)]/15 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[var(--color-good)] uppercase">
+                              {/* A state, so a green dot and a word: it goes in at Save. */}
+                              <Status tone="good" className="shrink-0">
                                 New
-                              </span>
+                              </Status>
                               {/* The link it came from, to tell rows apart while the names are
                                 still the slug's guesses. */}
                               <span className="truncate text-xs text-[var(--color-muted)]">
@@ -660,7 +676,7 @@ export function SetEditor({
                               }
                               maxLength={PRODUCT_NAME_LIMIT}
                               placeholder="Name"
-                              className={`${field} col-span-2 sm:col-span-1`}
+                              className={`${rowField} col-span-2 sm:col-span-1`}
                             />
                             <input
                               aria-label={`SKU of product ${index + 1}`}
@@ -670,7 +686,7 @@ export function SetEditor({
                               }
                               inputMode="numeric"
                               placeholder="SKU (TCIN)"
-                              className={field}
+                              className={rowField}
                             />
                             <input
                               aria-label={`Price of product ${index + 1}`}
@@ -680,7 +696,7 @@ export function SetEditor({
                               }
                               inputMode="decimal"
                               placeholder="Price"
-                              className={field}
+                              className={rowField}
                             />
                             <input
                               aria-label={`PAS fee per unit of product ${index + 1}`}
@@ -690,7 +706,7 @@ export function SetEditor({
                               }
                               inputMode="decimal"
                               placeholder="PAS fee"
-                              className={field}
+                              className={rowField}
                             />
                             <input
                               aria-label={`Limit per checkout of product ${index + 1}`}
@@ -700,7 +716,7 @@ export function SetEditor({
                               }
                               inputMode="numeric"
                               placeholder="Limit"
-                              className={field}
+                              className={rowField}
                             />
                             <input
                               aria-label={`Image link of product ${index + 1}`}
@@ -710,7 +726,7 @@ export function SetEditor({
                               }
                               inputMode="url"
                               placeholder="Image link (optional)"
-                              className={`${field} col-span-2 sm:col-span-5`}
+                              className={`${rowField} col-span-2 sm:col-span-5`}
                             />
                           </div>
                         )}
@@ -747,10 +763,14 @@ export function SetEditor({
                 <span />
               )}
               <div className="flex gap-2">
-                <button type="button" onClick={() => dialog.current?.close()} className={secondary}>
+                <button
+                  type="button"
+                  onClick={() => dialog.current?.close()}
+                  className={BUTTON_OUTLINE}
+                >
                   Cancel
                 </button>
-                <button type="submit" disabled={saving} className={primary}>
+                <button type="submit" disabled={saving} className={BUTTON_PRIMARY}>
                   {saving ? "Saving…" : fresh > 0 ? `Save, adding ${fresh}` : "Save"}
                 </button>
               </div>
@@ -765,6 +785,9 @@ export function SetEditor({
 /**
  * "Delete set", then "Click again to delete": every product in the set, retired ones too,
  * and every member's pick of them. The count it shows is the count the action checks.
+ *
+ * Danger-edged until armed, then filled red: the second click is the confirmation, and the
+ * confirmation is the filled button.
  */
 function DeleteSetButton({
   setName,
@@ -813,12 +836,7 @@ function DeleteSetButton({
         // Leaving the button disarms it: an armed button left behind is a trap for later.
         onBlur={() => setArmedAt(null)}
         disabled={pending}
-        className={
-          "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm font-semibold transition-colors disabled:opacity-60 sm:min-h-0 sm:py-1.5 " +
-          (armed
-            ? "border-[var(--color-warn)] bg-[var(--color-warn)]/15 text-[var(--color-warn)]"
-            : "border-[var(--color-edge)] text-[var(--color-muted)] hover:border-[var(--color-warn)]/60 hover:text-[var(--color-warn)]")
-        }
+        className={`${armed ? BUTTON_PRIMARY : BUTTON_DANGER} inline-flex min-h-11 items-center sm:min-h-0`}
       >
         {pending
           ? "Deleting…"

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import Image from "next/image";
 import { onTint, siteMonogram, supportedSites } from "@/lib/sites";
+import { SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 
 /**
  * The retailers Okie ACO can check out on.
@@ -21,8 +22,8 @@ export function SupportedSites() {
 
   return (
     <section className="mt-16">
-      <h2 className="mb-4 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-        <span aria-hidden className="h-5 w-1 rounded-full bg-[var(--color-brand)]" />
+      <h2 className={`${SECTION_TITLE} mb-4`}>
+        <span aria-hidden className={SECTION_BAR} />
         Supported sites
       </h2>
 
@@ -30,14 +31,15 @@ export function SupportedSites() {
         {sites.map((site) => (
           <li
             key={site.key}
-            className="flex flex-col items-center gap-3 rounded-xl border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-5 transition-colors hover:border-[var(--color-brand)]/40"
+            // `reveal`: rises as it scrolls into view (globals.css).
+            className="reveal flex flex-col items-center gap-3 rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)] px-4 py-5 transition-colors hover:border-[var(--color-edge-strong)]"
           >
             {site.hasLogo ? (
               // Bare on the card surface -- the logos are transparent PNGs. Only marks
               // measured as illegible on dark get a plate (see lib/sites.ts).
               <span
                 className={
-                  "grid h-12 w-full place-items-center overflow-hidden rounded-lg px-3 " +
+                  "grid h-12 w-full place-items-center overflow-hidden rounded-control px-3 " +
                   (site.needsLightBacking ? "bg-white" : "")
                 }
               >
@@ -53,7 +55,7 @@ export function SupportedSites() {
             ) : (
               <span
                 aria-hidden
-                className="grid h-12 w-full place-items-center rounded-lg text-lg font-bold"
+                className="grid h-12 w-full place-items-center rounded-control text-lg font-bold"
                 style={{ backgroundColor: site.tint, color: onTint(site.tint) }}
               >
                 {siteMonogram(site.label)}
