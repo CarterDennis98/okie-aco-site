@@ -66,9 +66,16 @@ function loadProfiles(site: string, operatorId: string, { ownToo }: { ownToo: bo
   });
 }
 
-/** Every profile the site holds on a retailer, any runner's, to say why one isn't here. */
-function loadKnown(site: string) {
-  return prisma.vaultProfile.findMany({
+/**
+ * Every profile the site holds on a retailer, any runner's, to say why one isn't here.
+ *
+ * Without the ones whose account comes back null: Prisma reads the accounts in a second query,
+ * so a profile deleted between the two -- its account goes with it, by cascade -- arrives with
+ * `account: null` despite the schema, and would crash the export on its email. It no longer
+ * exists, so it isn't known. The Shikari payload's read has the same guard.
+ */
+async function loadKnown(site: string) {
+  const profiles = await prisma.vaultProfile.findMany({
     where: { siteKey: site },
     select: {
       id: true,
@@ -78,6 +85,7 @@ function loadKnown(site: string) {
       account: { select: { email: true, assigneeId: true } },
     },
   });
+  return profiles.filter((profile) => profile.account !== null);
 }
 
 const address = (row: ProfileRow, billing: boolean): VaultAddress =>

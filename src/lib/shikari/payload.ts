@@ -145,7 +145,7 @@ export async function buildShikariPayload(
 
   const all = chosen.flatMap((c) => c.rows);
   const accountToProfile = new Map(all.map((r) => [r.account.id, r.id]));
-  const [coverage, { skus, qty, catalog }, pending, known, miscSets, raffles, entries] =
+  const [coverage, { skus, qty, catalog }, pending, knownRead, miscSets, raffles, entries] =
     await Promise.all([
       // Unscoped, like every other coverage read: an alias row is unique globally.
       loadMailboxCoverage(),
@@ -185,6 +185,13 @@ export async function buildShikariPayload(
       // Every member's entries, not only the picked members': what the gaps are found from.
       getRaffleEntries(SHIKARI_SITE),
     ]);
+  // Prisma reads these profiles and their accounts in TWO queries, so a profile deleted in
+  // between -- its account goes with it, by cascade -- comes back with `account: null`, though
+  // the schema says it can't. It no longer exists, so it isn't known: skip it rather than crash
+  // the export on its email. In production that takes a member removing a profile mid-export;
+  // in CI it's every other test file creating and deleting Target accounts in parallel, which
+  // failed run #83 here.
+  const known = knownRead.filter((profile) => profile.account !== null);
   const listed = new Set(catalog.map((p) => p.sku));
   const inLine = new Set(catalog.filter((p) => miscSets.has(p.setName)).map((p) => p.sku));
   /** Whether an instance runs a pick: anything listed, but the line only where it runs. */
