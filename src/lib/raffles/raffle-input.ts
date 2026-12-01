@@ -8,8 +8,8 @@ import { fromZonedInput } from "@/lib/raffles/time";
  * Server Action runs it again on what actually arrived, since a crafted POST skips the form.
  *
  * The product half is a product's own check (parseProductInput) -- the same Target link, the
- * same TCIN pulled out of it and held to it, the same name, price and image rules -- so a
- * raffle's product is never looser than one listed on Target Products. Picking a listed
+ * same TCIN pulled out of it and held to it, the same name, price, PAS fee and image rules --
+ * so a raffle's product is never looser than one listed on Target Products. Picking a listed
  * product only fills these fields in; what's saved is what they say.
  */
 
@@ -18,6 +18,8 @@ export type RaffleFields = {
   sku: string;
   name: string;
   price: string;
+  /** The PAS fee per unit on a win, as typed. Blank for none. See Raffle.pasFeeCents. */
+  pasFee: string;
   imageUrl: string;
   /** When the raffle starts on Target, as a datetime-local input has it, Central time. */
   startsAt: string;
@@ -31,6 +33,7 @@ export type RaffleInput = {
   url: string;
   imageUrl: string | null;
   priceCents: number | null;
+  pasFeeCents: number | null;
   startsAt: Date;
   dueAt: Date;
 };
@@ -40,6 +43,7 @@ export const EMPTY_RAFFLE: RaffleFields = {
   sku: "",
   name: "",
   price: "",
+  pasFee: "",
   imageUrl: "",
   startsAt: "",
   dueAt: "",
@@ -57,13 +61,14 @@ export function parseRaffleInput(
   { now = new Date(), isNew }: { now?: Date; isNew: boolean },
 ): { ok: true; value: RaffleInput } | { ok: false; error: string } {
   const product = parseProductInput({
-    // A product's own check, less the parts a raffle doesn't have: no set, fee or limit.
+    // A product's own check, less the parts a raffle doesn't have: no set or limit. The fee is
+    // a product's rule too -- blank lists none, $0 says a win is free.
     setName: "Raffle",
     name: fields.name,
     url: fields.url,
     sku: fields.sku,
     price: fields.price,
-    pasFee: "",
+    pasFee: fields.pasFee,
     imageUrl: fields.imageUrl,
     maxQty: "",
   });
@@ -82,6 +87,9 @@ export function parseRaffleInput(
     return { ok: false, error: "Entries for that would already be due. Check the date." };
   }
 
-  const { sku, name, url, imageUrl, priceCents } = product.value;
-  return { ok: true, value: { sku, name, url, imageUrl, priceCents, startsAt, dueAt } };
+  const { sku, name, url, imageUrl, priceCents, pasFeeCents } = product.value;
+  return {
+    ok: true,
+    value: { sku, name, url, imageUrl, priceCents, pasFeeCents, startsAt, dueAt },
+  };
 }

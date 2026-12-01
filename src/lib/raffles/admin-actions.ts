@@ -26,6 +26,7 @@ const fields = z
     sku: z.string().max(40),
     name: z.string().max(400),
     price: z.string().max(40),
+    pasFee: z.string().max(40),
     imageUrl: z.string().max(2000),
     startsAt: z.string().max(40),
     dueAt: z.string().max(40),
@@ -98,9 +99,9 @@ export async function createRaffle(raw: unknown): Promise<RaffleResult> {
 }
 
 /**
- * Edits a raffle: its product, its start, when entries are due. Entries stay as members left
- * them -- including when the product changes, which is how a wrong link gets fixed. Moving the
- * due date into the past closes entries early.
+ * Edits a raffle: its product, its PAS fee, its start, when entries are due. Entries stay as
+ * members left them -- including when the product changes, which is how a wrong link gets
+ * fixed. Moving the due date into the past closes entries early.
  */
 export async function updateRaffle(raw: unknown): Promise<RaffleResult> {
   const viewer = await requireAdmin();
@@ -121,6 +122,7 @@ export async function updateRaffle(raw: unknown): Promise<RaffleResult> {
         url: true,
         imageUrl: true,
         priceCents: true,
+        pasFeeCents: true,
         startsAt: true,
         dueAt: true,
       },
@@ -171,6 +173,7 @@ export async function deleteRaffle(raw: unknown): Promise<DeleteRaffleResult> {
       url: true,
       imageUrl: true,
       priceCents: true,
+      pasFeeCents: true,
       startsAt: true,
       dueAt: true,
       _count: { select: { entries: true } },
@@ -191,6 +194,7 @@ export async function deleteRaffle(raw: unknown): Promise<DeleteRaffleResult> {
     url: raffle.url,
     imageUrl: raffle.imageUrl,
     priceCents: raffle.priceCents,
+    pasFeeCents: raffle.pasFeeCents,
     startsAt: raffle.startsAt,
     dueAt: raffle.dueAt,
   };

@@ -24,7 +24,8 @@ import {
  * The product is picked from Target Products or pasted in as a link: picking one only fills
  * the fields in (link, SKU, name, price, picture), so a listed product can be raffled under a
  * shorter name, and one that isn't listed -- raffled products often aren't -- goes in the same
- * way. A link re-reads the SKU and name from itself, unless they were typed by hand.
+ * way. A link re-reads the SKU and name from itself, unless they were typed by hand. The PAS
+ * fee is never filled in from the product: a win's fee is the raffle's own.
  *
  * Times are Central, as Target posts them; see lib/raffles/time.ts.
  *
@@ -43,6 +44,7 @@ function fieldsOf(raffle: RaffleView | null): RaffleFields {
     sku: raffle.sku,
     name: raffle.name,
     price: raffle.priceCents === null ? "" : (raffle.priceCents / 100).toFixed(2),
+    pasFee: raffle.pasFeeCents === null ? "" : (raffle.pasFeeCents / 100).toFixed(2),
     imageUrl: raffle.imageUrl ?? "",
     startsAt: raffle.startsInput,
     dueAt: raffle.dueInput,
@@ -94,7 +96,10 @@ export function RaffleEditor({
     });
   }
 
-  /** Fills the product's half of the form from a listed product. The times are left alone. */
+  /**
+   * Fills the product's half of the form from a listed product. The times and the PAS fee are
+   * left alone: a win isn't charged what a checkout of the product is.
+   */
   function pick(product: CatalogProduct) {
     setFields((current) => ({
       ...current,
@@ -266,33 +271,54 @@ export function RaffleEditor({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
-            <div>
-              <label htmlFor={`raffle-${id}-price`} className={LABEL}>
-                Price <span className="font-normal">(retail)</span>
-              </label>
-              <input
-                id={`raffle-${id}-price`}
-                value={fields.price}
-                onChange={(event) => set("price", event.currentTarget.value)}
-                inputMode="decimal"
-                placeholder="$49.99"
-                className={field}
-              />
+          <div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-[9rem_9rem]">
+              <div>
+                <label htmlFor={`raffle-${id}-price`} className={LABEL}>
+                  Price <span className="font-normal">(retail)</span>
+                </label>
+                <input
+                  id={`raffle-${id}-price`}
+                  value={fields.price}
+                  onChange={(event) => set("price", event.currentTarget.value)}
+                  inputMode="decimal"
+                  placeholder="$49.99"
+                  className={field}
+                />
+              </div>
+              <div>
+                <label htmlFor={`raffle-${id}-pas`} className={LABEL}>
+                  PAS fee <span className="font-normal">(per unit)</span>
+                </label>
+                <input
+                  id={`raffle-${id}-pas`}
+                  value={fields.pasFee}
+                  onChange={(event) => set("pasFee", event.currentTarget.value)}
+                  inputMode="decimal"
+                  placeholder="$5"
+                  aria-describedby={`raffle-${id}-pas-hint`}
+                  className={field}
+                />
+              </div>
             </div>
-            <div>
-              <label htmlFor={`raffle-${id}-image`} className={LABEL}>
-                Image link
-              </label>
-              <input
-                id={`raffle-${id}-image`}
-                value={fields.imageUrl}
-                onChange={(event) => set("imageUrl", event.currentTarget.value)}
-                inputMode="url"
-                placeholder="https://target.scene7.com/…"
-                className={field}
-              />
-            </div>
+            <p id={`raffle-${id}-pas-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
+              What a win costs. Members see it before they enter. Picking a product never fills it
+              in: a win&rsquo;s fee is the raffle&rsquo;s own.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor={`raffle-${id}-image`} className={LABEL}>
+              Image link
+            </label>
+            <input
+              id={`raffle-${id}-image`}
+              value={fields.imageUrl}
+              onChange={(event) => set("imageUrl", event.currentTarget.value)}
+              inputMode="url"
+              placeholder="https://target.scene7.com/…"
+              className={field}
+            />
           </div>
 
           {preview && (

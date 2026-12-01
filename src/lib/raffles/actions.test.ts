@@ -85,6 +85,7 @@ function fields(sku: string, dueInDays = 3, name = `${PREFIX}raffle ${sku}`) {
     sku: "",
     name,
     price: "",
+    pasFee: "",
     imageUrl: "",
     startsAt: toZonedInput(new Date(Date.now() + day)),
     dueAt: toZonedInput(new Date(Date.now() + dueInDays * day)),
@@ -115,7 +116,7 @@ describe.skipIf(!canRun)("raffles", () => {
 
   it("lists a raffle once per product, never already due, and audits it", async () => {
     as(ALICE);
-    const made = await createRaffle({ fields: fields(SKU) });
+    const made = await createRaffle({ fields: { ...fields(SKU), pasFee: "$15" } });
     expect(made).toMatchObject({ ok: true });
     raffleId = made.ok ? made.id : "";
     expect(await createRaffle({ fields: fields(SKU) })).toEqual({
@@ -130,6 +131,9 @@ describe.skipIf(!canRun)("raffles", () => {
       where: { action: "raffle.create", entityId: raffleId },
     });
     expect(audit?.actorDiscordId).toBe(ALICE);
+    // A win's PAS fee is saved, audited, and read back as the page reads it.
+    expect(audit?.after).toMatchObject({ pasFeeCents: 1500 });
+    expect((await getRaffles(SITE)).find((r) => r.id === raffleId)?.pasFeeCents).toBe(1500);
   });
 
   it("enters every profile, or only the ones picked, and reads back as the export will", async () => {
@@ -213,6 +217,11 @@ describe.skipIf(!canRun)("raffles", () => {
       ok: true,
       id: raffleId,
     });
+    // The edit left the PAS fee blank, which lists none -- and the audit says what it was.
+    const edit = await prisma.adminAudit.findFirst({
+      where: { action: "raffle.update", entityId: raffleId },
+    });
+    expect(edit).toMatchObject({ before: { pasFeeCents: 1500 }, after: { pasFeeCents: null } });
     expect(await saveRaffleEntry({ raffleId, mode: "off" })).toMatchObject({
       ok: false,
       error: expect.stringMatching(/^Entries were due .* CT, so this can't change now\.$/),

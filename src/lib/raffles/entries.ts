@@ -81,6 +81,8 @@ export type RaffleView = {
   url: string;
   imageUrl: string | null;
   priceCents: number | null;
+  /** The PAS fee per unit on a win; null for none listed. */
+  pasFeeCents: number | null;
   phase: RafflePhase;
   /** "Fri, Nov 21, 9:00 AM CT". */
   startsLabel: string;
@@ -102,6 +104,7 @@ export function toRaffleView(
     url: string;
     imageUrl: string | null;
     priceCents: number | null;
+    pasFeeCents: number | null;
     startsAt: Date;
     dueAt: Date;
   },
@@ -114,6 +117,7 @@ export function toRaffleView(
     url: raffle.url,
     imageUrl: raffle.imageUrl,
     priceCents: raffle.priceCents,
+    pasFeeCents: raffle.pasFeeCents,
     phase: rafflePhase(raffle, now),
     startsLabel: raffleTimeLabel(raffle.startsAt),
     dueLabel: raffleTimeLabel(raffle.dueAt),

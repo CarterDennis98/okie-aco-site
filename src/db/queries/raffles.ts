@@ -17,6 +17,8 @@ export type RaffleRow = {
   url: string;
   imageUrl: string | null;
   priceCents: number | null;
+  /** The PAS fee per unit on a win; null for none listed. See Raffle.pasFeeCents. */
+  pasFeeCents: number | null;
   startsAt: Date;
   dueAt: Date;
   createdAt: Date;
@@ -29,6 +31,7 @@ const RAFFLE_SELECT = {
   url: true,
   imageUrl: true,
   priceCents: true,
+  pasFeeCents: true,
   startsAt: true,
   dueAt: true,
   createdAt: true,

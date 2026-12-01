@@ -51,6 +51,7 @@ describe("parseRaffleInput", () => {
     sku: "",
     name: "",
     price: "$59.99",
+    pasFee: "",
     imageUrl: "",
     startsAt: "2026-11-21T09:00",
     dueAt: "2026-11-23T23:59",
@@ -67,10 +68,24 @@ describe("parseRaffleInput", () => {
         url: "https://www.target.com/p/pokemon-prismatic-evolutions-elite-trainer-box/-/A-1012850572?preselect=1",
         imageUrl: null,
         priceCents: 5999,
+        pasFeeCents: null,
         startsAt: new Date("2026-11-21T15:00:00.000Z"),
         dueAt: new Date("2026-11-24T05:59:00.000Z"),
       },
     });
+  });
+
+  it("takes a win's PAS fee by a product's rules: blank lists none, $0 says it's free", () => {
+    const fee = (pasFee: string) => {
+      const parsed = parseRaffleInput(fields({ pasFee }), { now: NOW, isNew: true });
+      return parsed.ok ? parsed.value.pasFeeCents : parsed.error;
+    };
+    expect(fee("")).toBeNull();
+    expect(fee("  ")).toBeNull();
+    expect(fee("$15")).toBe(1500);
+    expect(fee("12.50")).toBe(1250);
+    expect(fee("0")).toBe(0);
+    expect(fee("a lot")).toBe("That PAS fee isn't a number.");
   });
 
   it("holds the product to a listed product's rules", () => {
@@ -188,12 +203,14 @@ describe("raffle entries", () => {
         url: "https://www.target.com/p/x/-/A-1012850572",
         imageUrl: null,
         priceCents: 5999,
+        pasFeeCents: 1500,
         startsAt: new Date("2026-11-21T15:00:00.000Z"),
         dueAt: new Date("2026-11-24T05:59:00.000Z"),
       },
       new Date("2026-11-19T18:00:00.000Z"),
     );
     expect(view).toMatchObject({
+      pasFeeCents: 1500,
       phase: "upcoming",
       startsInput: "2026-11-21T09:00",
       dueInput: "2026-11-23T23:59",

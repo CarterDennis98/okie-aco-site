@@ -1216,12 +1216,19 @@ model Raffle {
   // The product, as the raffle shows it. Copied from Target Products when picked from there,
   // typed in when it isn't listed -- a raffled product is often one nobody can simply buy. A
   // copy, so a raffle stands on its own: editing or retiring the listed product changes none.
-  sku        String
-  name       String
-  url        String
-  imageUrl   String? @map("image_url")
+  sku         String
+  name        String
+  url         String
+  imageUrl    String? @map("image_url")
   // Retail price, shown to members deciding whether to enter. Never a fee.
-  priceCents Int?    @map("price_cents")
+  priceCents  Int?    @map("price_cents")
+  // The PAS fee per unit on a WIN, shown beside the raffle so members know what winning costs
+  // before they enter. The raffle's own, never copied from the listed product: a win isn't
+  // charged what a checkout of the same product is. Display only, like a product's
+  // (DropProduct.pasFeeCents): a bill takes its fee from the PAS run (PasBillLine.feeCents),
+  // never from here. Entering costs nothing -- the bot never forwards an entry. Null: no fee
+  // listed.
+  pasFeeCents Int?    @map("pas_fee_cents")
 
   // When the raffle starts on Target, and when entries are due. Members can enter, change or
   // withdraw an entry until `dueAt`; before `startsAt` too.

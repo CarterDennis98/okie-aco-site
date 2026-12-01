@@ -17,8 +17,8 @@ import { saveRaffleEntry } from "@/lib/raffles/actions";
 import { enteredWith, type EntryChoice, type RaffleView } from "@/lib/raffles/entries";
 
 /**
- * Live Raffles, at the top of Target Products: the raffles Target is running, and whether to
- * be entered in each.
+ * Live Raffles, at the top of Target Products: the raffles Target is running, what a win costs
+ * in PAS where an admin listed it, and whether to be entered in each.
  *
  * Entering works exactly like switching a product on -- the switch saves the moment it's
  * flipped, every profile by default, "Only some" to narrow it -- and goes on working until
@@ -132,6 +132,7 @@ export function LiveRaffles({
                   <RaffleTitle raffle={raffle} />
                   <div className="mt-0.5 text-xs text-[var(--color-muted)]">
                     <When raffle={raffle} />
+                    <WinFee raffle={raffle} />
                     <p>
                       SKU <span className="tabular-nums">{raffle.sku}</span>
                     </p>
@@ -249,6 +250,8 @@ function PastRaffles({
                   Entries were due {raffle.dueLabel} · SKU{" "}
                   <span className="tabular-nums">{raffle.sku}</span>
                 </p>
+                {/* Still shown once entries close: winners are billed after the draw. */}
+                <WinFee raffle={raffle} />
                 <EnteredWith mine={enteredWith(entries[raffle.id], profiles)} />
                 {count && <Counted count={count} />}
               </div>
@@ -331,6 +334,15 @@ function When({ raffle }: { raffle: RaffleView }) {
       <p>Entries due {raffle.dueLabel}</p>
     </>
   );
+}
+
+/**
+ * "PAS if you win: $15/unit" -- the raffle's own fee, where an admin listed one. Entering is
+ * free, so it says what it's for; a product's line is just "PAS: $5/unit".
+ */
+function WinFee({ raffle }: { raffle: RaffleView }) {
+  if (raffle.pasFeeCents === null) return null;
+  return <p>PAS if you win: {money(raffle.pasFeeCents)}/unit</p>;
 }
 
 function Counted({ count }: { count: RaffleCount }) {
