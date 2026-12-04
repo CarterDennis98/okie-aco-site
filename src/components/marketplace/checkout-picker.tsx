@@ -5,6 +5,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { FIELD, FIELD_SM, FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON, LABEL } from "@/components/ui/styles";
 import { AddressForm, CardForm } from "@/components/vault/address-book";
 import type { CheckoutChoice } from "@/db/queries/marketplace";
+import type { ShipTo } from "@/lib/marketplace/address-limit";
 import { siteStyle } from "@/lib/sites";
 
 /**
@@ -90,6 +91,15 @@ export function useCheckoutPicker(choices: CheckoutChoice[], siteKey: string, wi
             }`,
         );
 
+  /**
+   * Where each win ships, for the per-address warning (address-limit.ts). Null for one not known
+   * yet: an address just typed in, until the refresh lists it.
+   */
+  const ships: (ShipTo | null)[] =
+    via === "profile"
+      ? profileIds.map((id) => profiles.find((p) => p.id === id)?.ship ?? null)
+      : profileIds.map(() => addresses.find((a) => a.id === addressId)?.ship ?? null);
+
   return {
     profiles,
     addresses,
@@ -106,6 +116,7 @@ export function useCheckoutPicker(choices: CheckoutChoice[], siteKey: string, wi
     setCardId,
     picks,
     labels,
+    ships,
     /** An address or card form is open and unsaved: the pick waits on it. */
     typing: via === "address_book" && (addressId === NEW || cardId === NEW),
   };

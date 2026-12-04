@@ -4,8 +4,9 @@
  * The properties with something behind them: the price is the server's, never the form's; two
  * people pressing Claim at once can't both have a request; only whoever claimed it moves it on;
  * nothing is handed back before it's paid; the Target logins are stored encrypted and come out
- * only through a logged reveal -- to the member once it's done, or to whoever is doing it; and a
- * member can't see, withdraw or collect anyone else's.
+ * only through a logged reveal -- to the member once it's done, or to whoever is doing it; the
+ * requester's IMAP passwords go only to whoever is working the request, logged; and a member
+ * can't see, withdraw or collect anyone else's.
  *
  * Faked: who is signed in, Next's cache revalidation, and the #aco-notifications post. DMs go
  * nowhere -- DISCORD_BOT_TOKEN is cleared, so each is recorded SKIPPED -- and fetch throws if
@@ -13,7 +14,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
-import { getGenPricing, getGenRequestFor, getGenSpecials } from "@/db/queries/services";
+import { getGenPricing, getGenRequestFor, getGenRequestMailboxes, getGenSpecials } from "@/db/queries/services";
 import {
   cancelMyGenRequest,
   revealGenResults,
@@ -21,14 +22,17 @@ import {
 } from "@/lib/services/actions";
 import { quote, type GenSelection } from "@/lib/services/pricing";
 import {
+  cancelGenRequest,
   claimGenRequest,
   completeGenRequest,
   markGenPaid,
   releaseGenRequest,
+  revealGenMailboxPassword,
   saveGenPricing,
   saveGenSpecial,
   saveGenWork,
 } from "@/lib/services/staff-actions";
+import { encrypt } from "@/lib/vault/crypto";
 
 type FakeViewer = {
   discordUserId: string;
@@ -83,6 +87,8 @@ async function cleanup() {
   await prisma.genSpecial.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.adminAudit.deleteMany({ where: { actorDiscordId: { in: IDS } } });
   await prisma.vaultReveal.deleteMany({ where: { actorDiscordId: { in: IDS } } });
+  await prisma.emailAlias.deleteMany({ where: { discordUserId: { in: IDS } } });
+  await prisma.emailCredential.deleteMany({ where: { discordUserId: { in: IDS } } });
   await prisma.discordMember.deleteMany({ where: { discordUserId: { in: IDS } } });
 }
 
@@ -372,5 +378,67 @@ describe.skipIf(!canRun)("generation requests", () => {
     await expect(saveGenPricing({ hme: "0", target: "0", pkc: "0", maxEmails: "1" })).rejects.toThrow(
       "NEXT_NOT_FOUND",
     );
+  });
+
+  it("shows the requester's IMAP settings only to whoever is working it, and logs each password read", async () => {
+    const sealed = (value: string) => encrypt(value, { entity: "email_credential", field: "app_password" });
+    const inbox = await prisma.emailCredential.create({
+      data: { discordUserId: MEMBER, email: `${PREFIX}inbox@gmail.com`, appPasswordEnc: sealed("abcd efgh ijkl mnop") },
+    });
+    await prisma.emailAlias.create({ data: { discordUserId: MEMBER, email: `${PREFIX}alias@icloud.com`, credentialId: inbox.id } });
+    await prisma.emailCredential.create({
+      data: {
+        discordUserId: OTHER,
+        email: `${PREFIX}other@catchall.example`,
+        appPasswordEnc: sealed("not theirs"),
+        imapHost: "mail.catchall.example",
+        imapPort: 993,
+      },
+    });
+    as(MEMBER);
+    const id = await hmeRequest(5);
+    const ask = (email: string) => {
+      const form = new FormData();
+      form.set("email", email);
+      return revealGenMailboxPassword(id, form);
+    };
+
+    // Not before it's claimed, and never to a member.
+    as(CHESS);
+    expect(await ask(inbox.email)).toMatchObject({ ok: false });
+    as(MEMBER);
+    await expect(ask(inbox.email)).rejects.toThrow("NEXT_NOT_FOUND");
+
+    as(CHESS);
+    expect(await claimGenRequest({ id })).toMatchObject({ ok: true });
+    // Services, but not the one working it.
+    as(NAMI);
+    expect(await ask(inbox.email)).toMatchObject({ ok: false });
+
+    as(CHESS);
+    expect(await ask(inbox.email)).toEqual({ ok: true, email: inbox.email, value: "abcd efgh ijkl mnop" });
+    // An address forwarding into it opens the same inbox.
+    expect(await ask(`${PREFIX}alias@icloud.com`)).toMatchObject({ ok: true, email: inbox.email });
+    // Someone else's mailbox isn't part of this request.
+    expect(await ask(`${PREFIX}other@catchall.example`)).toMatchObject({ ok: false });
+    expect(
+      await prisma.vaultReveal.count({ where: { actorDiscordId: CHESS, ownerDiscordId: MEMBER, entityId: inbox.id, onBehalf: true } }),
+    ).toBe(2);
+    expect(await prisma.vaultReveal.count({ where: { actorDiscordId: NAMI } })).toBe(0);
+
+    expect(await getGenRequestMailboxes(MEMBER)).toEqual([
+      {
+        email: inbox.email,
+        aliases: [`${PREFIX}alias@icloud.com`],
+        imapHost: "imap.gmail.com",
+        imapPort: 993,
+        verifiedAt: null,
+        lastError: null,
+      },
+    ]);
+
+    // Closed, it's closed to them too.
+    expect(await cancelGenRequest({ id, reason: "" })).toMatchObject({ ok: true });
+    expect(await ask(inbox.email)).toMatchObject({ ok: false });
   });
 });

@@ -26,6 +26,7 @@ import { getSellerFees, type FeeFilter } from "@/db/queries/fees";
 import {
   getArchive,
   getBuyerClaims,
+  getBuyerShipments,
   getCheckoutChoices,
   getMarket,
   getMarketSellers,
@@ -40,6 +41,7 @@ import {
 import { getStaffPayment, getStaffPayments } from "@/db/queries/staff";
 import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
+import { SAME_RAFFLE_MS, sameRaffle } from "@/lib/marketplace/address-limit";
 import { MARKET_SITES, isMarketSite, marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
 import { MAX_SELLER_MAILBOXES } from "@/lib/marketplace/tracking";
 import { money } from "@/lib/money";
@@ -87,9 +89,13 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
     getMarketSellers(now),
     viewer.isSeller ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
   ]);
-  const [choices, payments] = await Promise.all([
+  const [choices, payments, shipments] = await Promise.all([
     tab === "market" ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
     getStaffPayments(market.map((g) => g.sellerId)),
+    // Where their wins of raffles still open ship: a claim's per-address warning counts them.
+    tab === "market"
+      ? getBuyerShipments(viewer.discordUserId, new Date(now.getTime() - SAME_RAFFLE_MS))
+      : Promise.resolve([]),
   ]);
   const [batches, products, myPayment, myMailboxes, myFees] = await Promise.all([
     tab === "selling" ? getSellerBatches(viewer.discordUserId, now) : Promise.resolve([]),
@@ -114,6 +120,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
         viewerId={viewer.discordUserId}
         choices={choices}
         sellerPayment={pay && pay.handles.length ? paymentLine(pay) : null}
+        earlier={shipments.filter((s) => sameRaffle(s, group)).map(({ key, line }) => ({ key, line }))}
         archived={tab === "archive"}
       />
     );

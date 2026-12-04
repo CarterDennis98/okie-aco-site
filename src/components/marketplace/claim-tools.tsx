@@ -11,9 +11,11 @@ import {
   LABEL,
 } from "@/components/ui/styles";
 import type { ClaimStatus } from "@/generated/prisma/enums";
+import { AddressLimitCheck, AddressWarning } from "@/components/marketplace/address-warning";
 import { CheckoutPickerFields, useCheckoutPicker } from "@/components/marketplace/checkout-picker";
 import type { CheckoutChoice } from "@/db/queries/marketplace";
 import { changeClaimCheckout, markClaimPaid } from "@/lib/marketplace/actions";
+import type { Crowded } from "@/lib/marketplace/address-limit";
 import {
   cancelClaim,
   markFeesPaid,
@@ -350,12 +352,14 @@ export function ChangeCheckout({
   wins,
   choices,
   siteKey,
+  sellerName,
 }: {
   claimBatchId: string;
   /** The wins not yet ordered, numbered as the page numbers them. Empty for a batch of one. */
   wins: { claimId: string; win: number; sourceLabel: string }[];
   choices: CheckoutChoice[];
   siteKey: string;
+  sellerName: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -364,6 +368,12 @@ export function ChangeCheckout({
   const picker = useCheckoutPicker(choices, siteKey);
   const [message, setMessage] = useState<Message>(null);
   const [pending, start] = useTransition();
+  // The server's per-address warning, for the choice it was about; a different choice is
+  // counted afresh when it's saved.
+  const choice = JSON.stringify([picker.picks?.[0] ?? null, claimId]);
+  const [warned, setWarned] = useState<{ choice: string; crowded: Crowded[] } | null>(null);
+  const [understood, setUnderstood] = useState(false);
+  const crowded = warned?.choice === choice ? warned.crowded : [];
 
   function save() {
     const source = picker.picks?.[0];
@@ -371,12 +381,24 @@ export function ChangeCheckout({
     // The only win left to change is named, so the seller hears which.
     const target = wins.length === 1 ? wins[0].claimId : claimId;
     start(async () => {
-      const result = await changeClaimCheckout({ claimBatchId, source, ...(target ? { claimId: target } : {}) }).catch(() => ({
+      const result = await changeClaimCheckout({
+        claimBatchId,
+        source,
+        ...(target ? { claimId: target } : {}),
+        ...(crowded.length > 0 && understood ? { addressLimitOk: true } : {}),
+      }).catch(() => ({
         ok: false as const,
         error: "That didn't save. Check your connection.",
       }));
+      if (!result.ok && "crowded" in result && result.crowded) {
+        setWarned({ choice, crowded: result.crowded });
+        setUnderstood(false);
+        setMessage(null);
+        return;
+      }
       setMessage(result.ok ? { tone: "ok", text: result.message } : { tone: "error", text: result.error });
       if (result.ok) {
+        setWarned(null);
         setOpen(false);
         router.refresh();
       }
@@ -420,8 +442,19 @@ export function ChangeCheckout({
         <p className="text-xs text-[var(--color-muted)]">For Win {wins[0].win}, the only one not ordered yet.</p>
       )}
       <CheckoutPickerFields picker={picker} idPrefix={`change-${claimBatchId}`} small />
+      {crowded.length > 0 && (
+        <>
+          <AddressWarning crowded={crowded} />
+          <AddressLimitCheck checked={understood} onChange={setUnderstood} sellerName={sellerName} />
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" disabled={!picker.picks || pending} onClick={save} className={BUTTON_PRIMARY_SM}>
+        <button
+          type="button"
+          disabled={!picker.picks || (crowded.length > 0 && !understood) || pending}
+          onClick={save}
+          className={BUTTON_PRIMARY_SM}
+        >
           {pending ? "Saving…" : "Use this instead"}
         </button>
         <button type="button" onClick={() => setOpen(false)} className={`${BUTTON_QUIET} min-h-11 px-1 sm:min-h-0`}>

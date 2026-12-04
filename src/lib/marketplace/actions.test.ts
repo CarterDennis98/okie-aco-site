@@ -7,8 +7,9 @@
  * second press of one claim is that claim, and the database holds a win to one live claim even
  * when the code doesn't; the buyer's card is re-encrypted for
  * the claim, revealed and exported only to that listing's seller (and logged), and erased once
- * ordered or cancelled; a claim is invisible to everyone but its two sides; and a seller can only
- * ever change their own listings and claims.
+ * ordered or cancelled; a claim is invisible to everyone but its two sides; a seller can only
+ * ever change their own listings and claims; and a buyer about to put a third win of one raffle
+ * on one address is warned and claims or moves nothing until they say they understand.
  *
  * Faked: who is signed in, Next's cache revalidation, and the #marketplace posts. DMs go nowhere
  * (DISCORD_BOT_TOKEN cleared, so each is recorded SKIPPED) and fetch throws if anything tries.
@@ -21,6 +22,7 @@ import { prisma } from "@/db/client";
 import { getAdminFees, getMemberFees, getSellerFees } from "@/db/queries/fees";
 import { getArchive, getClaimBatchFor, getMarket } from "@/db/queries/marketplace";
 import { changeClaimCheckout, claimListings, markClaimPaid } from "@/lib/marketplace/actions";
+import { ADDRESS_LIMIT_RISK } from "@/lib/marketplace/address-limit";
 import {
   cancelClaim,
   createListings,
@@ -337,7 +339,12 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect(await claimListings(claimArgs(group, 1, source))).toMatchObject({ ok: false });
 
     as(BUYER);
-    expect(await claimListings(claimArgs(group, 5, source))).toMatchObject({ ok: false, error: expect.stringContaining("Only 4 left") });
+    // Five to one address is past the per-address warning; said they understand, it's still
+    // only 4.
+    expect(await claimListings({ ...claimArgs(group, 5, source), addressLimitOk: true })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("Only 4 left"),
+    });
     expect(await claimListings({ ...claimArgs(group, 2, source), confirmFeeCents: 1 })).toMatchObject({ ok: false });
     // A checkout for every win, no more and no fewer.
     expect(await claimListings({ ...claimArgs(group, 2, source), sources: [source] })).toMatchObject({ ok: false });
@@ -650,8 +657,13 @@ describe.skipIf(!canRun)("the Marketplace", () => {
 
     it("gives two buyers on one group a win each, not one of them a refusal", { timeout: 30_000 }, async () => {
       as(SELLER);
+      // Another product: with the first one's wins already at these addresses, claims here would
+      // meet the per-address warning, depending on who won the race above.
       const made = await createListings({
-        fields: listingFields({ accounts: "r1@icloud.com\nr2@icloud.com\nr3@icloud.com\nr4@icloud.com" }),
+        fields: listingFields({
+          url: "https://www.target.com/p/x/-/A-99800002",
+          accounts: "r1@icloud.com\nr2@icloud.com\nr3@icloud.com\nr4@icloud.com",
+        }),
       });
       expect(made).toMatchObject({ ok: true, count: 4 });
       if (!made.ok) return;
@@ -729,6 +741,137 @@ describe.skipIf(!canRun)("the Marketplace", () => {
       const history = await prisma.marketClaim.findMany({ where: { listingId: live.listingId }, orderBy: { createdAt: "asc" } });
       expect(history.map((c) => c.status)).toEqual(["CANCELLED", "CLAIMED"]);
       expect(await open()).toBe(0);
+    });
+  });
+
+  describe("past two wins per address", () => {
+    let limitBatchId = "";
+    let spreadBatchId = "";
+    let pastClaimId = "";
+    // 1 Main St, Tulsa; and 5 Pine St, Moore.
+    const home = () => ({ kind: "profile", profileId: refs.profile });
+    const elsewhere = () => ({ kind: "profile", profileId: refs.profile2 });
+    const headsUp = "Heads up: buyer now has 3 wins of this going to one address";
+
+    it("warns before a third win to one address, and claims nothing until the buyer says they understand", async () => {
+      as(SELLER);
+      const made = await createListings({
+        fields: listingFields({
+          url: "https://www.target.com/p/x/-/A-99800003",
+          accounts: Array.from({ length: 6 }, (_, i) => `l${i + 1}@icloud.com`).join("\n"),
+        }),
+      });
+      expect(made).toMatchObject({ ok: true, count: 6 });
+      if (!made.ok) return;
+      limitBatchId = made.batchId;
+      const group = await groupOf(limitBatchId);
+
+      as(BUYER);
+      posts.sent = [];
+      const three = claimArgs(group, 3, home());
+      // The buyer's wins of the products above ship to 1 Main St too, but they're other
+      // raffles': none of them count.
+      expect(await claimListings(three)).toEqual({
+        ok: false,
+        error: `3 wins would ship to 1 Main St, Tulsa, OK. ${ADDRESS_LIMIT_RISK}`,
+        crowded: [{ key: expect.any(String), line: "1 Main St, Tulsa, OK", wins: 3, earlier: 0 }],
+      });
+      expect(await claimListings({ ...three, addressLimitOk: false })).toMatchObject({ ok: false, crowded: [{ wins: 3 }] });
+      // Nothing claimed, and nobody told.
+      expect(await prisma.marketClaim.count({ where: { listing: { batchId: limitBatchId } } })).toBe(0);
+      expect(await prisma.discordDm.count({ where: { entityId: three.key } })).toBe(0);
+      expect(posts.sent).toEqual([]);
+
+      // Two to one address is within it.
+      const spread = await claimListings(claimArgs(group, 3, [home(), home(), elsewhere()]));
+      expect(spread).toMatchObject({ ok: true, count: 3 });
+      if (!spread.ok) return;
+      spreadBatchId = spread.claimBatchId;
+      const ids = (await winsOf(spreadBatchId)).map((c) => c.id);
+      expect(await prisma.marketClaimEvent.count({ where: { claimId: { in: ids }, kind: "address_warning" } })).toBe(0);
+      const told = await prisma.discordDm.findFirstOrThrow({ where: { entityId: spreadBatchId, kind: "market_claimed_seller" } });
+      expect(told.content).not.toContain("Heads up");
+    });
+
+    it("counts the buyer's earlier wins of it, however the address is spelled, and goes past only once they understand", async () => {
+      const group = await groupOf(limitBatchId);
+      const respelled = await prisma.savedAddress.create({
+        data: {
+          discordUserId: BUYER,
+          label: "Home again",
+          firstName: "Bea",
+          lastName: "Buyer",
+          shipLine1: "1 MAIN STREET",
+          shipCity: "Tulsa",
+          shipState: "OK",
+          shipPostalCode: "74103-4410",
+        },
+      });
+
+      as(BUYER);
+      const one = claimArgs(group, 1, { kind: "address_book", addressId: respelled.id, cardId: refs.ownCard });
+      expect(await claimListings(one)).toEqual({
+        ok: false,
+        error: `3 wins would ship to 1 MAIN STREET, Tulsa, OK, counting 2 you already claimed. ${ADDRESS_LIMIT_RISK}`,
+        crowded: [{ key: expect.any(String), line: "1 MAIN STREET, Tulsa, OK", wins: 1, earlier: 2 }],
+      });
+
+      // The same press, once they've ticked the box.
+      const past = await claimListings({ ...one, addressLimitOk: true });
+      expect(past).toMatchObject({ ok: true, count: 1, already: false });
+      if (!past.ok) return;
+      const [claim] = await winsOf(past.claimBatchId);
+      pastClaimId = claim.id;
+      // On the claim, for the seller to see, and in their DM -- but not the address.
+      expect(await prisma.marketClaimEvent.findFirstOrThrow({ where: { claimId: claim.id, kind: "address_warning" } })).toMatchObject({
+        source: "buyer",
+        detail: "3 wins to 1 MAIN STREET, Tulsa, OK, past 2 per address. The buyer was told the extra ones are likely to be cancelled.",
+      });
+      const told = await prisma.discordDm.findFirstOrThrow({ where: { entityId: past.claimBatchId, kind: "market_claimed_seller" } });
+      expect(told.content).toContain(headsUp);
+      expect(told.content).not.toContain("MAIN STREET");
+    });
+
+    it("leaves a cancelled win out of the count", async () => {
+      as(SELLER);
+      expect(await cancelClaim({ claimId: pastClaimId, reason: "Over the address limit", relist: true })).toMatchObject({ ok: true });
+      as(BUYER);
+      // The first claim's two, not the cancelled third.
+      expect(await claimListings(claimArgs(await groupOf(limitBatchId), 1, home()))).toMatchObject({
+        ok: false,
+        crowded: [{ wins: 1, earlier: 2 }],
+      });
+    });
+
+    it("asks before moving a win onto a full address, and keeps the old details until the buyer understands", async () => {
+      const [, , moved] = await winsOf(spreadBatchId);
+      expect(moved.shipCity).toBe("Moore");
+      const move = { claimBatchId: spreadBatchId, claimId: moved.id, source: home() };
+      const shipCity = async () => (await prisma.marketClaim.findUniqueOrThrow({ where: { id: moved.id } })).shipCity;
+      const changedDms = () => prisma.discordDm.findMany({ where: { entityId: spreadBatchId, kind: "market_checkout_changed" } });
+
+      as(BUYER);
+      expect(await changeClaimCheckout(move)).toEqual({
+        ok: false,
+        error: `3 wins would ship to 1 Main St, Tulsa, OK, counting 2 you already claimed. ${ADDRESS_LIMIT_RISK}`,
+        crowded: [{ key: expect.any(String), line: "1 Main St, Tulsa, OK", wins: 1, earlier: 2 }],
+      });
+      expect(await shipCity()).toBe("Moore");
+      expect(await prisma.marketClaimEvent.count({ where: { claimId: moved.id, kind: "card_changed" } })).toBe(0);
+      expect(await changedDms()).toEqual([]);
+
+      expect(await changeClaimCheckout({ ...move, addressLimitOk: true })).toMatchObject({ ok: true });
+      expect(await shipCity()).toBe("Tulsa");
+      expect(await prisma.marketClaimEvent.findFirstOrThrow({ where: { claimId: moved.id, kind: "address_warning" } })).toMatchObject({
+        detail: expect.stringContaining("3 wins to 1 Main St, Tulsa, OK, past 2 per address."),
+      });
+      const [told] = await changedDms();
+      expect(told.content).toContain("on win 3 of 2 × ");
+      expect(told.content).toContain(headsUp);
+
+      // Back where it was, it's within the limit again: nothing to ask.
+      expect(await changeClaimCheckout({ ...move, source: elsewhere() })).toMatchObject({ ok: true });
+      expect(await shipCity()).toBe("Moore");
     });
   });
 });

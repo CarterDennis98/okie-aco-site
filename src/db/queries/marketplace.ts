@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/db/client";
 import type { ClaimStatus, ListingStatus } from "@/generated/prisma/enums";
 import type { Viewer } from "@/lib/auth/guard";
+import { shipTo, type RaffleRef, type ShipTo } from "@/lib/marketplace/address-limit";
 import { MARKET_SITES } from "@/lib/marketplace/listing-input";
 import { searchTerms } from "@/lib/products/sets";
 import { addressTitle } from "@/lib/vault/address-book";
@@ -676,11 +677,13 @@ export type CheckoutChoice =
       siteKey: string;
       label: string;
       detail: string;
+      /** Where it ships, for the per-address warning (address-limit.ts). */
+      ship: ShipTo;
       cardLabel: string;
       cardExpired: boolean;
       active: boolean;
     }
-  | { kind: "address"; id: string; label: string; detail: string }
+  | { kind: "address"; id: string; label: string; detail: string; ship: ShipTo }
   | { kind: "card"; id: string; label: string; cardExpired: boolean };
 
 /** The buyer's profiles, and their address book's addresses and cards, as the claim dialog lists them. */
@@ -697,8 +700,10 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
         firstName: true,
         lastName: true,
         shipLine1: true,
+        shipLine2: true,
         shipCity: true,
         shipState: true,
+        shipPostalCode: true,
         cardBrand: true,
         cardLast4: true,
         cardExpMonth: true,
@@ -708,7 +713,17 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
     prisma.savedAddress.findMany({
       where: { discordUserId },
       orderBy: { createdAt: "asc" },
-      select: { id: true, label: true, firstName: true, lastName: true, shipLine1: true, shipCity: true, shipState: true },
+      select: {
+        id: true,
+        label: true,
+        firstName: true,
+        lastName: true,
+        shipLine1: true,
+        shipLine2: true,
+        shipCity: true,
+        shipState: true,
+        shipPostalCode: true,
+      },
     }),
     prisma.savedCard.findMany({
       where: { discordUserId },
@@ -724,6 +739,7 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
         siteKey: p.siteKey,
         label: p.name,
         detail: `${p.firstName} ${p.lastName} · ${p.shipLine1}, ${p.shipCity}, ${p.shipState}`,
+        ship: shipTo(p),
         cardLabel: maskedLabel(p.cardBrand, p.cardLast4),
         cardExpired: isExpired(p.cardExpMonth, p.cardExpYear),
         active: p.active,
@@ -735,6 +751,7 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
         id: a.id,
         label: addressTitle(a),
         detail: `${a.firstName} ${a.lastName} · ${a.shipLine1}, ${a.shipCity}, ${a.shipState}`,
+        ship: shipTo(a),
       }),
     ),
     ...cards.map(
@@ -746,6 +763,31 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
       }),
     ),
   ];
+}
+
+/** A buyer's claimed win, as the per-address warning counts it: what it is, and where it ships. */
+export type Shipment = RaffleRef & ShipTo & { claimId: string };
+
+/**
+ * The buyer's wins not cancelled, on listings closing at or after `since`: what each is and
+ * where it ships, for the per-address warning (address-limit.ts) to count.
+ */
+export async function getBuyerShipments(buyerId: string, since: Date): Promise<Shipment[]> {
+  const rows = await prisma.marketClaim.findMany({
+    where: { buyerId, status: { not: "CANCELLED" }, listing: { deadline: { gte: since } } },
+    select: {
+      id: true,
+      shipLine1: true,
+      shipLine2: true,
+      shipCity: true,
+      shipState: true,
+      shipPostalCode: true,
+      listing: { select: { siteKey: true, sku: true, name: true, deadline: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+  return rows.map((row) => ({ claimId: row.id, ...row.listing, ...shipTo(row) }));
 }
 
 // ---------------------------------------------------------------------------------------------

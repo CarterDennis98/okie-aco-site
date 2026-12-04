@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { GenStaffControls, GenWithdrawButton } from "@/components/services/gen-request-actions";
+import { GenMailboxes } from "@/components/services/gen-mailboxes";
 import { CopyBox, GenResults } from "@/components/services/gen-results";
 import { GenStatusBadge } from "@/components/services/gen-status";
 import { GenWorkEditor } from "@/components/services/gen-work-editor";
 import { LeadDot } from "@/components/ui/status";
 import { PAGE_TITLE, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import type { DeliveryStatus } from "@/generated/prisma/enums";
-import { getGenRequestFor } from "@/db/queries/services";
+import { getGenRequestFor, getGenRequestMailboxes } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
 import { requireMember } from "@/lib/auth/guard";
 import { money } from "@/lib/money";
@@ -67,9 +68,11 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
   const isWorker = asStaff && (request.claimedBy === viewer.discordUserId || viewer.isAdmin);
   const inProgress = request.status === "CLAIMED" || request.status === "PAID";
 
-  const [claimerPayment, myPayment] = await Promise.all([
+  const [claimerPayment, myPayment, mailboxes] = await Promise.all([
     inProgress && request.claimedBy ? getStaffPayment(request.claimedBy) : Promise.resolve(null),
     asStaff && request.status === "OPEN" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
+    // Where the new accounts' codes land: for whoever is working it, while it's being worked.
+    isWorker && inProgress ? getGenRequestMailboxes(request.discordUserId) : Promise.resolve(null),
   ]);
 
   const asked = {
@@ -155,6 +158,20 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
               targetDelivered={request.targetDelivered}
               pkcDone={Boolean(request.pkcDoneAt)}
             />
+          </section>
+        )}
+
+        {mailboxes && (
+          <section className="mt-10">
+            <h2 className={`${SECTION_TITLE} mb-3`}>
+              <span aria-hidden className={SECTION_BAR} />
+              IMAP settings
+            </h2>
+            <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
+              {request.memberName}&rsquo;s inboxes, for the verification codes. Revealing a password is
+              logged against your name.
+            </p>
+            <GenMailboxes requestId={request.id} memberName={request.memberName} mailboxes={mailboxes} />
           </section>
         )}
 

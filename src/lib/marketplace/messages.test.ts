@@ -162,6 +162,19 @@ describe("Marketplace messages", () => {
     );
   });
 
+  it("gives the seller a heads-up when the buyer went past two wins per address, without the address", () => {
+    const base = { buyerName: "car*ter*", buyerId: "1", product, count: 1, feeCents: 2500, deadline, url: "https://x/claims/b" };
+    const headsUp = "Heads up: car\\*ter\\* now has 3 wins of this going to one address, past the usual 2 per address.";
+    const claimed = sellerClaimDm({ ...base, crowdedTotal: 3 });
+    expect(claimed).toContain(headsUp);
+    expect(claimed).toContain("They were told the extra ones may be cancelled, and that it's your call whether to order them.");
+    expect(sellerClaimDm(base)).not.toContain("Heads up");
+    expect(sellerClaimDm({ ...base, crowdedTotal: null })).not.toContain("Heads up");
+
+    expect(checkoutChangedDm({ buyerName: "car*ter*", product, count: 1, url: "u", crowdedTotal: 3 })).toContain(headsUp);
+    expect(checkoutChangedDm({ buyerName: "carter", product, count: 1, url: "u" })).not.toContain("Heads up");
+  });
+
   it("tells the buyer their order was placed -- or preordered, with when it's due and when the card is charged", () => {
     const base = { step: "ORDERED" as const, product, count: 1, orderNumbers: ["102003900000001"], trackingLinks: [], url: "https://x" };
     const ordered = progressDm({ ...base, estimate: "Arrives Tue, Dec 8" });

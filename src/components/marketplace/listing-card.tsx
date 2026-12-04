@@ -1,6 +1,7 @@
 import { ClaimDialog } from "@/components/marketplace/claim-dialog";
 import { PANEL } from "@/components/ui/styles";
 import type { CheckoutChoice, ListingGroup } from "@/db/queries/marketplace";
+import type { ShipTo } from "@/lib/marketplace/address-limit";
 import { timeUntil } from "@/lib/marketplace/deadline";
 import { marketSiteLabel, productTitle, unitsPerCheckout } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
@@ -22,6 +23,7 @@ export function ListingCard({
   viewerId,
   choices,
   sellerPayment,
+  earlier = [],
   archived = false,
 }: {
   group: ListingGroup;
@@ -29,6 +31,8 @@ export function ListingCard({
   viewerId: string;
   choices: CheckoutChoice[];
   sellerPayment: string | null;
+  /** Where the viewer's earlier wins of this raffle ship, for the claim's per-address warning. */
+  earlier?: ShipTo[];
   archived?: boolean;
 }) {
   const own = group.sellerId === viewerId;
@@ -106,6 +110,7 @@ export function ListingCard({
               }}
               choices={choices}
               sellerPayment={sellerPayment}
+              earlier={earlier}
             />
           ))}
       </div>

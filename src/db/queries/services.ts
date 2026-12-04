@@ -4,6 +4,7 @@ import { prisma } from "@/db/client";
 import type { DeliveryStatus, GenStatus } from "@/generated/prisma/enums";
 import type { Viewer } from "@/lib/auth/guard";
 import { DEFAULT_PRICES, type GenPrices, type GenSpecialRule } from "@/lib/services/pricing";
+import { providerForEmail } from "@/lib/vault/email-providers";
 
 /**
  * Reads for generation services.
@@ -274,4 +275,46 @@ export async function getGenRequestFor(
     pkcDoneAt: row.pkcDoneAt,
     dms: [...latest.values()],
   };
+}
+
+export type GenMailbox = {
+  email: string;
+  /** Addresses that forward into it, so codes sent to them land here too. */
+  aliases: string[];
+  /** The saved server, or the provider's for its domain; null when found from DNS at login. */
+  imapHost: string | null;
+  imapPort: number;
+  verifiedAt: Date | null;
+  lastError: string | null;
+};
+
+/**
+ * The requester's IMAP mailboxes, for whoever is working their request: where the verification
+ * codes for the accounts being made will land. No passwords -- those come only through the
+ * audited reveal (revealGenMailboxPassword).
+ */
+export async function getGenRequestMailboxes(memberId: string): Promise<GenMailbox[]> {
+  const rows = await prisma.emailCredential.findMany({
+    where: { discordUserId: memberId },
+    orderBy: { email: "asc" },
+    select: {
+      email: true,
+      imapHost: true,
+      imapPort: true,
+      verifiedAt: true,
+      lastError: true,
+      aliases: { select: { email: true }, orderBy: { email: "asc" } },
+    },
+  });
+  return rows.map((row) => {
+    const provider = providerForEmail(row.email);
+    return {
+      email: row.email,
+      aliases: row.aliases.map((alias) => alias.email),
+      imapHost: row.imapHost ?? provider?.imapHost ?? null,
+      imapPort: row.imapPort ?? provider?.imapPort ?? 993,
+      verifiedAt: row.verifiedAt,
+      lastError: row.lastError,
+    };
+  });
 }

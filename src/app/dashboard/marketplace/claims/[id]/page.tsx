@@ -18,6 +18,7 @@ import {
 import { getStaffPayment } from "@/db/queries/staff";
 import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
+import { WINS_PER_ADDRESS } from "@/lib/marketplace/address-limit";
 import { trackingLink } from "@/lib/marketplace/carriers";
 import { marketSiteLabel, productTitle, tracksOrderEmails } from "@/lib/marketplace/listing-input";
 import { paymentLine } from "@/lib/staff/payment";
@@ -48,6 +49,7 @@ const EVENT_WORDS: Record<string, string> = {
   delivered: "Delivered",
   cancelled: "Cancelled",
   card_changed: "Checkout details changed",
+  address_warning: `Past ${WINS_PER_ADDRESS} per address`,
   status: "Update",
   note: "Note",
   order_cancelled: "Cancelled at the retailer",
@@ -302,6 +304,7 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
                   }
                   choices={choices}
                   siteKey={first.listing.siteKey}
+                  sellerName={batch.sellerName}
                 />
               )}
             </div>

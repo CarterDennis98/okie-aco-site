@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
+import { AddressLimitCheck, AddressWarning } from "@/components/marketplace/address-warning";
 import { CheckoutPickerFields, useCheckoutPicker } from "@/components/marketplace/checkout-picker";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_PRIMARY_SM, BUTTON_QUIET, FIELD, LABEL, PANEL } from "@/components/ui/styles";
 import type { CheckoutChoice } from "@/db/queries/marketplace";
 import { claimListings } from "@/lib/marketplace/actions";
+import { crowdedAddresses, type Crowded, type ShipTo } from "@/lib/marketplace/address-limit";
 import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
@@ -15,6 +17,10 @@ import { raffleTimeLabel } from "@/lib/raffles/time";
  * and a card for all of them, typed in here if need be -- then a short confirm: what's owed and
  * by when, what the retailer charges, what the seller sees. Confirming is the commitment: the
  * fee is owed from that moment, by the listing's deadline, so the last step asks for it in words.
+ *
+ * Wins past the usual number per address (address-limit.ts) -- earlier claims on the same raffle
+ * counted -- are warned about as they're picked, and confirming them takes a second checkbox.
+ * The server counts again, and stops a claim the page didn't know was past it.
  */
 
 export type ClaimGroup = {
@@ -34,12 +40,15 @@ export function ClaimDialog({
   group,
   choices,
   sellerPayment,
+  earlier = [],
   compact = false,
 }: {
   group: ClaimGroup;
   choices: CheckoutChoice[];
   /** "Venmo @x · Zelle y", shown once they've claimed. */
   sellerPayment: string | null;
+  /** Where the buyer's earlier wins of this raffle ship, one entry each. */
+  earlier?: ShipTo[];
   compact?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -51,18 +60,30 @@ export function ClaimDialog({
   // A profile per win: several wins can go to different addresses and cards.
   const picker = useCheckoutPicker(choices, group.siteKey, count);
   const [agreed, setAgreed] = useState(false);
+  // Going past the usual wins per address anyway, once warned.
+  const [understood, setUnderstood] = useState(false);
+  // What the server counted, when it stopped a claim the page didn't know was past it.
+  const [counted, setCounted] = useState<Crowded[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [claimed, setClaimed] = useState<{ batchId: string; count: number } | null>(null);
   const [pending, start] = useTransition();
 
   const total = count * group.feeCents;
   const payBy = raffleTimeLabel(new Date(group.deadlineIso));
+  const crowded =
+    counted ??
+    crowdedAddresses(
+      picker.ships.filter((ship): ship is ShipTo => ship !== null),
+      earlier,
+    );
 
   function open() {
     setKey(crypto.randomUUID());
     setStep("pick");
     setCount(1);
     setAgreed(false);
+    setUnderstood(false);
+    setCounted(null);
     setError(null);
     setClaimed(null);
     dialog.current?.showModal();
@@ -86,8 +107,16 @@ export function ClaimDialog({
         count,
         sources,
         confirmFeeCents: total,
+        addressLimitOk: crowded.length > 0 && understood,
       }).catch(() => ({ ok: false as const, error: "That didn't go through. Check your connection." }));
       if (!result.ok) {
+        // Past the limit in a way the page didn't know (a claim since, a new address): say so
+        // here, by the checkbox that answers it.
+        if ("crowded" in result && result.crowded) {
+          setCounted(result.crowded);
+          setUnderstood(false);
+          return;
+        }
         setError(result.error);
         setStep("pick");
         return;
@@ -152,6 +181,8 @@ export function ClaimDialog({
 
               <CheckoutPickerFields picker={picker} idPrefix={`claim-${group.batchId}`} />
 
+              <AddressWarning crowded={crowded} hint="Spread them over other addresses to stay under it." />
+
               {error && (
                 <p role="alert" className="text-sm text-[var(--color-warn)]">
                   {error}
@@ -164,6 +195,7 @@ export function ClaimDialog({
                   disabled={!picker.picks}
                   onClick={() => {
                     setAgreed(false);
+                    setUnderstood(false);
                     setStep("review");
                   }}
                   className={BUTTON_PRIMARY}
@@ -213,6 +245,12 @@ export function ClaimDialog({
                   </li>
                 )}
               </ul>
+              {crowded.length > 0 && (
+                <>
+                  <AddressWarning crowded={crowded} />
+                  <AddressLimitCheck checked={understood} onChange={setUnderstood} sellerName={group.sellerName} />
+                </>
+              )}
               <label className="flex cursor-pointer items-start gap-3 text-sm">
                 <input
                   type="checkbox"
@@ -225,10 +263,24 @@ export function ClaimDialog({
                 </span>
               </label>
               <div className="flex flex-wrap items-center gap-3">
-                <button type="button" disabled={!agreed || pending} onClick={confirm} className={BUTTON_PRIMARY}>
+                <button
+                  type="button"
+                  disabled={!agreed || (crowded.length > 0 && !understood) || pending}
+                  onClick={confirm}
+                  className={BUTTON_PRIMARY}
+                >
                   {pending ? "Claiming…" : `Confirm claim · ${money(total)}`}
                 </button>
-                <button type="button" disabled={pending} onClick={() => setStep("pick")} className={BUTTON_OUTLINE}>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    // Back to picking: the page counts again as they change it.
+                    setCounted(null);
+                    setStep("pick");
+                  }}
+                  className={BUTTON_OUTLINE}
+                >
                   Back
                 </button>
               </div>

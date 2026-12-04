@@ -25,6 +25,7 @@ import {
 } from "@/lib/services/request-input";
 import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
 import { decrypt, encrypt } from "@/lib/vault/crypto";
+import { revealCredential, type RevealResult } from "@/lib/vault/reveal";
 
 /**
  * The Services team's side: claiming a request, confirming payment, handing the work back, and
@@ -529,4 +530,30 @@ export async function deleteGenSpecial(raw: unknown): Promise<StaffResult> {
   revalidatePath("/dashboard/services");
   revalidatePath("/dashboard/profiles");
   return { ok: true };
+}
+
+/**
+ * The requester's IMAP app password, for whoever is working their request -- the codes for the
+ * accounts being made land in that inbox. Only the claimer (or a full admin), only while it's
+ * claimed or paid, and only the requester's own mailboxes. `requestId` is bound by the page; the
+ * address arrives from the reveal control. Logged in vault_reveals before it's decrypted.
+ */
+export async function revealGenMailboxPassword(requestId: string, form: FormData): Promise<RevealResult> {
+  const viewer = await requireServices();
+  const email = String(form.get("email") ?? "")
+    .trim()
+    .toLowerCase();
+  if (!z.uuid().safeParse(requestId).success || !email) return { ok: false, error: "Missing address." };
+
+  const request = await prisma.genRequest.findFirst({
+    where: { ...workerWhere(viewer, requestId), status: { in: ["CLAIMED", "PAID"] } },
+    select: { discordUserId: true },
+  });
+  if (!request) return { ok: false, error: "Only whoever is working this request can see its passwords." };
+
+  const credential = await prisma.emailCredential.findFirst({
+    where: { discordUserId: request.discordUserId, OR: [{ email }, { aliases: { some: { email } } }] },
+    select: { id: true, email: true, appPasswordEnc: true, discordUserId: true },
+  });
+  return revealCredential(credential, viewer.discordUserId);
 }

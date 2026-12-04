@@ -4,11 +4,25 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/db/client";
+import { getBuyerShipments } from "@/db/queries/marketplace";
 import { getStaffPayment } from "@/db/queries/staff";
 import type { Prisma } from "@/generated/prisma/client";
 import { requireMember } from "@/lib/auth/guard";
 import { outcomeSentence, sendRecordedDm } from "@/lib/discord/dm";
 import { postWebhook, siteUrl } from "@/lib/discord/webhook";
+import {
+  ADDRESS_LIMIT_RISK,
+  SAME_RAFFLE_MS,
+  crowdedAddresses,
+  crowdedEvent,
+  crowdedSentence,
+  mostOnOneAddress,
+  sameRaffle,
+  shipTo,
+  type Crowded,
+  type RaffleRef,
+  type ShipTo,
+} from "@/lib/marketplace/address-limit";
 import {
   checkoutSnapshot,
   checkoutSourceInput,
@@ -25,6 +39,11 @@ import { paymentLine } from "@/lib/staff/payment";
  * Claiming is the commitment. The buyer confirms the total fee they saw; the server claims
  * exactly that many of exactly those wins -- same batch, same terms -- or none at all, so a
  * buyer can't end up holding 3 of the 5 they asked for, or a win whose fee moved under them.
+ *
+ * One address, many wins: retailers usually ship only two of a raffle's orders to an address and
+ * cancel the rest. A claim that would put more on one -- earlier claims on the same raffle
+ * counted -- goes through only once the buyer has said they understand (address-limit.ts), and
+ * the seller is told. A warning, not a rule: whether those wins are honored is the seller's call.
  *
  * Pressing Claim at the same moment as someone else: a claim locks only the wins it takes (FOR
  * UPDATE SKIP LOCKED), so two buyers on one group each get their own, and two on its last win
@@ -61,6 +80,11 @@ const claimInput = z
     sources: z.array(checkoutSourceInput).min(1).max(50),
     /** count × fee, as the confirm step showed it. */
     confirmFeeCents: z.number().int().nonnegative(),
+    /**
+     * The buyer said they understand that wins past the usual number per address are likely to
+     * be cancelled. Needed only when this claim goes past it.
+     */
+    addressLimitOk: z.boolean().optional(),
   })
   .strict();
 
@@ -72,11 +96,30 @@ export type ClaimResult =
       /** True when this key had already claimed: a second press, not a second claim. */
       already: boolean;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** Set when it stopped only for the per-address warning: say it, and ask again. */
+      crowded?: Crowded[];
+    };
 
 /** One key per choice, so a profile picked for two wins is copied once. */
 function sourceKey(source: CheckoutSource): string {
   return source.kind === "profile" ? `profile:${source.profileId}` : `address_book:${source.addressId}:${source.cardId}`;
+}
+
+/**
+ * Where the buyer's other wins of the same raffle ship -- not cancelled, and not `except`, the
+ * ones being changed -- for the per-address warning to count.
+ */
+async function raffleShipments(buyerId: string, raffle: RaffleRef, except: string[] = []): Promise<ShipTo[]> {
+  const shipments = await getBuyerShipments(buyerId, new Date(raffle.deadline.getTime() - SAME_RAFFLE_MS));
+  return shipments.filter((shipment) => !except.includes(shipment.claimId) && sameRaffle(shipment, raffle));
+}
+
+/** The warning, as an error the dialog shows by the checkbox that answers it. */
+function crowdedError(crowded: Crowded[]) {
+  return { ok: false as const, error: `${crowded.map(crowdedSentence).join(" ")} ${ADDRESS_LIMIT_RISK}`, crowded };
 }
 
 /**
@@ -96,7 +139,7 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
   const viewer = await requireMember();
   const parsed = claimInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't go through. Reload the page and try again." };
-  const { key, batchId, terms, count, sources, confirmFeeCents } = parsed.data;
+  const { key, batchId, terms, count, sources, confirmFeeCents, addressLimitOk } = parsed.data;
   const claimBatchId = key.toLowerCase();
   const already = await claimedWith(prisma, claimBatchId, viewer.discordUserId);
   if (already) return already;
@@ -107,7 +150,10 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
   }
   const deadline = new Date(terms.deadline);
 
-  const seller = await prisma.marketListing.findFirst({ where: { batchId }, select: { sellerId: true } });
+  const seller = await prisma.marketListing.findFirst({
+    where: { batchId },
+    select: { sellerId: true, siteKey: true, sku: true },
+  });
   if (!seller) return { ok: false, error: "Those wins aren't listed any more." };
   if (seller.sellerId === viewer.discordUserId) return { ok: false, error: "You can't claim your own wins." };
 
@@ -120,6 +166,13 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
     copies.set(choice, copy.snapshot);
   }
   const perWin = sources.map((source) => copies.get(sourceKey(source))!);
+
+  // Past the usual wins per address, counting the buyer's earlier claims on the same raffle:
+  // only once they've said they understand.
+  const ships = perWin.map(shipTo);
+  const raffle = { siteKey: seller.siteKey, sku: seller.sku, name: terms.name, deadline };
+  const crowded = crowdedAddresses(ships, await raffleShipments(viewer.discordUserId, raffle));
+  if (crowded.length > 0 && !addressLimitOk) return crowdedError(crowded);
 
   const now = new Date();
   const outcome = await prisma.$transaction(async (tx) => {
@@ -179,6 +232,14 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
         source: "buyer",
       })),
     });
+    // On the claim, for the seller to see: which wins went past the limit, and that the buyer
+    // was told.
+    const past = new Map(crowded.map((entry) => [entry.key, entry]));
+    const warned = claimIds.flatMap((claimId, i) => {
+      const entry = past.get(ships[i].key);
+      return entry ? [{ claimId, at: now, kind: "address_warning", detail: crowdedEvent(entry), source: "buyer" }] : [];
+    });
+    if (warned.length > 0) await tx.marketClaimEvent.createMany({ data: warned });
     return { claimIds };
   });
 
@@ -232,6 +293,7 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
       feeCents: totalFee,
       deadline,
       url: pageUrl,
+      crowdedTotal: mostOnOneAddress(crowded),
     }),
   });
   await sendRecordedDm({
@@ -330,20 +392,30 @@ const changeInput = z
     /** Just this win; left out, every win not yet ordered. */
     claimId: z.uuid().optional(),
     source: checkoutSourceInput,
+    /** As when claiming: they understand wins past the usual number per address may be cancelled. */
+    addressLimitOk: z.boolean().optional(),
   })
   .strict();
 
-export type ChangeResult = { ok: true; message: string } | { ok: false; error: string };
+export type ChangeResult =
+  | { ok: true; message: string }
+  | {
+      ok: false;
+      error: string;
+      /** Set when it stopped only for the per-address warning. */
+      crowded?: Crowded[];
+    };
 
 /**
  * Switching the card or address on claims the seller hasn't ordered yet -- one win, or all of
- * them. The seller is told, in case they'd already copied or exported the old ones.
+ * them. The seller is told, in case they'd already copied or exported the old ones. Moving wins
+ * onto an address past the usual limit asks first, as claiming does.
  */
 export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
   const viewer = await requireMember();
   const parsed = changeInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page." };
-  const { claimBatchId, claimId, source } = parsed.data;
+  const { claimBatchId, claimId, source, addressLimitOk } = parsed.data;
 
   // The whole batch, in the claim page's order, so a single win is named the way it numbers it.
   const batch = await prisma.marketClaim.findMany({
@@ -352,7 +424,9 @@ export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
     select: {
       id: true,
       status: true,
-      listing: { select: { sellerId: true, name: true, setName: true, siteKey: true, qty: true } },
+      listing: {
+        select: { sellerId: true, name: true, setName: true, siteKey: true, qty: true, sku: true, deadline: true },
+      },
     },
   });
   const claims = batch.filter((c) => c.status === "CLAIMED" && (!claimId || c.id === claimId));
@@ -364,8 +438,15 @@ export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
   const snapshot = await checkoutSnapshot(viewer.discordUserId, source);
   if (!snapshot.ok) return snapshot;
 
-  const now = new Date();
+  // The wins it moves, on top of the buyer's others of the same raffle at that address.
+  const { listing } = claims[0];
   const ids = claims.map((c) => c.id);
+  const ship = shipTo(snapshot.snapshot);
+  const others = await raffleShipments(viewer.discordUserId, listing, ids);
+  const crowded = crowdedAddresses(ids.map(() => ship), others);
+  if (crowded.length > 0 && !addressLimitOk) return crowdedError(crowded);
+
+  const now = new Date();
   await prisma.$transaction([
     prisma.marketClaim.updateMany({
       where: { id: { in: ids }, status: "CLAIMED" },
@@ -380,9 +461,14 @@ export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
         source: "buyer",
       })),
     }),
+    // On the claim, for the seller: these wins went past the limit, and the buyer was told.
+    prisma.marketClaimEvent.createMany({
+      data: crowded.flatMap((entry) =>
+        ids.map((claimId) => ({ claimId, at: now, kind: "address_warning", detail: crowdedEvent(entry), source: "buyer" })),
+      ),
+    }),
   ]);
 
-  const { listing } = claims[0];
   const outcome = await sendRecordedDm({
     recipientId: listing.sellerId,
     kind: "market_checkout_changed",
@@ -393,6 +479,7 @@ export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
       count: claims.length,
       win,
       url: siteUrl(`${MARKET_PATH}/claims/${claimBatchId}`),
+      crowdedTotal: mostOnOneAddress(crowded),
     }),
   });
 
