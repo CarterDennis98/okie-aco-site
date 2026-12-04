@@ -14,6 +14,8 @@ import "server-only";
 const TIMEOUT_MS = 5_000;
 
 export type WebhookEmbed = {
+  /** The small line above the title. */
+  author?: { name: string };
   title?: string;
   url?: string;
   description?: string;
@@ -38,6 +40,7 @@ function clamp(text: string | undefined, max: number): string | undefined {
 function tidyEmbed(embed: WebhookEmbed): WebhookEmbed {
   return {
     ...embed,
+    author: embed.author ? { name: clamp(embed.author.name, 256) ?? "" } : undefined,
     title: clamp(embed.title, 256),
     description: clamp(embed.description, 4096),
     fields: embed.fields?.slice(0, 25).map((field) => ({

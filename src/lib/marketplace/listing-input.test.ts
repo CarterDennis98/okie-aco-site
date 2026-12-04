@@ -6,6 +6,7 @@ import {
   parseListingTerms,
   productTitle,
   tracksOrderEmails,
+  unitsPerCheckout,
   type ListingFields,
 } from "@/lib/marketplace/listing-input";
 import { toZonedInput } from "@/lib/raffles/time";
@@ -70,6 +71,47 @@ describe("parseListingInput", () => {
     expect(parseListingTerms(fields({ site: "walmart" }), NOW)).toMatchObject({ ok: false });
   });
 
+  it("takes a link pasted into the name -- Target's Share copies both -- out of it, as the product's page", () => {
+    const shared =
+      "One Piece Card Game: Heroines - Gift Collection https://www.target.com/p/one-piece-heroines/-/A-1012363468#lnk=sametab";
+    expect(parseListingTerms(fields({ name: shared, url: "" }), NOW)).toMatchObject({
+      ok: true,
+      value: {
+        name: "One Piece Card Game: Heroines - Gift Collection",
+        url: "https://www.target.com/p/one-piece-heroines/-/A-1012363468",
+        sku: "1012363468",
+      },
+    });
+    // A link typed in is the page; the pasted one still leaves the name.
+    expect(parseListingTerms(fields({ name: "ETB https://www.target.com/p/a/-/A-111111" }), NOW)).toMatchObject({
+      ok: true,
+      value: { name: "ETB", url: "https://www.target.com/p/pokemon-prismatic-etb/-/A-93954435" },
+    });
+    // Another site's link leaves the name too, without becoming the page; so does what wrapped it.
+    expect(parseListingTerms(fields({ name: "ETB (https://example.com/etb).", url: "" }), NOW)).toMatchObject({
+      ok: true,
+      value: { name: "ETB", url: null },
+    });
+    expect(
+      parseListingTerms(fields({ name: "ETB", setName: "151 | https://www.target.com/p/b/-/A-222222", url: "" }), NOW),
+    ).toMatchObject({ ok: true, value: { setName: "151", url: "https://www.target.com/p/b/-/A-222222" } });
+    // A link alone isn't a name.
+    expect(parseListingTerms(fields({ name: "https://www.target.com/p/a/-/A-111111" }), NOW)).toEqual({
+      ok: false,
+      error: "Name the product.",
+    });
+    // A name with no link in it is left as typed, dashes and all.
+    expect(parseListingTerms(fields({ name: "Booster Box -" }), NOW)).toMatchObject({
+      ok: true,
+      value: { name: "Booster Box -" },
+    });
+    // And a typed link loses the share's "#lnk=sametab" too.
+    expect(parseListingTerms(fields({ url: "https://www.target.com/p/x/-/A-93954435#lnk=sametab" }), NOW)).toMatchObject({
+      ok: true,
+      value: { url: "https://www.target.com/p/x/-/A-93954435" },
+    });
+  });
+
   it("takes Premium Bandai lottery wins, by its own links and item codes", () => {
     const bandai = (patch: Partial<ListingFields>) =>
       parseListingTerms(fields({ site: "premium-bandai", name: "MG 1/100 Gundam Aerial", url: "", ...patch }), NOW);
@@ -116,6 +158,13 @@ describe("parseListingInput", () => {
     });
     expect(parseListingTerms(fields({ setName: "  " }), NOW)).toMatchObject({ ok: true, value: { setName: null } });
     expect(parseListingTerms(fields({ setName: "x".repeat(81) }), NOW)).toMatchObject({ ok: false });
+  });
+});
+
+describe("unitsPerCheckout", () => {
+  it("says what one win buys", () => {
+    expect(unitsPerCheckout(1)).toBe("1 unit per checkout");
+    expect(unitsPerCheckout(2)).toBe("2 units per checkout");
   });
 });
 

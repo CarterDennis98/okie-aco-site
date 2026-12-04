@@ -19,6 +19,7 @@
  * reader's injected socket) and the login check. DMs go nowhere (DISCORD_BOT_TOKEN cleared).
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WebhookPayload } from "@/lib/discord/webhook";
 import { POST as tick } from "@/app/api/bot/tick/route";
 import { prisma } from "@/db/client";
 import type { ByteConnect } from "@/lib/marketplace/imap-read";
@@ -57,13 +58,16 @@ vi.mock("@/lib/auth/guard", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 const posts = vi.hoisted(() => ({ sent: [] as string[] }));
-vi.mock("@/lib/discord/webhook", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
-  postWebhook: async (_url: string | undefined, payload: { content?: string }) => {
-    posts.sent.push(payload.content ?? "");
-    return true;
-  },
-}));
+vi.mock("@/lib/discord/webhook", async (importOriginal) => {
+  const { postText } = await import("../../../tests/marketplace/post-text");
+  return {
+    ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
+    postWebhook: async (_url: string | undefined, payload: WebhookPayload) => {
+      posts.sent.push(postText(payload));
+      return true;
+    },
+  };
+});
 // The mail server: whatever the test last scripted, for every read -- the actions included --
 // or, with several inboxes, a server per host.
 const mail = vi.hoisted(() => ({ connect: null as ByteConnect | null, byHost: {} as Record<string, ByteConnect> }));
@@ -664,7 +668,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(swept.lastCall).toBeGreaterThanOrEqual(1);
     expect(swept.cardsErased).toBeGreaterThanOrEqual(1);
     expect(posts.sent.filter(ours)).toHaveLength(1);
-    expect(posts.sent.find(ours)).toContain("2 wins of");
+    expect(posts.sent.find(ours)).toContain("has 2 wins left");
 
     const erased = await prisma.marketClaim.findUniqueOrThrow({ where: { id: stale } });
     expect(erased).toMatchObject({ status: "CLAIMED", cardNumberEnc: null, cardCvvEnc: null });

@@ -15,6 +15,7 @@
  */
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { WebhookPayload } from "@/lib/discord/webhook";
 import { GET as exportClaims } from "@/app/api/marketplace/export/route";
 import { prisma } from "@/db/client";
 import { getAdminFees, getMemberFees, getSellerFees } from "@/db/queries/fees";
@@ -44,13 +45,16 @@ vi.mock("@/lib/auth/guard", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 const posts = vi.hoisted(() => ({ sent: [] as string[] }));
-vi.mock("@/lib/discord/webhook", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
-  postWebhook: async (_url: string | undefined, payload: { content?: string }) => {
-    posts.sent.push(payload.content ?? "");
-    return true;
-  },
-}));
+vi.mock("@/lib/discord/webhook", async (importOriginal) => {
+  const { postText } = await import("../../../tests/marketplace/post-text");
+  return {
+    ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
+    postWebhook: async (_url: string | undefined, payload: WebhookPayload) => {
+      posts.sent.push(postText(payload));
+      return true;
+    },
+  };
+});
 
 const canRun = Boolean(process.env.DATABASE_URL && process.env.VAULT_KEY_ACTIVE);
 
@@ -317,7 +321,7 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     const rows = await prisma.marketListing.findMany({ where: { batchId }, orderBy: { accountEmail: "asc" } });
     expect(rows.map((r) => r.accountEmail)).toEqual(["w1@icloud.com", "w2@icloud.com", "w3@icloud.com", "w4@icloud.com"]);
     expect(rows.every((r) => r.status === "ACTIVE" && r.sku === "99800001" && r.feeCents === 2500)).toBe(true);
-    expect(posts.sent[0]).toContain("listed 4 wins of");
+    expect(posts.sent[0]).toContain("listed 4 wins ·");
 
     // The market shows them as one card, and never the accounts.
     const group = await groupOf(batchId);

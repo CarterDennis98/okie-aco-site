@@ -63,6 +63,14 @@ export function productTitle(product: { name: string; setName?: string | null })
   return `${set} ${product.name}`;
 }
 
+/**
+ * "1 unit per checkout", "2 units per checkout": what one win buys. Said beside the fee, never as
+ * "2 ×" in front of the product's name, where it read as part of the name.
+ */
+export function unitsPerCheckout(qty: number): string {
+  return `${qty} unit${qty === 1 ? "" : "s"} per checkout`;
+}
+
 /** Wins posted in one go: more than a big raffle's worth, short of a runaway paste. */
 export const MAX_LISTINGS_PER_POST = 50;
 /** Units in one win. Raffles give 1 or 2; PKC invites a few. */
@@ -148,28 +156,59 @@ function httpsUrl(raw: string): URL | null {
   }
 }
 
+const LINK_IN_TEXT = /\bhttps?:\/\/[^\s<>"]+/gi;
+
+/**
+ * A name with any links taken out, and the links. Target's Share button copies a product's name
+ * and link together, and pasted into the name, the link would ride along into every title.
+ */
+function withoutLinks(raw: unknown): { text: string; links: string[] } {
+  const links: string[] = [];
+  const text = oneLine(raw).replace(LINK_IN_TEXT, (link) => {
+    // A sentence's full stop or a closing bracket isn't the link's: it stays with the text.
+    const bare = link.replace(/[).,;:!?'"\]]+$/, "");
+    links.push(bare);
+    return ` ${link.slice(bare.length)}`;
+  });
+  if (links.length === 0) return { text, links };
+  // What the link leaves behind: "Name ( )", "Name -", "Name |".
+  return { text: oneLine(text.replace(/\(\s*\)|\[\s*\]/g, " ")).replace(/[\s|:;,.–—-]+$/, ""), links };
+}
+
 export function parseListingTerms(fields: ListingTermsFields, now: Date = new Date()): Checked<ListingTerms> {
   const site = String(fields.site ?? "");
   if (!isMarketSite(site)) return { ok: false, error: "Pick the retailer." };
 
-  const name = oneLine(fields.name);
+  const named = withoutLinks(fields.name);
+  const name = named.text;
   if (!name) return { ok: false, error: "Name the product." };
   if (name.length > PRODUCT_NAME_LIMIT) {
     return { ok: false, error: `Keep the product name under ${PRODUCT_NAME_LIMIT} characters.` };
   }
 
-  const setName = oneLine(fields.setName) || null;
+  const set = withoutLinks(fields.setName);
+  const setName = set.text || null;
   if (setName && setName.length > SET_NAME_LIMIT) {
     return { ok: false, error: `Keep the set name under ${SET_NAME_LIMIT} characters.` };
   }
 
   let url: string | null = null;
-  const rawUrl = String(fields.url ?? "").trim();
+  // With no link typed in, one pasted with the name is the product's page -- when it's on the
+  // retailer's site. Any other is dropped with the rest of the paste.
+  const rawUrl =
+    String(fields.url ?? "").trim() ||
+    ([...named.links, ...set.links].find((link) => {
+      const parsed = httpsUrl(link);
+      return parsed !== null && HOSTS[site].test(parsed.hostname);
+    }) ??
+      "");
   if (rawUrl) {
     const parsed = httpsUrl(rawUrl);
     if (!parsed || !HOSTS[site].test(parsed.hostname)) {
       return { ok: false, error: `The link should be the product's page on ${marketSiteLabel(site)}.` };
     }
+    // Target's shared links end "#lnk=sametab": nothing the product's page needs.
+    parsed.hash = "";
     url = parsed.toString();
   }
 

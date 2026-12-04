@@ -1,5 +1,6 @@
+import type { WebhookEmbed } from "@/lib/discord/webhook";
 import { money } from "@/lib/money";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { marketSiteLabel, productTitle, unitsPerCheckout } from "@/lib/marketplace/listing-input";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 import { plain } from "@/lib/services/messages";
 
@@ -9,9 +10,16 @@ import { plain } from "@/lib/services/messages";
  * Pure, and tested as text like the generation-services ones. Names, product titles and notes
  * are typed by people, so each goes through `plain()`; mentions never ping (allowed_mentions is
  * empty on every send).
+ *
+ * The #marketplace posts are embeds, one per post, each kind its own colour, so a run of
+ * listings and claims reads as separate posts. A product's link is its embed's title -- never
+ * bare text, which Discord would unfurl into a second card of the same product.
  */
 
 type Product = { name: string; setName?: string | null; siteKey: string; qty: number };
+
+/** A listed product: with its page and picture, when the seller gave them. */
+type ListedProduct = Product & { url?: string | null; imageUrl?: string | null };
 
 /** "2 × 30th Celebration Booster Bundle" -- a win's units and product, set first. */
 export function unitsOf(product: Pick<Product, "name" | "setName" | "qty">): string {
@@ -21,54 +29,92 @@ export function unitsOf(product: Pick<Product, "name" | "setName" | "qty">): str
 /** "3 wins", "1 win". */
 const wins = (n: number) => `${n} win${n === 1 ? "" : "s"}`;
 
-/** The post when wins are listed. */
-export function listingPost(post: {
+/** Okie red for a listing, and the site's good and warn colours for a claim and a last call. */
+export const POST_COLORS = { listed: 0xe30613, claimed: 0x2af598, lastCall: 0xfbbf24 } as const;
+
+/**
+ * "Fri, Dec 4, 11:00 PM CT (in 5 hours)": Central, as the site shows it, then Discord's own
+ * countdown, which it keeps current in every reader's client.
+ */
+function deadlineText(deadline: Date): string {
+  return `${raffleTimeLabel(deadline)} (<t:${Math.floor(deadline.getTime() / 1000)}:R>)`;
+}
+
+/** What a listing and its last call both show: the fee, what a win buys, and its deadline. */
+function termFields(terms: { qty: number; feeCents: number; deadline: Date; priceCents?: number }) {
+  return [
+    { name: "Fee", value: `${money(terms.feeCents)} per win`, inline: true },
+    { name: "Units per checkout", value: String(terms.qty), inline: true },
+    ...(terms.priceCents === undefined ? [] : [{ name: "Retail", value: `${money(terms.priceCents)} each`, inline: true }]),
+    { name: "Claim and pay by", value: deadlineText(terms.deadline) },
+  ];
+}
+
+/** The post when wins are listed. `url` is the Marketplace, where they're claimed. */
+export function listingEmbed(post: {
   sellerName: string;
-  product: Product;
+  product: ListedProduct;
   count: number;
   priceCents: number;
   feeCents: number;
   deadline: Date;
   note: string | null;
   url: string;
-}): string {
-  const note = post.note ? `\n-# ${plain(post.note)}` : "";
-  return (
-    `🆕 **${plain(post.sellerName)}** listed ${post.count > 1 ? `${wins(post.count)} of ` : "a win: "}` +
-    `**${unitsOf(post.product)}** (${marketSiteLabel(post.product.siteKey)})\n` +
-    `Fee **${money(post.feeCents)}** per win · retail ${money(post.priceCents)} each · ` +
-    `claim and pay by ${raffleTimeLabel(post.deadline)}${note}\n<${post.url}>`
-  );
+}): WebhookEmbed {
+  const { product } = post;
+  return {
+    color: POST_COLORS.listed,
+    author: { name: `🆕 New listing · ${marketSiteLabel(product.siteKey)}` },
+    title: plain(productTitle(product)),
+    url: product.url || post.url,
+    description:
+      `**${plain(post.sellerName)}** listed ${post.count > 1 ? wins(post.count) : "a win"} · ` +
+      `[Claim on the Marketplace](${post.url})`,
+    fields: [
+      ...termFields({ qty: product.qty, feeCents: post.feeCents, deadline: post.deadline, priceCents: post.priceCents }),
+      ...(post.note ? [{ name: "Note", value: plain(post.note) }] : []),
+    ],
+    thumbnail: product.imageUrl ? { url: product.imageUrl } : undefined,
+  };
 }
 
-/** The post when someone claims. */
-export function claimedPost(post: {
+/** The post when someone claims: one line, and how many are left. */
+export function claimedEmbed(post: {
   buyerName: string;
   sellerName: string;
   product: Product;
   count: number;
   left: number;
-}): string {
-  const left = post.left > 0 ? ` · ${post.left} left` : " · all claimed";
-  return (
-    `🛒 **${plain(post.buyerName)}** claimed ${post.count > 1 ? `${wins(post.count)} of ` : ""}` +
-    `**${unitsOf(post.product)}** from **${plain(post.sellerName)}**${left}`
-  );
+}): WebhookEmbed {
+  return {
+    color: POST_COLORS.claimed,
+    description:
+      `🛒 **${plain(post.buyerName)}** claimed ${post.count > 1 ? `${wins(post.count)} of ` : ""}` +
+      `**${plain(productTitle(post.product))}** from **${plain(post.sellerName)}**`,
+    // A footer is plain text: no escaping, and nothing in it is typed by anyone.
+    footer: { text: `${unitsPerCheckout(post.product.qty)} · ${post.left > 0 ? `${post.left} left` : "all claimed"}` },
+  };
 }
 
 /** The post an hour before unclaimed wins close. */
-export function lastCallPost(post: {
+export function lastCallEmbed(post: {
   sellerName: string;
-  product: Product;
+  product: ListedProduct;
   left: number;
   feeCents: number;
   deadline: Date;
   url: string;
-}): string {
-  return (
-    `⏰ Last call: ${wins(post.left)} of **${unitsOf(post.product)}** from **${plain(post.sellerName)}** ` +
-    `close ${raffleTimeLabel(post.deadline)} — fee **${money(post.feeCents)}** per win\n<${post.url}>`
-  );
+}): WebhookEmbed {
+  const { product } = post;
+  return {
+    color: POST_COLORS.lastCall,
+    author: { name: `⏰ Last call · ${marketSiteLabel(product.siteKey)}` },
+    title: plain(productTitle(product)),
+    url: product.url || post.url,
+    description: `**${plain(post.sellerName)}** has ${wins(post.left)} left · [Claim on the Marketplace](${post.url})`,
+    fields: termFields({ qty: product.qty, feeCents: post.feeCents, deadline: post.deadline }),
+    thumbnail: product.imageUrl ? { url: product.imageUrl } : undefined,
+  };
 }
 
 /**

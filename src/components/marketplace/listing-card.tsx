@@ -2,7 +2,7 @@ import { ClaimDialog } from "@/components/marketplace/claim-dialog";
 import { PANEL } from "@/components/ui/styles";
 import type { CheckoutChoice, ListingGroup } from "@/db/queries/marketplace";
 import { timeUntil } from "@/lib/marketplace/deadline";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { marketSiteLabel, productTitle, unitsPerCheckout } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 
@@ -49,7 +49,6 @@ export function ListingCard({
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-white">
-          {group.qty > 1 ? `${group.qty} × ` : ""}
           {group.url ? (
             <a href={group.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
               {productTitle(group)}
@@ -73,11 +72,17 @@ export function ListingCard({
         </p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-2 text-right">
-        <p className="text-base font-bold tabular-nums text-white">
-          {money(group.feeCents)}
-          {/* The fee is per win; with several up, say so. */}
-          {group.count > 1 && <span className="text-xs font-medium text-[var(--color-muted)]">/unit</span>}
-        </p>
+        {/* The fee is per win, and a win can be more than one unit: say both, by the price,
+            rather than as "2 ×" in front of the product's name. */}
+        <div>
+          <p className="text-base font-bold tabular-nums text-white">
+            {money(group.feeCents)}
+            <span className="text-xs font-medium text-[var(--color-muted)]">/win</span>
+          </p>
+          <p className="max-w-[5.5rem] text-xs text-[var(--color-muted)] tabular-nums sm:max-w-none">
+            {unitsPerCheckout(group.qty)}
+          </p>
+        </div>
         <p className="text-xs text-[var(--color-fg)] tabular-nums">
           {group.count} {archived ? (group.count === 1 ? "win" : "wins") : "available"}
         </p>

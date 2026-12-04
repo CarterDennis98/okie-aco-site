@@ -5,9 +5,11 @@ import {
   buyerPaidDm,
   checkoutChangedDm,
   claimCancelledDm,
-  claimedPost,
-  listingPost,
+  claimedEmbed,
+  lastCallEmbed,
+  listingEmbed,
   orderUpdateDm,
+  POST_COLORS,
   progressDm,
   sellerClaimDm,
 } from "@/lib/marketplace/messages";
@@ -15,34 +17,85 @@ import {
 const product = { name: "Prismatic *ETB*", siteKey: "target", qty: 2 };
 
 describe("Marketplace messages", () => {
-  it("announces a bulk listing with its fee and deadline", () => {
-    const post = listingPost({
-      sellerName: "chess",
-      product,
-      count: 10,
-      priceCents: 4999,
-      feeCents: 2500,
-      deadline: new Date("2026-12-05T05:59:00Z"),
-      note: null,
-      url: "https://okie-aco.com/dashboard/marketplace",
+  const market = "https://okie-aco.com/dashboard/marketplace";
+  const page = "https://www.target.com/p/prismatic-etb/-/A-93954435";
+  const listing = {
+    sellerName: "chess",
+    product: { ...product, url: page, imageUrl: "https://target.scene7.com/is/image/Target/GUEST_1" },
+    count: 10,
+    priceCents: 4999,
+    feeCents: 2500,
+    deadline: new Date("2026-12-05T05:59:00Z"),
+    note: "Ships *fast*",
+    url: market,
+  };
+
+  it("posts a listing as one embed: the product's title linking to its page, its terms as fields", () => {
+    const embed = listingEmbed(listing);
+    expect(embed).toMatchObject({
+      color: POST_COLORS.listed,
+      author: { name: "🆕 New listing · Target" },
+      // The units are their own field, not "2 ×" in front of the name.
+      title: "Prismatic \\*ETB\\*",
+      url: page,
+      description: `**chess** listed 10 wins · [Claim on the Marketplace](${market})`,
+      thumbnail: { url: "https://target.scene7.com/is/image/Target/GUEST_1" },
     });
-    expect(post).toContain("**chess** listed 10 wins of **2 × Prismatic \\*ETB\\***");
-    expect(post).toContain("Fee **$25** per win");
-    expect(post).toContain("claim and pay by Fri, Dec 4, 11:59 PM CT");
+    expect(embed.fields).toEqual([
+      { name: "Fee", value: "$25 per win", inline: true },
+      { name: "Units per checkout", value: "2", inline: true },
+      { name: "Retail", value: "$49.99 each", inline: true },
+      { name: "Claim and pay by", value: "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)" },
+      { name: "Note", value: "Ships \\*fast\\*" },
+    ]);
+    // The product's link is the title's alone: never text, which Discord would unfurl into a
+    // second card of the same product.
+    expect(JSON.stringify({ ...embed, url: undefined })).not.toContain("target.com/p/");
   });
 
-  it("says how many are left after a claim", () => {
-    expect(claimedPost({ buyerName: "carter", sellerName: "chess", product, count: 3, left: 7 })).toBe(
-      "🛒 **carter** claimed 3 wins of **2 × Prismatic \\*ETB\\*** from **chess** · 7 left",
-    );
-    expect(claimedPost({ buyerName: "carter", sellerName: "chess", product, count: 1, left: 0 })).toContain("all claimed");
+  it("links a listing with no page of its own to the Marketplace", () => {
+    const embed = listingEmbed({ ...listing, product, count: 1, note: null });
+    expect(embed.url).toBe(market);
+    expect(embed.thumbnail).toBeUndefined();
+    expect(embed.description).toBe(`**chess** listed a win · [Claim on the Marketplace](${market})`);
+    expect(embed.fields?.map((field) => field.name)).toEqual(["Fee", "Units per checkout", "Retail", "Claim and pay by"]);
+  });
+
+  it("posts a claim as one line, with what a win buys and how many are left", () => {
+    expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product, count: 3, left: 7 })).toEqual({
+      color: POST_COLORS.claimed,
+      description: "🛒 **carter** claimed 3 wins of **Prismatic \\*ETB\\*** from **chess**",
+      footer: { text: "2 units per checkout · 7 left" },
+    });
+    expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product, count: 1, left: 0 }).footer).toEqual({
+      text: "2 units per checkout · all claimed",
+    });
   });
 
   it("names the set before the product, escaped like the rest", () => {
     const etb = { name: "ETB", setName: "30th *Celebration*", siteKey: "target", qty: 1 };
-    expect(claimedPost({ buyerName: "carter", sellerName: "chess", product: etb, count: 1, left: 2 })).toBe(
-      "🛒 **carter** claimed **30th \\*Celebration\\* ETB** from **chess** · 2 left",
-    );
+    expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product: etb, count: 1, left: 2 })).toMatchObject({
+      description: "🛒 **carter** claimed **30th \\*Celebration\\* ETB** from **chess**",
+      footer: { text: "1 unit per checkout · 2 left" },
+    });
+  });
+
+  it("posts a last call with what's left, the fee and the countdown", () => {
+    const embed = lastCallEmbed({ sellerName: "chess", product, left: 3, feeCents: 1000, deadline: listing.deadline, url: market });
+    expect(embed).toMatchObject({
+      color: POST_COLORS.lastCall,
+      author: { name: "⏰ Last call · Target" },
+      title: "Prismatic \\*ETB\\*",
+      url: market,
+      description: `**chess** has 3 wins left · [Claim on the Marketplace](${market})`,
+    });
+    expect(embed.fields).toEqual([
+      { name: "Fee", value: "$10 per win", inline: true },
+      { name: "Units per checkout", value: "2", inline: true },
+      { name: "Claim and pay by", value: "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)" },
+    ]);
+    // Three kinds of post, three colours.
+    expect(new Set(Object.values(POST_COLORS)).size).toBe(3);
   });
 
   // The listing's deadline, carried onto the claim: the fee is due by the raffle's own.

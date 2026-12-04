@@ -2,7 +2,7 @@ import { prisma } from "@/db/client";
 import { groupKey } from "@/db/queries/marketplace";
 import { authorizeBot } from "@/lib/bot-auth";
 import { postWebhook, siteUrl } from "@/lib/discord/webhook";
-import { lastCallPost } from "@/lib/marketplace/messages";
+import { lastCallEmbed } from "@/lib/marketplace/messages";
 import { sweepSellerMail } from "@/lib/marketplace/tracking";
 
 /**
@@ -40,6 +40,8 @@ async function lastCall(now: Date): Promise<number> {
       name: true,
       setName: true,
       siteKey: true,
+      url: true,
+      imageUrl: true,
       qty: true,
       priceCents: true,
       feeCents: true,
@@ -58,14 +60,23 @@ async function lastCall(now: Date): Promise<number> {
     await postWebhook(
       process.env.DISCORD_MARKETPLACE_WEBHOOK_URL,
       {
-        content: lastCallPost({
-          sellerName: row.seller.globalName ?? row.seller.username,
-          product: { name: row.name, setName: row.setName, siteKey: row.siteKey, qty: row.qty },
-          left,
-          feeCents: row.feeCents,
-          deadline: row.deadline,
-          url: siteUrl("/dashboard/marketplace"),
-        }),
+        embeds: [
+          lastCallEmbed({
+            sellerName: row.seller.globalName ?? row.seller.username,
+            product: {
+              name: row.name,
+              setName: row.setName,
+              siteKey: row.siteKey,
+              qty: row.qty,
+              url: row.url,
+              imageUrl: row.imageUrl,
+            },
+            left,
+            feeCents: row.feeCents,
+            deadline: row.deadline,
+            url: siteUrl("/dashboard/marketplace"),
+          }),
+        ],
       },
       "marketplace: last call",
     );

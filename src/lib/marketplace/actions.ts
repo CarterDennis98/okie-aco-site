@@ -15,7 +15,7 @@ import {
   type CheckoutSnapshot,
   type CheckoutSource,
 } from "@/lib/marketplace/checkout-source";
-import { buyerClaimDm, buyerPaidDm, checkoutChangedDm, claimedPost, sellerClaimDm } from "@/lib/marketplace/messages";
+import { buyerClaimDm, buyerPaidDm, checkoutChangedDm, claimedEmbed, sellerClaimDm } from "@/lib/marketplace/messages";
 import { paymentLine } from "@/lib/staff/payment";
 
 /**
@@ -252,7 +252,7 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
   });
   await postWebhook(
     process.env.DISCORD_MARKETPLACE_WEBHOOK_URL,
-    { content: claimedPost({ buyerName: viewer.displayName, sellerName, product, count, left }) },
+    { embeds: [claimedEmbed({ buyerName: viewer.displayName, sellerName, product, count, left })] },
     "marketplace: claimed",
   );
 

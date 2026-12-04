@@ -15,6 +15,7 @@
  * on, past the twenty seconds, where a test needs another look.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WebhookPayload } from "@/lib/discord/webhook";
 import { prisma } from "@/db/client";
 import type { ByteConnect } from "@/lib/marketplace/imap-read";
 import { MAILBOX_BINDING } from "@/lib/marketplace/tracking";
@@ -37,13 +38,16 @@ vi.mock("@/lib/auth/guard", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 const posts = vi.hoisted(() => ({ sent: [] as string[] }));
-vi.mock("@/lib/discord/webhook", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
-  postWebhook: async (_url: string | undefined, payload: { content?: string }) => {
-    posts.sent.push(payload.content ?? "");
-    return true;
-  },
-}));
+vi.mock("@/lib/discord/webhook", async (importOriginal) => {
+  const { postText } = await import("../../../tests/marketplace/post-text");
+  return {
+    ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
+    postWebhook: async (_url: string | undefined, payload: WebhookPayload) => {
+      posts.sent.push(postText(payload));
+      return true;
+    },
+  };
+});
 // A scripted server per mail host. Each serves one connection: a test sets fresh ones per look.
 const mail = vi.hoisted(() => ({ byHost: {} as Record<string, ByteConnect> }));
 vi.mock("@/lib/marketplace/imap-read", async (importOriginal) => {

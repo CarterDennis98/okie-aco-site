@@ -2,8 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 import { postWebhook, siteUrl } from "@/lib/discord/webhook";
-import { productTitle, type ListingTerms } from "@/lib/marketplace/listing-input";
-import { listingPost } from "@/lib/marketplace/messages";
+import type { ListingTerms } from "@/lib/marketplace/listing-input";
+import { listingEmbed } from "@/lib/marketplace/messages";
 
 /**
  * What posting wins shares, however they're posted -- typed into List wins (seller-actions.ts)
@@ -30,24 +30,30 @@ export const listingFieldsInput = z
   })
   .strict();
 
-/** "New: 3 wins of …" in #marketplace, with the product's picture when it has one. */
+/** "New listing" in #marketplace: one embed, with the product's link and picture when it has them. */
 export async function announceListing(sellerName: string, terms: ListingTerms, count: number): Promise<void> {
   await postWebhook(
     process.env.DISCORD_MARKETPLACE_WEBHOOK_URL,
     {
-      content: listingPost({
-        sellerName,
-        product: { name: terms.name, setName: terms.setName, siteKey: terms.siteKey, qty: terms.qty },
-        count,
-        priceCents: terms.priceCents,
-        feeCents: terms.feeCents,
-        deadline: terms.deadline,
-        note: terms.note,
-        url: siteUrl(MARKET_PATH),
-      }),
-      embeds: terms.imageUrl
-        ? [{ thumbnail: { url: terms.imageUrl }, title: productTitle(terms), url: terms.url ?? undefined }]
-        : undefined,
+      embeds: [
+        listingEmbed({
+          sellerName,
+          product: {
+            name: terms.name,
+            setName: terms.setName,
+            siteKey: terms.siteKey,
+            qty: terms.qty,
+            url: terms.url,
+            imageUrl: terms.imageUrl,
+          },
+          count,
+          priceCents: terms.priceCents,
+          feeCents: terms.feeCents,
+          deadline: terms.deadline,
+          note: terms.note,
+          url: siteUrl(MARKET_PATH),
+        }),
+      ],
     },
     "marketplace: new listing",
   );
