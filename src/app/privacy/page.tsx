@@ -44,7 +44,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="3 December 2026">
+    <LegalPage title="Privacy" lastUpdated="4 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -195,7 +195,8 @@ export default function PrivacyPage() {
       </p>
       <p>
         <strong>Following your order.</strong> A seller can connect the mailbox their winning
-        accounts&rsquo; order emails arrive in, with an app password that is encrypted like yours and
+        accounts&rsquo; order emails arrive in, with an app password (or, for a mailbox on the
+        seller&rsquo;s own mail server, that mailbox&rsquo;s password) that is encrypted like yours and
         never shown again. About once an hour, or when you press Check for updates on your claim,
         the site reads that mailbox read-only: it asks the mail server only for mail from Target and
         Pokémon Center since the seller&rsquo;s oldest open claim (45 days back at most), opens only

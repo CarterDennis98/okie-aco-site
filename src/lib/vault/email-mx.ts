@@ -1,8 +1,9 @@
 import "server-only";
 
-import { resolveMx } from "node:dns/promises";
+import { resolveMx, resolveSrv } from "node:dns/promises";
 import {
   domainOf,
+  parseImapServer,
   providerForEmail,
   providerForMxHosts,
   type EmailProvider,
@@ -45,6 +46,12 @@ const LOOKUP_TIMEOUT_MS = 3000;
 
 const TIMED_OUT = Symbol("timed-out");
 
+function lookupTimeout(): Promise<typeof TIMED_OUT> {
+  return new Promise((resolve) =>
+    setTimeout(() => resolve(TIMED_OUT), LOOKUP_TIMEOUT_MS).unref?.(),
+  );
+}
+
 async function defaultLookup(domain: string): Promise<string[]> {
   const records = await resolveMx(domain);
   // Lowest preference value wins, which is why this is not a plain sort on the object.
@@ -69,12 +76,7 @@ export async function resolveMailProvider(
 
   let hosts: string[];
   try {
-    const raced = await Promise.race([
-      lookup(domain),
-      new Promise<typeof TIMED_OUT>((resolve) =>
-        setTimeout(() => resolve(TIMED_OUT), LOOKUP_TIMEOUT_MS).unref?.(),
-      ),
-    ]);
+    const raced = await Promise.race([lookup(domain), lookupTimeout()]);
     if (raced === TIMED_OUT) return { provider: null, mailHost: null, lookupFailed: true };
     hosts = raced;
   } catch (error) {
@@ -92,4 +94,38 @@ export async function resolveMailProvider(
     mailHost: usable[0] ?? null,
     lookupFailed: false,
   };
+}
+
+/** Injected in tests. A name's SRV records, as node:dns gives them. */
+export type SrvLookup = (
+  name: string,
+) => Promise<{ name: string; port: number; priority: number; weight: number }[]>;
+
+/**
+ * The IMAP server a domain names for itself, for a custom domain whose mail host isn't one of
+ * the providers: RFC 6186's `_imaps._tcp` record, which mail apps use to set themselves up.
+ * Catch-all mail hosts publish one (`imap.<domain>`, port 993), so a seller on one connects
+ * with just their address and password.
+ *
+ * Port 993 only (implicit TLS is all the readers speak), best priority, then heaviest weight.
+ * Null for no usable record, a "." target ("no IMAP here"), or DNS not answering. None of
+ * those are verdicts: the seller can still type the server in.
+ */
+export async function discoverImapServer(
+  domain: string,
+  lookup: SrvLookup = resolveSrv,
+): Promise<string | null> {
+  if (!domain) return null;
+  try {
+    const raced = await Promise.race([lookup(`_imaps._tcp.${domain}`), lookupTimeout()]);
+    if (raced === TIMED_OUT) return null;
+    const best = [...raced]
+      .filter((record) => record.port === 993)
+      .sort((a, b) => a.priority - b.priority || b.weight - a.weight)
+      .map((record) => parseImapServer(record.name))
+      .find((server) => server !== null);
+    return best?.host ?? null;
+  } catch {
+    return null;
+  }
 }

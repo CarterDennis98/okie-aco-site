@@ -1,7 +1,8 @@
 import "server-only";
 
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
+import { connect as tlsConnect, type TLSSocket } from "node:tls";
 import { isKnownImapHost } from "@/lib/vault/email-providers";
 
 /**
@@ -19,16 +20,20 @@ import { isKnownImapHost } from "@/lib/vault/email-providers";
  * internet". That is what the checks below enforce, and it is compatible with a host
  * nobody has ever heard of.
  *
- * NOT A DEFENCE AGAINST AN ATTACKER WHO CONTROLS DNS. A name that resolves to a public
- * address here and a private one a millisecond later would slip through, because the
- * connection is made by name rather than by the address we validated. Closing that means
- * dialling the checked IP with the hostname pinned for TLS, which is worth doing if this
- * ever accepts a host from a form. Today the column is written by an operator running an
- * import script, so the realistic failure is a typo or a stale internal hostname in a CSV,
- * and that is exactly what this catches.
+ * DIALLED AT THE ADDRESSES IT CHECKED. A name can resolve to a public address for the check
+ * and a private one a moment later, so for any host we didn't list, `checkDialable` hands
+ * back the addresses it vetted and `dialImap` connects to those alone (`pinnedLookup`),
+ * while TLS still checks the certificate against the name. This became necessary when
+ * Marketplace sellers started typing their own mail server into a form
+ * (lib/marketplace/mailbox-actions.ts). Before that the only unlisted hosts came from an
+ * operator's import CSV, where the realistic failure is a typo or a stale internal hostname.
  */
 
-export type DialCheck = { ok: true } | { ok: false; reason: string };
+/**
+ * `addresses` is what the connection must use: the ones vetted here, or null for the
+ * providers we list, which are dialled by name.
+ */
+export type DialCheck = { ok: true; addresses: string[] | null } | { ok: false; reason: string };
 
 /** Injected in tests, so none of this needs a resolver. */
 export type AddressLookup = (host: string) => Promise<string[]>;
@@ -100,7 +105,7 @@ export async function checkDialable(
   if (!ALLOWED_PORTS.has(port)) {
     return { ok: false, reason: `port ${port} isn't an IMAP port.` };
   }
-  if (isKnownImapHost(name)) return { ok: true };
+  if (isKnownImapHost(name)) return { ok: true, addresses: null };
   if (!name) return { ok: false, reason: "no mail server on file." };
 
   // An IP literal is the shape an SSRF attempt takes, and no real mail server is
@@ -127,5 +132,66 @@ export async function checkDialable(
     return { ok: false, reason: `${host} points inside a private network.` };
   }
 
-  return { ok: true };
+  return { ok: true, addresses: [...new Set(resolved)] };
+}
+
+/**
+ * A `lookup` for net/tls that answers only with addresses already vetted, so the name can't
+ * be resolved again, to somewhere else, between the check and the dial. It answers both ways
+ * Node asks: every address (Happy Eyeballs, on by default, tries them family by family, so a
+ * server without IPv6 still gets through on IPv4) or just the first.
+ */
+export function pinnedLookup(addresses: string[]): LookupFunction {
+  const records = addresses.map((address) => ({ address, family: isIP(address) }));
+  return (_hostname, options, callback) => {
+    const family = options.family === "IPv4" ? 4 : options.family === "IPv6" ? 6 : options.family;
+    const usable =
+      family === 4 || family === 6 ? records.filter((r) => r.family === family) : records;
+    if (usable.length === 0) {
+      const error: NodeJS.ErrnoException = new Error("No checked address for that mail server.");
+      error.code = "ENOTFOUND";
+      callback(error, []);
+    } else if (options.all) {
+      callback(null, usable);
+    } else {
+      callback(null, usable[0].address, usable[0].family);
+    }
+  };
+}
+
+/** How long the TCP connect and TLS handshake may take, at most, within a caller's budget. */
+const CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * Open the TLS connection a check allowed: to the addresses it vetted when it returned some,
+ * by name for the providers we list. Either way the certificate must be valid for `host`.
+ *
+ * Time-limited because a firewalled host never answers, and the OS would otherwise wait
+ * minutes on it while somebody watches a spinner.
+ */
+export function dialImap(
+  host: string,
+  port: number,
+  addresses: string[] | null,
+  timeoutMs = CONNECT_TIMEOUT_MS,
+): Promise<TLSSocket> {
+  return new Promise((resolve, reject) => {
+    // Set first; it can't fire before tlsConnect has returned the socket it destroys.
+    const timer = setTimeout(
+      () => socket.destroy(new Error("The mail server didn't answer in time.")),
+      Math.max(1, Math.min(timeoutMs, CONNECT_TIMEOUT_MS)),
+    );
+    timer.unref?.();
+    const socket = tlsConnect(
+      { host, port, servername: host, ...(addresses ? { lookup: pinnedLookup(addresses) } : {}) },
+      () => {
+        clearTimeout(timer);
+        resolve(socket);
+      },
+    );
+    socket.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
 }

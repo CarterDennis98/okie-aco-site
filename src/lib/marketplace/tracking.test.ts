@@ -71,25 +71,41 @@ vi.mock("@/lib/marketplace/imap-read", async (importOriginal) => {
       real.readRetailerMail({ ...options, connect: options.connect ?? mail.connect ?? undefined, timeoutMs: 2000 }),
   };
 });
-const login = vi.hoisted(() => ({ ok: true }));
+const login = vi.hoisted(() => ({ ok: true, calls: [] as { host: string; port: number; user: string; password: string }[] }));
 vi.mock("@/lib/vault/imap-check", () => ({
-  checkImapLogin: async () =>
-    login.ok
+  checkImapLogin: async (options: { host: string; port: number; user: string; password: string }) => {
+    login.calls.push({ host: options.host, port: options.port, user: options.user, password: options.password });
+    return login.ok
       ? { ok: true, greeting: "* OK" }
-      : { ok: false, kind: "auth", detail: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)" },
+      : { ok: false, kind: "auth", detail: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)" };
+  },
 }));
+// DNS for the address checks: MX and `_imaps._tcp` SRV answers the test sets, nothing real.
+const dns = vi.hoisted(() => ({ mx: {} as Record<string, string[]>, srv: {} as Record<string, string> }));
+vi.mock("@/lib/vault/email-mx", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/vault/email-mx")>();
+  return {
+    ...real,
+    resolveMailProvider: (email: string) => real.resolveMailProvider(email, async (domain) => dns.mx[domain] ?? []),
+    discoverImapServer: (domain: string) =>
+      real.discoverImapServer(domain, async (name) => (dns.srv[name] ? [{ name: dns.srv[name], port: 993, priority: 0, weight: 1 }] : [])),
+  };
+});
 
 const canRun = Boolean(process.env.DATABASE_URL && process.env.VAULT_KEY_ACTIVE);
 
 const SELLER = "999900000000001401";
 const BUYER = "999900000000001402";
 const OUTSIDER = "999900000000001403";
-const IDS = [SELLER, BUYER, OUTSIDER];
+// A seller whose mail is on their own domain's mail host, not one of the providers.
+const OWN_SERVER_SELLER = "999900000000001404";
+const IDS = [SELLER, BUYER, OUTSIDER, OWN_SERVER_SELLER];
 const PREFIX = "track-spec-";
 const people: Record<string, FakeViewer> = {
   [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isSeller: true, isServices: false },
   [BUYER]: { discordUserId: BUYER, displayName: "bea", isAdmin: false, isSeller: false, isServices: false },
   [OUTSIDER]: { discordUserId: OUTSIDER, displayName: "nobody", isAdmin: false, isSeller: false, isServices: false },
+  [OWN_SERVER_SELLER]: { discordUserId: OWN_SERVER_SELLER, displayName: "catchall", isAdmin: false, isSeller: true, isServices: false },
 };
 const as = (id: string) => (asking.viewer = people[id]);
 const savedToken = process.env.DISCORD_BOT_TOKEN;
@@ -422,6 +438,59 @@ describe.skipIf(!canRun)("order tracking", () => {
       ok: false,
       error: expect.stringContaining("hasn't connected"),
     });
+  });
+
+  it("connects a mailbox on the seller's own mail server, typed in or named by its DNS", async () => {
+    // The reported failure: a catch-all domain whose MX is a mail host we don't list was refused
+    // outright, with no way to say where its IMAP server is.
+    as(OWN_SERVER_SELLER);
+    dns.mx = { "catchall.example": ["mail-4.host.example"] };
+    dns.srv = {};
+    login.calls = [];
+    const address = "orders@catchall.example";
+
+    // Nothing says where the mail is: the form asks for the server, and nothing was dialled.
+    expect(await saveSellerMailbox({ email: address, appPassword: "mailbox pass" })).toMatchObject({
+      ok: false,
+      needsServer: true,
+      error: expect.stringContaining("mail-4.host.example"),
+    });
+    // A name only, on port 993 (all the readers speak).
+    expect(await saveSellerMailbox({ email: address, appPassword: "mailbox pass", imapHost: "imap.catchall.example:143" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("993"),
+    });
+    expect(await saveSellerMailbox({ email: address, appPassword: "mailbox pass", imapHost: "10.0.0.5" })).toMatchObject({
+      ok: false,
+      needsServer: true,
+    });
+    expect(login.calls).toEqual([]);
+
+    // Typed in. Its own password keeps its space -- only a provider's app password loses them.
+    expect(
+      await saveSellerMailbox({ email: "Orders@Catchall.example", appPassword: " mailbox pass ", imapHost: " IMAP.catchall.example " }),
+    ).toEqual({ ok: true, message: "Connected to imap.catchall.example. Order emails in this inbox are read every hour." });
+    expect(login.calls).toEqual([{ host: "imap.catchall.example", port: 993, user: address, password: "mailbox pass" }]);
+    const row = await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: OWN_SERVER_SELLER } });
+    expect(row).toMatchObject({ email: address, imapHost: "imap.catchall.example", imapPort: 993, lastError: null });
+    expect(decrypt(row.appPasswordEnc, MAILBOX_BINDING)).toBe("mailbox pass");
+
+    // Named by the domain's own `_imaps._tcp` record: the address and password are enough.
+    dns.srv = { "_imaps._tcp.catchall.example": "imap.catchall.example" };
+    login.calls = [];
+    expect(await saveSellerMailbox({ email: address, appPassword: "mailbox pass" })).toMatchObject({ ok: true });
+    expect(login.calls).toEqual([expect.objectContaining({ host: "imap.catchall.example", port: 993 })]);
+
+    // A refusal names the server, and doesn't call it an app password.
+    login.ok = false;
+    expect(await saveSellerMailbox({ email: address, appPassword: "wrong pass", imapHost: "imap.catchall.example" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("imap.catchall.example refused that password."),
+    });
+
+    expect(await removeSellerMailbox()).toMatchObject({ ok: true });
+    dns.mx = {};
+    dns.srv = {};
   });
 
   it("winds the clock: one last call per closing batch, and stale cards erased", async () => {

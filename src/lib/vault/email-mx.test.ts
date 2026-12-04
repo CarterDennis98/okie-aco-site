@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveMailProvider, type MxLookup } from "@/lib/vault/email-mx";
+import {
+  discoverImapServer,
+  resolveMailProvider,
+  type MxLookup,
+  type SrvLookup,
+} from "@/lib/vault/email-mx";
 
 /**
  * The lookup is injected, so none of this touches the network. What is under test is the
@@ -117,5 +122,57 @@ describe("resolveMailProvider", () => {
     const result = await resolveMailProvider("no-at-sign", throwing());
     expect(result.provider).toBeNull();
     expect(result.lookupFailed).toBe(false);
+  });
+});
+
+describe("discoverImapServer", () => {
+  type Srv = Awaited<ReturnType<SrvLookup>>[number];
+  const srvOf =
+    (byName: Record<string, Srv[]>): SrvLookup =>
+    async (name) => {
+      const records = byName[name];
+      if (!records) throw Object.assign(new Error("queryNotFound"), { code: "ENOTFOUND" });
+      return records;
+    };
+  const record = (name: string, port = 993, priority = 0, weight = 1): Srv => ({
+    name,
+    port,
+    priority,
+    weight,
+  });
+
+  it("finds the IMAP server a domain names for itself", async () => {
+    // A catch-all mail host's records: MX at the host, `_imaps._tcp` naming the domain's own name.
+    const lookup = srvOf({ "_imaps._tcp.catchall.example": [record("imap.catchall.example")] });
+    expect(await discoverImapServer("catchall.example", lookup)).toBe("imap.catchall.example");
+  });
+
+  it("takes the best priority, then the heaviest weight, on port 993 only", async () => {
+    const lookup = srvOf({
+      "_imaps._tcp.many.example": [
+        record("plain.many.example", 143, 0),
+        record("backup.many.example", 993, 20),
+        record("light.many.example", 993, 10, 1),
+        record("heavy.many.example", 993, 10, 5),
+      ],
+    });
+    expect(await discoverImapServer("many.example", lookup)).toBe("heavy.many.example");
+  });
+
+  it("answers null for no record, '.' (no IMAP here), another port, or a failed lookup", async () => {
+    expect(await discoverImapServer("none.example", srvOf({}))).toBeNull();
+    expect(
+      await discoverImapServer("dot.example", srvOf({ "_imaps._tcp.dot.example": [record(".")] })),
+    ).toBeNull();
+    expect(
+      await discoverImapServer(
+        "plain.example",
+        srvOf({ "_imaps._tcp.plain.example": [record("mail.plain.example", 143)] }),
+      ),
+    ).toBeNull();
+    expect(
+      await discoverImapServer("down.example", throwing("ETIMEOUT") as unknown as SrvLookup),
+    ).toBeNull();
+    expect(await discoverImapServer("", srvOf({}))).toBeNull();
   });
 });

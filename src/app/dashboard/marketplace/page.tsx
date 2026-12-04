@@ -41,7 +41,7 @@ import { MARKET_SITES, isMarketSite, marketSiteLabel, productTitle } from "@/lib
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
-import { EMAIL_PROVIDERS } from "@/lib/vault/email-providers";
+import { EMAIL_PROVIDERS, isKnownImapHost } from "@/lib/vault/email-providers";
 
 // Members' claims and checkout choices. Never cached.
 export const dynamic = "force-dynamic";
@@ -239,7 +239,8 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
                 mailbox={
                   myMailbox && {
                     email: myMailbox.email,
-                    providerLabel: EMAIL_PROVIDERS.find((p) => p.imapHost === myMailbox.imapHost)?.label ?? null,
+                    providerLabel: EMAIL_PROVIDERS.find((p) => p.imapHost === myMailbox.imapHost)?.label ?? myMailbox.imapHost,
+                    ownServer: isKnownImapHost(myMailbox.imapHost) ? null : myMailbox.imapHost,
                     checkedLabel: myMailbox.lastCheckedAt ? relativeTime(myMailbox.lastCheckedAt, now) : null,
                     lastError: myMailbox.lastError,
                   }

@@ -9,6 +9,7 @@ import {
   refreshClaimTracking,
   removeSellerMailbox,
   saveSellerMailbox,
+  type MailboxResult,
 } from "@/lib/marketplace/mailbox-actions";
 
 type Message = { tone: "ok" | "error"; text: string } | null;
@@ -16,6 +17,8 @@ type Message = { tone: "ok" | "error"; text: string } | null;
 export type MailboxSummary = {
   email: string;
   providerLabel: string | null;
+  /** The seller's own IMAP server, when the mailbox isn't on one of the providers. */
+  ownServer: string | null;
   /** Worded on the server, so it reads the same before and after hydration. */
   checkedLabel: string | null;
   lastError: string | null;
@@ -25,18 +28,20 @@ export type MailboxSummary = {
 export type ProviderHelp = { label: string; setupUrl: string };
 
 /**
- * The seller's order-tracking inbox, on the Selling tab: connect it with an app password, read
- * it now, or disconnect it.
+ * The seller's order-tracking inbox, on the Selling tab: connect it with an app password (or,
+ * on their own mail server, its IMAP server and password), read it now, or disconnect it.
  */
 export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary | null; providers: ProviderHelp[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState(!mailbox);
   const [email, setEmail] = useState(mailbox?.email ?? "");
   const [password, setPassword] = useState("");
+  const [server, setServer] = useState(mailbox?.ownServer ?? "");
+  const [showServer, setShowServer] = useState(Boolean(mailbox?.ownServer));
   const [message, setMessage] = useState<Message>(null);
   const [busy, start] = useTransition();
 
-  function run(action: () => Promise<{ ok: true; message: string } | { ok: false; error: string }>, after?: () => void) {
+  function run(action: () => Promise<MailboxResult>, after?: () => void) {
     setMessage(null);
     start(async () => {
       const result = await action();
@@ -44,6 +49,8 @@ export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary 
       if (result.ok) {
         after?.();
         router.refresh();
+      } else if (result.needsServer) {
+        setShowServer(true);
       }
     });
   }
@@ -85,7 +92,8 @@ export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary 
         </div>
         {mailbox.lastError ? (
           <p className="text-xs text-[var(--color-warn)]">
-            The last read failed: {mailbox.lastError} Enter a new app password with Change.
+            The last read failed: {mailbox.lastError} Enter a new {mailbox.ownServer ? "password" : "app password"} with
+            Change.
           </p>
         ) : (
           <p className="text-xs text-[var(--color-muted)]">
@@ -113,7 +121,7 @@ export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary 
         onSubmit={(e) => {
           e.preventDefault();
           run(
-            () => saveSellerMailbox({ email, appPassword: password }),
+            () => saveSellerMailbox({ email, appPassword: password, imapHost: showServer ? server : "" }),
             () => {
               setPassword("");
               setEditing(false);
@@ -137,7 +145,7 @@ export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary 
         </div>
         <div>
           <label htmlFor="mailbox-password" className={LABEL}>
-            App password
+            {showServer ? "Password" : "App password"}
           </label>
           <input
             id="mailbox-password"
@@ -160,7 +168,42 @@ export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary 
             </span>
           ))}
           . It&rsquo;s tested before it&rsquo;s saved, kept encrypted, and never shown again.
+          {!showServer && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() => setShowServer(true)}
+                className="underline underline-offset-2 hover:text-white"
+              >
+                Mail somewhere else? Add your IMAP server.
+              </button>
+            </>
+          )}
         </p>
+        {showServer && (
+          <div className="sm:col-span-2">
+            <label htmlFor="mailbox-server" className={LABEL}>
+              IMAP server
+            </label>
+            <input
+              id="mailbox-server"
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="imap.yourdomain.com"
+              value={server}
+              onChange={(e) => setServer(e.target.value)}
+              className={FIELD}
+            />
+            <p className="mt-1 text-xs text-[var(--color-muted)]">
+              For an inbox on your own domain&rsquo;s mail host: its IMAP server (SSL/TLS, port 993) and the password your
+              mail host gave that mailbox. Leave it empty for Gmail, Outlook, Yahoo, AOL and iCloud.
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           <button type="submit" disabled={busy} className={BUTTON_PRIMARY}>
             {busy ? "Testing…" : "Connect"}

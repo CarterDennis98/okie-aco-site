@@ -3,6 +3,7 @@ import {
   EMAIL_PROVIDERS,
   domainOf,
   matchesMailHost,
+  parseImapServer,
   providerForEmail,
   providerForMxHosts,
   unsupportedMessage,
@@ -130,6 +131,51 @@ describe("unsupportedMessage", () => {
     // their own settings for a reason we already know.
     const message = unsupportedMessage("buyer@mycatchall.xyz", "mx.proton.me");
     expect(message).toContain("mx.proton.me");
+  });
+});
+
+describe("parseImapServer", () => {
+  it("reads a server name however a mail host's help page writes it", () => {
+    expect(parseImapServer("imap.catchall.example")).toEqual({
+      host: "imap.catchall.example",
+      port: null,
+    });
+    expect(parseImapServer("  IMAP.Catchall.Example.  ")).toEqual({
+      host: "imap.catchall.example",
+      port: null,
+    });
+    expect(parseImapServer("imap.catchall.example:993")).toEqual({
+      host: "imap.catchall.example",
+      port: 993,
+    });
+    expect(parseImapServer("imaps://imap.catchall.example/")).toEqual({
+      host: "imap.catchall.example",
+      port: null,
+    });
+    // The port is read, not judged: the caller says which one it takes.
+    expect(parseImapServer("imap.catchall.example:143")).toEqual({
+      host: "imap.catchall.example",
+      port: 143,
+    });
+  });
+
+  it("refuses what isn't a host name", () => {
+    for (const input of [
+      "",
+      "localhost",
+      "10.0.0.5",
+      "203.0.113.9:993",
+      "[::1]",
+      "::1",
+      "imap..catchall.example",
+      "-imap.catchall.example",
+      "imap_box.catchall.example",
+      "https://imap.catchall.example/login",
+      "user@catchall.example",
+      "imap.catchall.example extra",
+    ]) {
+      expect(parseImapServer(input), input).toBeNull();
+    }
   });
 });
 

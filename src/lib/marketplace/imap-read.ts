@@ -1,8 +1,6 @@
 import "server-only";
 
-import { connect as tlsConnect } from "node:tls";
-import { isKnownImapHost } from "@/lib/vault/email-providers";
-import { checkDialable, type AddressLookup } from "@/lib/vault/imap-dial-guard";
+import { checkDialable, dialImap, type AddressLookup } from "@/lib/vault/imap-dial-guard";
 
 /**
  * Reads a seller's retailer mail, read-only: the order emails behind Marketplace tracking.
@@ -24,8 +22,10 @@ import { checkDialable, type AddressLookup } from "@/lib/vault/imap-dial-guard";
  * grown just enough to receive literals -- the `{1234}` byte counts a FETCH answers with --
  * which is why it reads bytes rather than text.
  *
- * Only to hosts we put there ourselves (isKnownImapHost) and through the same dial guard as the
- * login check. The socket is injected, so imap-read.test.ts replays a server without a network.
+ * Only through the same dial guard as the login check, and only to the addresses it vetted: a
+ * provider we list, or a seller's own mail server (mailbox-actions.ts), which must resolve to
+ * the public internet on port 993 and show a valid certificate. The socket is injected, so
+ * imap-read.test.ts replays a server without a network.
  */
 
 export type ByteSocket = {
@@ -36,7 +36,8 @@ export type ByteSocket = {
   on(event: "close", listener: () => void): void;
 };
 
-export type ByteConnect = (host: string, port: number) => Promise<ByteSocket>;
+/** `addresses` are the ones the dial guard vetted, null for a listed provider (see imap-dial-guard.ts). */
+export type ByteConnect = (host: string, port: number, addresses: string[] | null) => Promise<ByteSocket>;
 
 export type MailHeaders = { uid: number; block: Buffer };
 export type FetchedMessage = { uid: number; raw: Buffer };
@@ -100,13 +101,6 @@ function tidy(line: string): string {
     .replace(/\s+/g, " ")
     .trim();
   return clean.length > MAX_DETAIL ? `${clean.slice(0, MAX_DETAIL - 1)}…` : clean;
-}
-
-async function defaultConnect(host: string, port: number): Promise<ByteSocket> {
-  return new Promise((resolve, reject) => {
-    const socket = tlsConnect({ host, port, servername: host }, () => resolve(socket));
-    socket.once("error", reject);
-  });
 }
 
 type Response = { text: string; literals: Buffer[] };
@@ -243,17 +237,16 @@ function fromAny(senders: string[]): string {
 /** Run it. Never throws -- every outcome is a result to store. */
 export async function readRetailerMail(options: MailReadOptions): Promise<MailReadResult> {
   const { host, port, user, password } = options;
-  if (!isKnownImapHost(host)) {
-    return { ok: false, kind: "network", detail: "That mail server isn't one we read." };
-  }
   if (options.senders.length === 0) return { ok: true, messages: [], found: 0, mark: options.resume ?? null };
   const dialable = await checkDialable(host, port, options.resolve);
   if (!dialable.ok) return { ok: false, kind: "network", detail: dialable.reason };
 
   const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const connect: ByteConnect =
+    options.connect ?? ((name, to, addresses) => dialImap(name, to, addresses, deadline - Date.now()));
   let socket: ByteSocket;
   try {
-    socket = await (options.connect ?? defaultConnect)(host, port);
+    socket = await connect(host, port, dialable.addresses);
   } catch (error) {
     return { ok: false, kind: "network", detail: tidy((error as Error).message) };
   }

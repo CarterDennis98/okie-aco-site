@@ -197,16 +197,40 @@ describe("checkImapLogin", () => {
     // from the operator's CSV, and the old allowlist guard reported every self-hosted
     // mailbox as Unreachable without ever opening a socket.
     const { socket } = scripted({});
+    let dialled: string[] | null | undefined;
     const result = await checkImapLogin({
       host: "mail.somecompany.com",
       port: 993,
       user: "someone@somecompany.com",
       password: "x",
       resolve: async () => ["203.0.113.10"],
-      connect: async () => socket,
+      connect: async (_host, _port, addresses) => {
+        dialled = addresses;
+        return socket;
+      },
       timeoutMs: 200,
     });
     expect(result).toMatchObject({ ok: true });
+    // At the address the guard checked -- a Marketplace seller types this host into a form,
+    // so it mustn't be resolved again, perhaps somewhere private, on the way to the socket.
+    expect(dialled).toEqual(["203.0.113.10"]);
+  });
+
+  it("dials a listed provider by name", async () => {
+    const { socket } = scripted({});
+    let dialled: string[] | null | undefined;
+    await checkImapLogin({
+      host: "imap.gmail.com",
+      port: 993,
+      user: "a@gmail.com",
+      password: "x",
+      connect: async (_host, _port, addresses) => {
+        dialled = addresses;
+        return socket;
+      },
+      timeoutMs: 200,
+    });
+    expect(dialled).toBeNull();
   });
 
   it("never puts the password in the result", async () => {

@@ -6,24 +6,37 @@ import { prisma } from "@/db/client";
 import { requireMember, requireSeller } from "@/lib/auth/guard";
 import { checkSellerMail, MAILBOX_BINDING, refreshWaitMs, type MailCheck } from "@/lib/marketplace/tracking";
 import { encrypt } from "@/lib/vault/crypto";
-import { resolveMailProvider } from "@/lib/vault/email-mx";
-import { domainOf, EMAIL_PROVIDERS } from "@/lib/vault/email-providers";
+import { discoverImapServer, resolveMailProvider } from "@/lib/vault/email-mx";
+import { domainOf, EMAIL_PROVIDERS, parseImapServer, type EmailProvider } from "@/lib/vault/email-providers";
 import { checkImapLogin } from "@/lib/vault/imap-check";
 
 /**
  * A seller's order-tracking mailbox: connecting it, reading it now, disconnecting it -- and the
  * Refresh on a claim, which reads its seller's mailbox on the spot.
  *
- * The app password is checked against the mail server before it's kept, and kept encrypted
- * (entity "seller_mailbox"); nothing ever shows it again. Its host comes from our own table of
- * providers, never from the form -- the reader refuses any other (imap-read.ts).
+ * The password is checked against the mail server before it's kept, and kept encrypted
+ * (entity "seller_mailbox"); nothing ever shows it again. The server is one of our providers,
+ * found from the address, or else the seller's own: the one they typed, or the one their
+ * domain names in DNS. Either way every connection goes through the dial guard
+ * (vault/imap-dial-guard.ts): public addresses only, port 993, a valid certificate.
  */
 
-export type MailboxResult = { ok: true; message: string } | { ok: false; error: string };
+export type MailboxResult =
+  | { ok: true; message: string }
+  /** `needsServer`: we couldn't tell where the mail is, so the form asks for the IMAP server. */
+  | { ok: false; error: string; needsServer?: boolean };
 
 const MARKET_PATH = "/dashboard/marketplace";
 
-const saveInput = z.object({ email: z.string().max(254), appPassword: z.string().max(200) }).strict();
+const saveInput = z
+  .object({ email: z.string().max(254), appPassword: z.string().max(200), imapHost: z.string().max(300).optional() })
+  .strict();
+
+/** The one port a seller's own server is read on: IMAP over TLS, all the readers speak. */
+const OWN_SERVER_PORT = 993;
+
+/** Where a mailbox is read: one of our providers, or (provider null) the seller's own server. */
+type MailServer = { host: string; port: number; provider: EmailProvider | null };
 
 /**
  * Tries per seller, on this server instance: the form opens a login to a mail server, and it
@@ -43,37 +56,97 @@ function tooManyAttempts(sellerId: string, now = Date.now()): boolean {
   return false;
 }
 
+/**
+ * Where to read this address: the server the seller typed; else the provider its domain or MX
+ * records name; else the IMAP server its own DNS names (discoverImapServer); else ask for one.
+ */
+async function mailServerFor(
+  email: string,
+  typed: string,
+): Promise<{ ok: true; server: MailServer } | Extract<MailboxResult, { ok: false }>> {
+  if (typed.trim()) {
+    const parsed = parseImapServer(typed);
+    if (!parsed) {
+      return { ok: false, needsServer: true, error: "That isn't a mail server's name. It looks like imap.example.com." };
+    }
+    if (parsed.port !== null && parsed.port !== OWN_SERVER_PORT) {
+      return {
+        ok: false,
+        needsServer: true,
+        error: `Only port ${OWN_SERVER_PORT} works here (IMAP over SSL/TLS). Leave the port off.`,
+      };
+    }
+    const provider = EMAIL_PROVIDERS.find((p) => p.imapHost === parsed.host) ?? null;
+    return { ok: true, server: { host: parsed.host, port: provider?.imapPort ?? OWN_SERVER_PORT, provider } };
+  }
+
+  const lookup = await resolveMailProvider(email);
+  if (lookup.provider) {
+    return { ok: true, server: { host: lookup.provider.imapHost, port: lookup.provider.imapPort, provider: lookup.provider } };
+  }
+  if (lookup.lookupFailed) return { ok: false, error: "Couldn't look up that address's mail server. Try again in a minute." };
+
+  const domain = domainOf(email);
+  const discovered = await discoverImapServer(domain);
+  if (discovered) return { ok: true, server: { host: discovered, port: OWN_SERVER_PORT, provider: null } };
+  return {
+    ok: false,
+    needsServer: true,
+    error: lookup.mailHost
+      ? `${domain}'s mail is handled by ${lookup.mailHost}, which isn't one of the providers we know. Add your IMAP server below — your mail host lists it, often as imap.${domain}.`
+      : `We couldn't find ${domain}'s mail server. Add your IMAP server below — your mail host lists it.`,
+  };
+}
+
+/**
+ * The password as the server wants it. A provider's app password is letters it shows in groups
+ * (Google's in fours), so spaces go; on a seller's own server a space may be part of it.
+ * Printable ASCII either way: LOGIN sends it as a quoted string, which carries nothing else.
+ */
+function readPassword(typed: string, server: MailServer): { ok: true; password: string } | { ok: false; error: string } {
+  if (server.provider) {
+    const password = typed.replace(/\s+/g, "");
+    if (password.length < 8 || !/^[\x21-\x7e]+$/.test(password)) {
+      return { ok: false, error: "Paste the app password your email provider made for this — not your normal password." };
+    }
+    return { ok: true, password };
+  }
+  const password = typed.trim();
+  if (!password || !/^[\x20-\x7e]+$/.test(password)) {
+    return { ok: false, error: "Enter the mailbox's password. Only standard keyboard characters work here." };
+  }
+  return { ok: true, password };
+}
+
 export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
   const viewer = await requireSeller();
   const parsed = saveInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page." };
   const email = parsed.data.email.trim().toLowerCase();
-  // Google shows app passwords in groups of four; the spaces aren't part of it.
-  const password = parsed.data.appPassword.replace(/\s+/g, "");
   if (!z.email().safeParse(email).success) return { ok: false, error: "That isn't an email address." };
-  if (password.length < 8 || !/^[\x21-\x7e]+$/.test(password)) {
-    return { ok: false, error: "Paste the app password your email provider made for this — not your normal password." };
-  }
 
-  const lookup = await resolveMailProvider(email);
-  const provider = lookup.provider;
-  if (!provider) {
-    return {
-      ok: false,
-      error: lookup.lookupFailed
-        ? "Couldn't look up that address's mail server. Try again in a minute."
-        : `We can't read ${domainOf(email) || "that address"}. App passwords work with ${EMAIL_PROVIDERS.map((p) => p.label).join(", ")}, including custom domains hosted on them.`,
-    };
-  }
+  const found = await mailServerFor(email, parsed.data.imapHost ?? "");
+  if (!found.ok) return found;
+  const { server } = found;
+  const read = readPassword(parsed.data.appPassword, server);
+  if (!read.ok) return read;
+  const { password } = read;
   if (tooManyAttempts(viewer.discordUserId)) return { ok: false, error: "That's a lot of tries. Wait ten minutes." };
 
-  const check = await checkImapLogin({ host: provider.imapHost, port: provider.imapPort, user: email, password });
+  const check = await checkImapLogin({ host: server.host, port: server.port, user: email, password });
   if (!check.ok) {
     if (check.kind === "auth") {
-      return { ok: false, error: `${provider.label} refused that app password.${check.detail ? ` It said: ${check.detail}` : ""}` };
+      const refused = server.provider ? `${server.provider.label} refused that app password.` : `${server.host} refused that password.`;
+      return { ok: false, error: `${refused}${check.detail ? ` It said: ${check.detail}` : ""}` };
     }
     if (check.kind === "mailbox") return { ok: false, error: "Signed in, but the inbox wouldn't open." };
-    return { ok: false, error: "Couldn't reach the mail server. Try again in a minute." };
+    if (server.provider) return { ok: false, error: "Couldn't reach the mail server. Try again in a minute." };
+    // On their own server it's usually the name or the server itself, and the reason says which.
+    return {
+      ok: false,
+      needsServer: true,
+      error: `Couldn't connect to ${server.host} on port ${server.port}${check.detail ? ` — ${check.detail.replace(/\.$/, "")}` : ""}. Check the IMAP server with your mail host.`,
+    };
   }
 
   const now = new Date();
@@ -85,14 +158,19 @@ export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
         sellerId: viewer.discordUserId,
         email,
         appPasswordEnc: encrypt(password, MAILBOX_BINDING),
-        imapHost: provider.imapHost,
-        imapPort: provider.imapPort,
+        imapHost: server.host,
+        imapPort: server.port,
         verifiedAt: now,
       },
     }),
   ]);
   revalidatePath(MARKET_PATH);
-  return { ok: true, message: `Connected. Order emails in this ${provider.label} inbox are read every hour.` };
+  return {
+    ok: true,
+    message: server.provider
+      ? `Connected. Order emails in this ${server.provider.label} inbox are read every hour.`
+      : `Connected to ${server.host}. Order emails in this inbox are read every hour.`,
+  };
 }
 
 export async function removeSellerMailbox(): Promise<MailboxResult> {

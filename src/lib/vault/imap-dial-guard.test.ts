@@ -1,5 +1,12 @@
+import { createServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { checkDialable, isPrivateAddress, type AddressLookup } from "@/lib/vault/imap-dial-guard";
+import {
+  checkDialable,
+  dialImap,
+  isPrivateAddress,
+  pinnedLookup,
+  type AddressLookup,
+} from "@/lib/vault/imap-dial-guard";
 
 /**
  * The guard has to let two things through that look opposite.
@@ -133,5 +140,67 @@ describe("checkDialable", () => {
   it("ignores a trailing dot and case, which DNS answers carry", async () => {
     expect((await checkDialable("IMAP.GMAIL.COM.", 993, publicDns)).ok).toBe(true);
     expect((await checkDialable("Mail.SomeCompany.com", 993, publicDns)).ok).toBe(true);
+  });
+
+  it("hands back the addresses it checked, which the dial must use, and none for a provider", async () => {
+    expect(await checkDialable("imap.secureserver.net", 993, publicDns)).toEqual({
+      ok: true,
+      addresses: ["104.16.0.1", "104.16.0.2"],
+    });
+    expect(await checkDialable("imap.gmail.com", 993, publicDns)).toEqual({
+      ok: true,
+      addresses: null,
+    });
+  });
+});
+
+describe("pinnedLookup", () => {
+  type Answer = { error: NodeJS.ErrnoException | null; address: unknown; family?: number };
+  const ask = (addresses: string[], options: Parameters<ReturnType<typeof pinnedLookup>>[1]) =>
+    new Promise<Answer>((resolve) =>
+      pinnedLookup(addresses)("whatever.example", options, (error, address, family) =>
+        resolve({ error, address, family }),
+      ),
+    );
+
+  it("answers only with the checked addresses, both ways Node asks", async () => {
+    const both = ["203.0.113.10", "2001:db8::10"];
+    // Happy Eyeballs asks for every address and tries each family in turn.
+    expect(await ask(both, { all: true })).toEqual({
+      error: null,
+      address: [
+        { address: "203.0.113.10", family: 4 },
+        { address: "2001:db8::10", family: 6 },
+      ],
+      family: undefined,
+    });
+    expect(await ask(both, {})).toEqual({ error: null, address: "203.0.113.10", family: 4 });
+    expect(await ask(both, { family: 6 })).toEqual({
+      error: null,
+      address: "2001:db8::10",
+      family: 6,
+    });
+    expect((await ask(["203.0.113.10"], { family: 6 })).error?.code).toBe("ENOTFOUND");
+  });
+});
+
+describe("dialImap", () => {
+  it("connects to the checked address, never to whatever the name resolves to", async () => {
+    // A plain TCP listener on loopback: the TLS handshake fails, but the connection arriving
+    // is the point. A .invalid name never resolves (RFC 6761), so only the pin can get it here;
+    // without it the dial fails on the lookup and nothing arrives.
+    const arrived: string[] = [];
+    const server = createServer((socket) => {
+      arrived.push(socket.remoteAddress ?? "");
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      await expect(dialImap("imap.pinned.invalid", port, ["127.0.0.1"], 2000)).rejects.toThrow();
+      expect(arrived).toEqual(["127.0.0.1"]);
+    } finally {
+      server.close();
+    }
   });
 });

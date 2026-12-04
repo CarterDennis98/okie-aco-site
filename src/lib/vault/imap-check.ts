@@ -1,7 +1,6 @@
 import "server-only";
 
-import { connect as tlsConnect } from "node:tls";
-import { checkDialable, type AddressLookup } from "@/lib/vault/imap-dial-guard";
+import { checkDialable, dialImap, type AddressLookup } from "@/lib/vault/imap-dial-guard";
 
 /**
  * Does this app password actually open this mailbox?
@@ -48,7 +47,8 @@ export type SocketLike = {
   on(event: "close", listener: () => void): void;
 };
 
-export type ImapConnect = (host: string, port: number) => Promise<SocketLike>;
+/** `addresses` are the ones the dial guard vetted, null for a listed provider (see imap-dial-guard.ts). */
+export type ImapConnect = (host: string, port: number, addresses: string[] | null) => Promise<SocketLike>;
 
 export type ImapCheckOptions = {
   host: string;
@@ -100,13 +100,6 @@ function tidy(line: string): string {
     .replace(/\s+/g, " ")
     .trim();
   return clean.length > MAX_DETAIL ? `${clean.slice(0, MAX_DETAIL - 1)}\u2026` : clean;
-}
-
-async function defaultConnect(host: string, port: number): Promise<SocketLike> {
-  return new Promise((resolve, reject) => {
-    const socket = tlsConnect({ host, port, servername: host }, () => resolve(socket));
-    socket.once("error", reject);
-  });
 }
 
 /**
@@ -181,20 +174,22 @@ function reader(socket: SocketLike, deadline: number) {
  */
 export async function checkImapLogin(options: ImapCheckOptions): Promise<ImapCheckResult> {
   const { host, port, user, password } = options;
-  const connect = options.connect ?? defaultConnect;
   const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const connect: ImapConnect =
+    options.connect ?? ((name, to, addresses) => dialImap(name, to, addresses, deadline - Date.now()));
 
   // SSRF GUARD -- see imap-dial-guard.ts for what it does and doesn't promise.
   //
   // It asks "is this safe to dial", NOT "is this a provider we listed". The list version
   // reported Unreachable for every self-hosted and vanity mailbox in the vault, because
-  // scripts/import-imap.ts writes those hosts from the operator's CSV on purpose.
+  // scripts/import-imap.ts writes those hosts from the operator's CSV on purpose -- and a
+  // Marketplace seller can now type their own. The socket goes to the addresses it vetted.
   const dialable = await checkDialable(host, port, options.resolve);
   if (!dialable.ok) return { ok: false, kind: "network", detail: dialable.reason };
 
   let socket: SocketLike;
   try {
-    socket = await connect(host, port);
+    socket = await connect(host, port, dialable.addresses);
   } catch (error) {
     return { ok: false, kind: "network", detail: tidy((error as Error).message) };
   }

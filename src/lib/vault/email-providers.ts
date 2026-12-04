@@ -183,18 +183,43 @@ export function providerForMxHosts(hosts: string[]): EmailProvider | null {
 }
 
 /**
- * Is this an IMAP host we put there ourselves?
+ * Is this one of the providers' IMAP hosts above?
  *
- * The credential's `imap_host` is always derived server-side from the table above and never
- * comes from a form, so this should never fail -- which is exactly why it is worth asserting
- * before the one place in the app that opens an outbound socket. A stored row holding
- * "localhost" or an internal address must not become a way to make the server dial itself.
+ * Not "may we dial it": a vault row imported from the operator's CSV, or a Marketplace
+ * seller's own mail server, is a host nobody listed, and imap-dial-guard.ts decides those on
+ * their DNS. This only lets the guard skip a lookup for hosts we know are public, and tells
+ * pages to show a provider's name rather than the host.
  */
 export function isKnownImapHost(host: string): boolean {
   const target = String(host ?? "")
     .trim()
     .toLowerCase();
   return EMAIL_PROVIDERS.some((provider) => provider.imapHost === target);
+}
+
+/**
+ * A mail server as somebody typed it -- "imap.example.com", "IMAP.Example.com:993",
+ * "imaps://imap.example.com/" -- as a lowercase host name, plus the port if one was given.
+ * Null when it isn't a host name: an IP address, a single word, a URL with a path.
+ *
+ * Syntax only. Whether it's safe to connect to is imap-dial-guard.ts's question, asked again
+ * on every connection.
+ */
+export function parseImapServer(input: string): { host: string; port: number | null } | null {
+  const value = String(input ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^imaps?:\/\//, "")
+    .replace(/\/$/, "");
+  const found = /^([a-z0-9.-]+?)\.?(?::(\d{1,5}))?$/.exec(value);
+  if (!found) return null;
+  const host = found[1];
+  const labels = host.split(".");
+  if (host.length > 253 || labels.length < 2) return null;
+  if (!labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
+  // A last label that's all digits makes it an IP address, not a name.
+  if (/^\d+$/.test(labels[labels.length - 1])) return null;
+  return { host, port: found[2] ? Number(found[2]) : null };
 }
 
 /**

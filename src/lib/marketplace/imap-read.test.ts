@@ -157,23 +157,45 @@ describe("readRetailerMail", () => {
     });
   });
 
-  it("dials only the mail servers we know", async () => {
-    let dialled = false;
-    const result = await readRetailerMail({
-      host: "mail.example.com",
+  it("reads a seller's own mail server at the address it checked, and never dials one that points inside", async () => {
+    // A catch-all domain's own server, typed by the seller or named in its DNS.
+    const server = fakeImap({ messages: [{ uid: 7, raw: order }] });
+    let dialled: string[] | null = null;
+    const own = await readRetailerMail({
+      host: "imap.catchall.example",
       port: 993,
-      user: "x@example.com",
+      user: "orders@catchall.example",
+      password: "x",
+      since: SINCE,
+      senders: ["target"],
+      choose: (headers) => headers.map((h) => h.uid),
+      resolve: async () => ["203.0.113.25"],
+      connect: async (_host, _port, addresses) => {
+        dialled = addresses;
+        return server.connect();
+      },
+      timeoutMs: 1000,
+    });
+    expect(own).toMatchObject({ ok: true, found: 1 });
+    expect(dialled).toEqual(["203.0.113.25"]);
+
+    let reached = false;
+    const inward = await readRetailerMail({
+      host: "mail.corp.example",
+      port: 993,
+      user: "x@corp.example",
       password: "x",
       since: SINCE,
       senders: ["target"],
       choose: () => [],
+      resolve: async () => ["10.0.0.5"],
       connect: async () => {
-        dialled = true;
+        reached = true;
         throw new Error("should not dial");
       },
     });
-    expect(result).toMatchObject({ ok: false, kind: "network" });
-    expect(dialled).toBe(false);
+    expect(inward).toMatchObject({ ok: false, kind: "network" });
+    expect(reached).toBe(false);
   });
 
   it("writes IMAP dates and UID sets", () => {
