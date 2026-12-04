@@ -196,10 +196,11 @@ export default function PrivacyPage() {
       <p>
         <strong>Following your order.</strong> A seller can connect the mailbox their winning
         accounts&rsquo; order emails arrive in, with an app password that is encrypted like yours and
-        never shown again. About once an hour, or when you press Refresh on your claim, the site
-        reads that mailbox read-only: it asks the mail server only for mail from Target and Pokémon
-        Center since the seller&rsquo;s oldest open claim (45 days back at most), opens only the ones
-        that look like order emails, and leaves them all unread. To tell which claim an email is
+        never shown again. About once an hour, or when you press Check for updates on your claim,
+        the site reads that mailbox read-only: it asks the mail server only for mail from Target and
+        Pokémon Center since the seller&rsquo;s oldest open claim (45 days back at most), opens only
+        the ones that look like order emails, and leaves them all unread.
+        To tell which claim an email is
         about, it compares it with the claim&rsquo;s order and tracking numbers, the winning account,
         and the ship-to last name, house number, and ZIP code. From each email it keeps the order
         number, carrier, tracking number and link, the subject line, the date, how far the order has

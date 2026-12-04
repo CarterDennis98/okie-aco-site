@@ -90,7 +90,7 @@ export function SellerMailbox({ mailbox, providers }: { mailbox: MailboxSummary 
         ) : (
           <p className="text-xs text-[var(--color-muted)]">
             {mailbox.checkedLabel ? `Last read ${mailbox.checkedLabel}. ` : ""}Read every hour while you have orders open, and
-            whenever you or a buyer presses Check now.
+            whenever you press Check now or anyone presses Check for updates on a claim.
           </p>
         )}
         {note}
