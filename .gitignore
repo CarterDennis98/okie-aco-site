@@ -49,3 +49,5 @@ next-env.d.ts
 
 # Credentials written into the workspace by google-github-actions/auth.
 gha-creds-*.json
+
+docs
