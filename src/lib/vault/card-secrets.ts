@@ -15,7 +15,7 @@ import { decrypt, encrypt, type VaultField } from "@/lib/vault/crypto";
  * decrypting. The profile's pair is the one saveProfile has always used.
  */
 
-export type CardHome = "vault_profile" | "saved_card";
+export type CardHome = "vault_profile" | "saved_card" | "market_claim";
 
 const BINDINGS: Record<CardHome, { number: VaultField; cvv: VaultField }> = {
   vault_profile: {
@@ -26,6 +26,12 @@ const BINDINGS: Record<CardHome, { number: VaultField; cvv: VaultField }> = {
     number: { entity: "saved_card", field: "card_number" },
     cvv: { entity: "saved_card", field: "card_cvv" },
   },
+  // The copy a Marketplace buyer hands the seller for one claim (MarketClaim). Its own binding,
+  // so a claim's envelope can never be dropped into a profile's columns or the other way round.
+  market_claim: {
+    number: { entity: "market_claim", field: "card_number" },
+    cvv: { entity: "market_claim", field: "card_cvv" },
+  },
 };
 
 export type CardEnvelopes = { cardNumberEnc: string; cardCvvEnc: string };
@@ -35,6 +41,17 @@ export function sealCard(pan: string, cvv: string, home: CardHome): CardEnvelope
   return {
     cardNumberEnc: encrypt(pan, BINDINGS[home].number),
     cardCvvEnc: encrypt(cvv, BINDINGS[home].cvv),
+  };
+}
+
+/**
+ * A stored card's number and code in the clear, for the one place each is let out: a logged
+ * reveal or a logged export. Throws if they don't decrypt. Record the access BEFORE calling.
+ */
+export function openCard(card: CardEnvelopes, home: CardHome): { number: string; cvv: string } {
+  return {
+    number: decrypt(card.cardNumberEnc, BINDINGS[home].number),
+    cvv: decrypt(card.cardCvvEnc, BINDINGS[home].cvv),
   };
 }
 

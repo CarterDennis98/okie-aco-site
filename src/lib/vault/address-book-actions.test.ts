@@ -130,8 +130,10 @@ describe.skipIf(!canRun)("the address book", () => {
   afterAll(cleanup);
 
   it("keeps a card write-only, sealed for the book, and only once", async () => {
-    expect(await saveSavedCard(formOf({ ...CARD, label: "  Daily  Visa " }))).toEqual({ ok: true });
+    const added = await saveSavedCard(formOf({ ...CARD, label: "  Daily  Visa " }));
     const [card] = (await getAddressBook(MEMBER)).cards;
+    // The new id comes back, for the claim dialog to pick it straight away.
+    expect(added).toEqual({ ok: true, id: card.id });
     expect(card).toMatchObject({
       label: "Daily Visa",
       cardBrand: "Visa",
@@ -160,7 +162,7 @@ describe.skipIf(!canRun)("the address book", () => {
     const result = await saveSavedCard(
       formOf({ cardId: card.id, cardExpMonth: "6", cardExpYear: "2032" }),
     );
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, id: card.id });
     const after = await prisma.savedCard.findUniqueOrThrow({ where: { id: card.id } });
     expect(after).toMatchObject({ cardExpMonth: "06", cardExpYear: "2032", cardLast4: "4242" });
     expect(after.cardNumberEnc).toBe(before.cardNumberEnc);
@@ -170,7 +172,8 @@ describe.skipIf(!canRun)("the address book", () => {
     expect(await saveSavedAddress(formOf({ ...ADDRESS, shipPostalCode: "741" }))).toMatchObject({
       ok: false,
     });
-    expect(await saveSavedAddress(formOf({ ...ADDRESS, label: "Home" }))).toEqual({ ok: true });
+    const saved = await saveSavedAddress(formOf({ ...ADDRESS, label: "Home" }));
+    expect(saved).toMatchObject({ ok: true });
 
     const theirs = await prisma.savedAddress.create({
       data: {
@@ -192,6 +195,7 @@ describe.skipIf(!canRun)("the address book", () => {
 
     const [home] = (await getAddressBook(MEMBER)).addresses;
     expect(home).toMatchObject({ label: "Home", shipCity: "Tulsa", phone: "4055551234" });
+    expect(saved).toEqual({ ok: true, id: home.id });
     expect(await deleteSavedAddress(formOf({ addressId: home.id }))).toEqual({ ok: true });
     expect((await getAddressBook(MEMBER)).addresses).toEqual([]);
   });

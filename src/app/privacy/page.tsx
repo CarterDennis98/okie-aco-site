@@ -24,6 +24,18 @@ export const metadata: Metadata = {
  *   "exports are logged"  vault_exports table
  *   "feed is delayed"     FEED_DELAY_MS in src/db/queries/public.ts
  *   "feed is anonymous"   getPublicFeed selects no member-identifying column
+ *   "Services can open"   getGenRequestFor (db/queries/services.ts): any request for the Services role
+ *   "Target logins"       gen_requests.target_accounts_enc, decrypted only by revealGenResults
+ *                         (lib/services/actions.ts), which logs to vault_reveals first
+ *   "a copy for the claim" market_claims, filled by claimListings / changeClaimCheckout
+ *                         (lib/marketplace/actions.ts) and re-encrypted for that table
+ *   "the seller alone"    revealClaimCard (lib/marketplace/seller-actions.ts) and
+ *                         api/marketplace/export: both `where` the seller's own id, admins included
+ *   "erased"              progress.ts (ordered), cancelClaim (cancelled), api/bot/tick (14 days)
+ *   "read-only, unread"   lib/marketplace/imap-read.ts: EXAMINE and BODY.PEEK, retailer senders
+ *                         only, since the oldest open claim and 45 days at most (tracking.ts)
+ *   "what it keeps"       market_claims order fields + market_claim_events; never the email
+ *   "DMs kept"            discord_dms, written by sendRecordedDm (lib/discord/dm.ts)
  *
  * The vault section below replaced a flat "we never store card numbers", which stopped
  * being true the moment profile storage shipped. If what is stored changes again, this
@@ -31,7 +43,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="13 November 2026">
+    <LegalPage title="Privacy" lastUpdated="3 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -74,13 +86,15 @@ export default function PrivacyPage() {
         decrypted only for an export: when staff load them into the checkout bots, or when you
         download your own profiles as an AYCD file to use elsewhere. Every export is logged with who
         ran it, when, and how many records it covered. A file you download holds your full card
-        details in plain text, so keep it somewhere safe.
+        details in plain text, so keep it somewhere safe. The one exception is a card you hand to a
+        Marketplace seller by claiming a win — see the Marketplace, below.
       </p>
       <p>
         <strong>Your address book</strong> — addresses and cards you save to fill new profiles from
         — is stored the same way: card numbers and security codes encrypted, and never shown again.
-        Only you can see it. It is in no export and never goes to a checkout bot; a card in it is
-        copied into a profile, on our server, only when you choose it for one.
+        Only you can see it. The address book itself is in no export and never goes to a checkout
+        bot; a card in it is copied, on our server, only when you choose it — into a profile, or
+        into a Marketplace claim.
       </p>
       <p>
         <strong>Email app passwords are the one exception.</strong> You can reveal your own, and
@@ -131,6 +145,80 @@ export default function PrivacyPage() {
         and your DMs can never disagree about what you were asked to pay.
       </p>
 
+      <h2>Generation services</h2>
+      <p>
+        If you ask the team to make accounts for you, we store your request: the services you picked,
+        how many, the price you were quoted, any note you leave, and — if you bring your own email
+        addresses — that list. A post in Okie&rsquo;s #aco-notifications channel names you, what you
+        asked for, and the total, and everyone on the team with the Services role can open the
+        request so that one of them can claim it.
+      </p>
+      <p>
+        The team member who claims it enters what they make there. Hide My Email addresses are
+        stored as they are, like the email on any retailer login.{" "}
+        <strong>The Target logins include passwords, so they are encrypted</strong> the same way as
+        yours, and decrypted only when someone opens them: you, once the request is complete; the
+        team member who made them; or an Okie admin. Each opening is recorded with who did it and
+        when.
+      </p>
+      <p>
+        The site never asks for your Apple ID or iCloud password — anything to do with your iCloud is
+        arranged directly with the team member on Discord. Nothing made for you becomes a checkout
+        profile unless you add it yourself.
+      </p>
+
+      <h2>The Marketplace</h2>
+      <p>
+        Team members list raffle wins and Pokémon Center invitations from their own accounts for
+        members to claim. Every member can see a listing, its seller, and how that seller takes
+        payment, and #marketplace announces each new listing and each claim — a claim by the
+        buyer&rsquo;s name, the product, and the seller.
+      </p>
+      <p>
+        <strong>Claiming a win hands your checkout details to one person: the seller.</strong> You
+        pick a profile, or an address and card from your address book, and a copy of its name, phone
+        number, addresses, and card — plus the profile&rsquo;s account email, for reference — is made
+        for that claim on our server. The copy&rsquo;s card number and security code are encrypted like
+        the originals, and the seller is the only person who can open them: to reveal the card and
+        type it into the retailer&rsquo;s checkout, or to download the claim as an AYCD file for their
+        bot. Each reveal and each download is logged with who did it, when, and whose card it was.
+        An Okie admin can read a claim to help sort out a problem, but cannot see its card.
+      </p>
+      <p>
+        The copy&rsquo;s card number and security code are erased as soon as the order is placed or
+        the claim is cancelled, or after 14 days if it is never ordered. The brand and last four
+        digits stay, so both of you can still tell which card it was. Until the order is placed you
+        can switch the claim to another card, which replaces the copy. The profile or address book
+        entry it came from is not touched.
+      </p>
+      <p>
+        <strong>Following your order.</strong> A seller can connect the mailbox their winning
+        accounts&rsquo; order emails arrive in, with an app password that is encrypted like yours and
+        never shown again. About once an hour, or when you press Refresh on your claim, the site
+        reads that mailbox read-only: it asks the mail server only for mail from Target and Pokémon
+        Center since the seller&rsquo;s oldest open claim (45 days back at most), opens only the ones
+        that look like order emails, and leaves them all unread. To tell which claim an email is
+        about, it compares it with the claim&rsquo;s order and tracking numbers, the winning account,
+        and the ship-to last name, house number, and ZIP code. From each email it keeps the order
+        number, carrier, tracking number and link, the subject line, the date, how far the order has
+        got, when it&rsquo;s due (&ldquo;Arrives Thu, Nov 12&rdquo;), and whether Target called it a
+        preorder — never the email itself. To pick up where it left off, it also keeps how far into
+        the mailbox it has read. That history is visible to you, the seller, and Okie admins.
+      </p>
+
+      <h2>Messages from the Okie bot</h2>
+      <p>
+        For generation requests and Marketplace claims, the Okie bot sends you DMs: when someone
+        claims your request and how to pay them, when it is done, when your order is placed, and —
+        if the seller&rsquo;s order emails are connected — when it ships and arrives. We keep the
+        exact text of each, who it went to, and whether Discord delivered it, for the same reason we
+        keep billing messages.
+      </p>
+      <p>
+        If you are on the team, the payment handles you save are shown to members: on your
+        Marketplace listings and claims, and to anyone whose generation request you claim.
+      </p>
+
       <h2>The public feed</h2>
       <p>
         The home page shows recent checkouts to anyone, including people who are not members. Those
@@ -155,7 +243,9 @@ export default function PrivacyPage() {
         lives in a private database we run on Google Cloud. Okie staff can see your profile details
         in order to run drops and fix problems, and can export them into the checkout bots — but not
         the card numbers, security codes, or passwords, which stay unreadable in the interface and
-        are logged whenever they are exported.
+        are logged whenever they are exported. The Services team sees the generation requests you
+        make, and the seller of a Marketplace win you claim sees the checkout details you chose for
+        it, as described above.
       </p>
 
       <h2>Changing and deleting</h2>
@@ -164,7 +254,9 @@ export default function PrivacyPage() {
         deleting one removes its stored secrets with it. To have your whole account and its data
         deleted, message Okie staff on Discord. Checkout and billing records are kept as long as
         Okie ACO runs, because they are the record of what you were charged, and records for fees
-        already paid may be retained as proof of the transaction.
+        already paid may be retained as proof of the transaction. The same goes for generation
+        requests and Marketplace claims; you can cancel a generation request yourself until someone
+        claims it.
       </p>
 
       <h2>Changes</h2>

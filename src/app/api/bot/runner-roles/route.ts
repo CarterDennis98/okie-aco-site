@@ -1,5 +1,6 @@
 import { prisma } from "@/db/client";
 import { RUNNER_ROLES } from "@/lib/auth/admin-scope";
+import { STAFF_ROLES } from "@/lib/auth/staff";
 import { authorizeBot } from "@/lib/bot-auth";
 import { runnerRolesInput } from "@/types/runner-roles";
 
@@ -13,11 +14,12 @@ import { runnerRolesInput } from "@/types/runner-roles";
  * happens, and posts here: on startup, whenever someone gains or loses a runner role, and on
  * a timer as a backstop.
  *
- * ONLY RUNNER ROLES ARE TOUCHED. Each post is a full snapshot of the roles it names, and
- * only roles in RUNNER_ROLES are applied: someone listed gains the role, and anyone holding
- * it here who isn't listed loses it. Every other role in the array -- the OG role, anything
- * sign-in wrote -- is left exactly as it was, and an unknown role id is reported back rather
- * than written, so the bot can't hand out a role the site doesn't know it grants.
+ * ONLY RUNNER AND STAFF ROLES ARE TOUCHED. Each post is a full snapshot of the roles it names,
+ * and only roles in RUNNER_ROLES or STAFF_ROLES (Services and Team, lib/auth/staff.ts) are
+ * applied: someone listed gains the role, and anyone holding it here who isn't listed loses it.
+ * Every other role in the array -- the OG role, anything sign-in wrote -- is left exactly as it
+ * was, and an unknown role id is reported back rather than written, so the bot can't hand out a
+ * role the site doesn't know it grants.
  *
  * A holder with no member row yet gets a provisional one, named from the bot, so a full
  * admin can assign them profiles before they have ever signed in. Sign-in overwrites it.
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const known = new Set(Object.values(RUNNER_ROLES));
+  const known = new Set([...Object.values(RUNNER_ROLES), ...STAFF_ROLES]);
   const posted = Object.keys(parsed.data.roles);
   const applied = posted.filter((role) => known.has(role));
   const ignored = posted.filter((role) => !known.has(role));

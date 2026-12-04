@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { trackingLink, guessCarrier } from "@/lib/marketplace/carriers";
+import {
+  buyerClaimDm,
+  buyerPaidDm,
+  checkoutChangedDm,
+  claimCancelledDm,
+  claimedPost,
+  listingPost,
+  orderUpdateDm,
+  progressDm,
+  sellerClaimDm,
+} from "@/lib/marketplace/messages";
+
+const product = { name: "Prismatic *ETB*", siteKey: "target", qty: 2 };
+
+describe("Marketplace messages", () => {
+  it("announces a bulk listing with its fee and deadline", () => {
+    const post = listingPost({
+      sellerName: "chess",
+      product,
+      count: 10,
+      priceCents: 4999,
+      feeCents: 2500,
+      deadline: new Date("2026-12-05T05:59:00Z"),
+      note: null,
+      url: "https://okie-aco.com/dashboard/marketplace",
+    });
+    expect(post).toContain("**chess** listed 10 wins of **2 × Prismatic \\*ETB\\***");
+    expect(post).toContain("Fee **$25** per win");
+    expect(post).toContain("claim and pay by Fri, Dec 4, 11:59 PM CT");
+  });
+
+  it("says how many are left after a claim", () => {
+    expect(claimedPost({ buyerName: "carter", sellerName: "chess", product, count: 3, left: 7 })).toBe(
+      "🛒 **carter** claimed 3 wins of **2 × Prismatic \\*ETB\\*** from **chess** · 7 left",
+    );
+    expect(claimedPost({ buyerName: "carter", sellerName: "chess", product, count: 1, left: 0 })).toContain("all claimed");
+  });
+
+  it("names the set before the product, escaped like the rest", () => {
+    const etb = { name: "ETB", setName: "30th *Celebration*", siteKey: "target", qty: 1 };
+    expect(claimedPost({ buyerName: "carter", sellerName: "chess", product: etb, count: 1, left: 2 })).toBe(
+      "🛒 **carter** claimed **30th \\*Celebration\\* ETB** from **chess** · 2 left",
+    );
+  });
+
+  // The listing's deadline, carried onto the claim: the fee is due by the raffle's own.
+  const deadline = new Date("2026-12-05T05:59:00Z");
+
+  it("tells the seller what's owed, by when, and where the details are", () => {
+    const dm = sellerClaimDm({
+      buyerName: "carter",
+      buyerId: "1",
+      product,
+      count: 2,
+      feeCents: 5000,
+      deadline,
+      url: "https://x/claims/b",
+    });
+    expect(dm).toContain("**carter claimed 2 wins of 2 × Prismatic \\*ETB\\***");
+    expect(dm).toContain("They owe you **$50** by Fri, Dec 4, 11:59 PM CT. You'll get a DM when they mark it paid.");
+    expect(dm).toContain("<https://x/claims/b>");
+  });
+
+  it("gives the buyer a receipt with how to pay, by when, and to mark it paid", () => {
+    const dm = buyerClaimDm({
+      sellerName: "chess",
+      sellerId: "2",
+      product,
+      count: 1,
+      feeCents: 2500,
+      deadline,
+      paymentLine: "Venmo @chess",
+      paymentNote: "F&F",
+      url: "https://x",
+    });
+    expect(dm).toContain("You owe chess **$25** by Fri, Dec 4, 11:59 PM CT — they order once it's paid.");
+    expect(dm).toContain("Pay chess: Venmo @chess\n-# F&F");
+    expect(dm).toContain("Press **Mark paid** on the claim so they know: <https://x>");
+  });
+
+  it("tells the seller the buyer marked the fee paid, and to order in time", () => {
+    const dm = buyerPaidDm({
+      buyerName: "car*ter*",
+      buyerId: "1",
+      product,
+      count: 2,
+      feeCents: 5000,
+      deadline,
+      url: "https://x/claims/b",
+    });
+    expect(dm).toContain("**car\\*ter\\* marked the $50 fee paid** for 2 wins of 2 × Prismatic \\*ETB\\*.");
+    expect(dm).toContain("Check it arrived, mark it received, then check out by Fri, Dec 4, 11:59 PM CT: <https://x/claims/b>");
+    expect(dm).toContain("Not there? DM <@1>.");
+    const one = buyerPaidDm({ buyerName: "carter", buyerId: "1", product, count: 1, feeCents: 2500, deadline, url: "u" });
+    expect(one).toContain("fee paid** for 2 × Prismatic");
+  });
+
+  it("tells the seller the checkout changed: on every win, or on just one", () => {
+    expect(checkoutChangedDm({ buyerName: "carter", product, count: 2, url: "u" })).toContain(
+      "**carter changed the checkout details** on 2 wins of 2 × Prismatic \\*ETB\\*.",
+    );
+    expect(checkoutChangedDm({ buyerName: "carter", product, count: 1, win: 2, url: "u" })).toContain(
+      "**carter changed the checkout details** on win 2 of 2 × Prismatic \\*ETB\\*.",
+    );
+    expect(checkoutChangedDm({ buyerName: "carter", product, count: 1, url: "u" })).toContain(
+      "on their claim on 2 × Prismatic",
+    );
+  });
+
+  it("tells the buyer their order was placed -- or preordered, with when it's due and when the card is charged", () => {
+    const base = { step: "ORDERED" as const, product, count: 1, orderNumbers: ["102003900000001"], trackingLinks: [], url: "https://x" };
+    const ordered = progressDm({ ...base, estimate: "Arrives Tue, Dec 8" });
+    expect(ordered).toContain("**Your 2 × Prismatic \\*ETB\\* was ordered** — order 102003900000001.");
+    expect(ordered).toContain("Arrives Tue, Dec 8.");
+    expect(ordered).not.toContain("charges the card");
+
+    const preordered = progressDm({ ...base, preorder: true, estimate: "Releases Fri, Dec 18" });
+    expect(preordered).toContain("was preordered**");
+    expect(preordered).toContain("Releases Fri, Dec 18.");
+    expect(preordered).toContain("Target charges the card about a week before it releases");
+    // Delivered is delivered: no due date.
+    expect(progressDm({ ...base, step: "DELIVERED", estimate: "Arrives Tue, Dec 8" })).not.toContain("Arrives");
+  });
+
+  it("tells the buyer about a delay, a new release date, and a preorder charge coming", () => {
+    const base = { product, count: 1, sellerId: "2", url: "https://x" };
+    expect(orderUpdateDm({ ...base, kind: "delayed", estimate: "Arrives Thu, Dec 17" })).toContain(
+      "**Target says your 2 × Prismatic \\*ETB\\* may arrive late** — the new estimate is Thu, Dec 17.",
+    );
+    expect(orderUpdateDm({ ...base, kind: "release_moved", estimate: "Releases Fri, Dec 18" })).toContain("— it's now Fri, Dec 18.");
+    const charge = orderUpdateDm({ ...base, count: 2, kind: "payment_soon", estimate: "Releases Dec 18, 2026" });
+    expect(charge).toContain("**Target will charge the card for 2 of your wins of 2 × Prismatic \\*ETB\\* soon**");
+    expect(charge).toContain("about a week before it releases on Dec 18, 2026.");
+    expect(charge).toContain("Card trouble? Tell <@2> now.");
+    expect(orderUpdateDm({ ...base, kind: "delayed", estimate: null })).toContain("may arrive late**.");
+  });
+
+  it("says whether a cancelled claim's fee is owed", () => {
+    const base = { product, sellerName: "chess", sellerId: "2", reason: "OOS", url: "https://x" };
+    expect(claimCancelledDm({ ...base, feePaid: false })).toContain("You don't owe the fee");
+    expect(claimCancelledDm({ ...base, feePaid: true })).toContain("sort out the refund");
+  });
+});
+
+describe("tracking links", () => {
+  it("names a carrier from the number's shape, and links to it", () => {
+    expect(guessCarrier("1Z999AA10123456784")?.label).toBe("UPS");
+    expect(guessCarrier("9400 1000 0000 0000 0000 00")?.label).toBe("USPS");
+    expect(guessCarrier("ABC")).toBeNull();
+    expect(trackingLink({ carrier: "FedEx Ground", trackingNumber: "123456789012", trackingUrl: null })).toBe(
+      "https://www.fedex.com/fedextrack/?trknbr=123456789012",
+    );
+    expect(trackingLink({ carrier: null, trackingNumber: null, trackingUrl: "https://t.example/1" })).toBe(
+      "https://t.example/1",
+    );
+    expect(trackingLink({ carrier: null, trackingNumber: "ZZZ", trackingUrl: "javascript:alert(1)" })).toBeNull();
+  });
+});

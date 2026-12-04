@@ -1,0 +1,71 @@
+import Link from "next/link";
+import { GenRequestForm } from "@/components/services/gen-request-form";
+import { GenRequestList } from "@/components/services/gen-request-list";
+import { PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import type { GenRequestRow } from "@/db/queries/services";
+import type { GenPrices, GenSpecialRule } from "@/lib/services/pricing";
+
+/**
+ * "Generation services" on the profiles page: the member's request form and their requests.
+ * The Services team also gets a line pointing at the queue, which lives on its own page.
+ *
+ * No "use client"; the form is the interactive part.
+ */
+export function GenerationServices({
+  prices,
+  specials,
+  requests,
+  staff,
+}: {
+  prices: GenPrices;
+  specials: GenSpecialRule[];
+  requests: GenRequestRow[];
+  /** For the Services team: what's waiting. Null for everyone else. */
+  staff: { open: number; mine: number } | null;
+}) {
+  return (
+    <section id="generation-services" className="mt-12 scroll-mt-6">
+      <h2 className={`${SECTION_TITLE} mb-2`}>
+        <span aria-hidden className={SECTION_BAR} />
+        Generation services
+      </h2>
+      <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
+        The team can make iCloud HMEs for you, create Target accounts on them (or on your own
+        emails), and sign them up to the Pokémon Center newsletter. Pick what you need; you pay
+        whoever on the team picks it up.
+      </p>
+
+      {staff && (
+        <div className={`${PANEL} mb-4 flex flex-wrap items-center justify-between gap-3 px-5 py-3`}>
+          <p className="text-sm text-[var(--color-muted)]">
+            You&rsquo;re on the Services team:{" "}
+            <span className="font-semibold text-[var(--color-fg)] tabular-nums">{staff.open}</span>{" "}
+            {staff.open === 1 ? "request" : "requests"} waiting to be claimed
+            {staff.mine > 0 && (
+              <>
+                , <span className="font-semibold text-[var(--color-fg)] tabular-nums">{staff.mine}</span> of
+                yours in progress
+              </>
+            )}
+            .
+          </p>
+          <Link
+            href="/dashboard/services"
+            className="text-sm font-semibold text-white underline underline-offset-2 hover:text-[var(--color-fg)]"
+          >
+            Open the queue →
+          </Link>
+        </div>
+      )}
+
+      <GenRequestForm prices={prices} specials={specials} />
+
+      {requests.length > 0 && (
+        <div className="mt-6">
+          <h3 className="mb-2 text-sm font-semibold text-white">Your requests</h3>
+          <GenRequestList rows={requests} viewpoint="member" empty="" />
+        </div>
+      )}
+    </section>
+  );
+}

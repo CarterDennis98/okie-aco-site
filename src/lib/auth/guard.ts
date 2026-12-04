@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/db/client";
 import { auth } from "@/lib/auth";
 import { ALL_SITES, adminSitesFor, hasAdminArea, type AdminSites } from "@/lib/auth/admin-scope";
+import { staffFlagsFor } from "@/lib/auth/staff";
 import { standingInFor } from "@/lib/auth/stand-ins";
 
 /**
@@ -48,6 +49,13 @@ export type Viewer = {
    * to them on these -- see vaultScopeFor.
    */
   adminSites: AdminSites;
+  /**
+   * Works the generation-services queue: holds the Services role, or is a full admin. See
+   * lib/auth/staff.ts. Re-derived on every request, from the signed-in account's own roles.
+   */
+  isServices: boolean;
+  /** Sells on the Marketplace: holds the Team role, or is a full admin. */
+  isTeam: boolean;
   /**
    * Who is actually signed in, when it is a stand-in for this member's own account (see
    * lib/auth/stand-ins.ts); null otherwise. For SAYING so, and nothing else: every read and
@@ -110,6 +118,8 @@ export async function currentViewer(): Promise<Viewer | null> {
   // stand-in cuts it off as fast as anyone. Only the id the roles are applied to -- whose
   // assignments, whose fees -- is the member's.
   const adminSites = adminSitesFor(member.discordUserId, account.roles);
+  // Team roles follow the same rule: the account actually signed in holds them.
+  const staff = staffFlagsFor(account.roles, adminSites === ALL_SITES);
 
   return {
     discordUserId: member.discordUserId,
@@ -120,6 +130,8 @@ export async function currentViewer(): Promise<Viewer | null> {
     isOg: account.isOg,
     isAdmin: adminSites === ALL_SITES,
     adminSites,
+    isServices: staff.isServices,
+    isTeam: staff.isTeam,
     signedInAs: standIn
       ? {
           discordUserId: account.discordUserId,
@@ -162,6 +174,23 @@ export async function requireAdmin(): Promise<Viewer> {
 export async function requireAnyAdmin(): Promise<Viewer> {
   const viewer = await currentViewer();
   if (!viewer || !hasAdminArea(viewer.adminSites)) notFound();
+  return viewer;
+}
+
+/**
+ * Generation-services staff only: the Services role, or a full admin. 404 otherwise, like
+ * every other guard -- the queue simply isn't there for anyone else.
+ */
+export async function requireServices(): Promise<Viewer> {
+  const viewer = await currentViewer();
+  if (!viewer?.isServices) notFound();
+  return viewer;
+}
+
+/** Marketplace sellers only: the Team role, or a full admin. 404 otherwise. */
+export async function requireTeam(): Promise<Viewer> {
+  const viewer = await currentViewer();
+  if (!viewer?.isTeam) notFound();
   return viewer;
 }
 

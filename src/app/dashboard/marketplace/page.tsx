@@ -1,0 +1,334 @@
+import Link from "next/link";
+import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
+import { ListingCard } from "@/components/marketplace/listing-card";
+import { ListingForm } from "@/components/marketplace/listing-form";
+import { SellerBatches } from "@/components/marketplace/seller-batches";
+import { SellerMailbox } from "@/components/marketplace/tracking-tools";
+import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
+import {
+  BUTTON_OUTLINE_SM,
+  COUNT_NEUTRAL,
+  COUNT_WARN,
+  FIELD,
+  FILTER,
+  FILTER_GROUP,
+  FILTER_OFF,
+  FILTER_ON,
+  PAGE_TITLE,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
+import {
+  getArchive,
+  getBuyerClaims,
+  getCheckoutChoices,
+  getMarket,
+  getMarketSellers,
+  getProductChoices,
+  getSellerBatches,
+  getSellerMailbox,
+  getSellerTodoCount,
+  type ClaimRow,
+} from "@/db/queries/marketplace";
+import { getStaffPayment, getStaffPayments } from "@/db/queries/staff";
+import { requireMember } from "@/lib/auth/guard";
+import { relativeTime } from "@/lib/format";
+import { MARKET_SITES, isMarketSite, marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { money } from "@/lib/money";
+import { raffleTimeLabel } from "@/lib/raffles/time";
+import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
+import { EMAIL_PROVIDERS } from "@/lib/vault/email-providers";
+
+// Members' claims and checkout choices. Never cached.
+export const dynamic = "force-dynamic";
+
+const TABS = ["market", "claims", "selling", "archive"] as const;
+type Tab = (typeof TABS)[number];
+
+/**
+ * The Marketplace: raffle wins and Pokémon Center invites the Okie team passes on.
+ *
+ *   For sale   -- every member: open wins, searchable by product and seller, filterable by site
+ *   My claims  -- the wins they claimed, and where each order is
+ *   Selling    -- the Team role: post wins, and manage their own
+ *   Archive    -- wins that closed unclaimed, or were taken down
+ */
+export default async function MarketplacePage({ searchParams }: PageProps<"/dashboard/marketplace">) {
+  const viewer = await requireMember();
+  const params = await searchParams;
+  const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
+  const requested = one(params.tab) as Tab;
+  const tab: Tab = TABS.includes(requested) && (requested !== "selling" || viewer.isTeam) ? requested : "market";
+  const site = isMarketSite(one(params.site)) ? one(params.site) : "";
+  const q = one(params.q).slice(0, 80);
+  const seller = /^\d{5,25}$/.test(one(params.seller)) ? one(params.seller) : "";
+  const now = new Date();
+
+  const filter = { siteKey: site || undefined, q: q || undefined, sellerId: seller || undefined };
+  const [market, claims, sellers, todo] = await Promise.all([
+    tab === "market" ? getMarket(filter, now) : tab === "archive" ? getArchive(filter, now) : Promise.resolve([]),
+    getBuyerClaims(viewer.discordUserId),
+    getMarketSellers(now),
+    viewer.isTeam ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
+  ]);
+  const [choices, payments] = await Promise.all([
+    tab === "market" ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
+    getStaffPayments(market.map((g) => g.sellerId)),
+  ]);
+  const [batches, products, myPayment, myMailbox] = await Promise.all([
+    tab === "selling" ? getSellerBatches(viewer.discordUserId, now) : Promise.resolve([]),
+    tab === "selling" ? getProductChoices(now) : Promise.resolve([]),
+    tab === "selling" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
+    tab === "selling" ? getSellerMailbox(viewer.discordUserId) : Promise.resolve(null),
+  ]);
+  const openClaims = claims.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
+
+  const href = (next: Partial<{ tab: Tab; site: string; q: string; seller: string }>) => {
+    const merged = { tab, site, q, seller, ...next };
+    const query = new URLSearchParams();
+    if (merged.tab !== "market") query.set("tab", merged.tab);
+    if (merged.site) query.set("site", merged.site);
+    if (merged.q) query.set("q", merged.q);
+    if (merged.seller) query.set("seller", merged.seller);
+    const text = query.toString();
+    return `/dashboard/marketplace${text ? `?${text}` : ""}`;
+  };
+
+  return (
+    <>
+      <SiteHeader signedIn />
+
+      <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
+        <Link
+          href="/dashboard"
+          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+        >
+          ← Dashboard
+        </Link>
+
+        <h1 className={`${PAGE_TITLE} mt-5`}>Marketplace</h1>
+        <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
+          Raffle wins and Pokémon Center invites from the Okie team. Claim one, pick the profile to
+          check out with, and pay the seller their fee — they order it for you, and you follow the
+          order here.
+        </p>
+
+        <nav aria-label="Marketplace" className={`${FILTER_GROUP} mt-6`}>
+          <Link href={href({ tab: "market" })} aria-current={tab === "market" ? "page" : undefined} className={`${FILTER} ${tab === "market" ? FILTER_ON : FILTER_OFF}`}>
+            For sale
+          </Link>
+          <Link href={href({ tab: "claims" })} aria-current={tab === "claims" ? "page" : undefined} className={`${FILTER} ${tab === "claims" ? FILTER_ON : FILTER_OFF}`}>
+            My claims
+            {openClaims > 0 && <span className={COUNT_NEUTRAL}>{openClaims}</span>}
+          </Link>
+          {viewer.isTeam && (
+            <Link href={href({ tab: "selling" })} aria-current={tab === "selling" ? "page" : undefined} className={`${FILTER} ${tab === "selling" ? FILTER_ON : FILTER_OFF}`}>
+              Selling
+              {todo > 0 && (
+                <>
+                  <span aria-hidden className={COUNT_WARN}>
+                    {todo}
+                  </span>
+                  <span className="sr-only">, {todo} claims to order</span>
+                </>
+              )}
+            </Link>
+          )}
+          <Link href={href({ tab: "archive" })} aria-current={tab === "archive" ? "page" : undefined} className={`${FILTER} ${tab === "archive" ? FILTER_ON : FILTER_OFF}`}>
+            Archive
+          </Link>
+        </nav>
+
+        {(tab === "market" || tab === "archive") && (
+          <section className="mt-6">
+            <form action="/dashboard/marketplace" className="flex flex-wrap items-end gap-2">
+              {tab !== "market" && <input type="hidden" name="tab" value={tab} />}
+              {site && <input type="hidden" name="site" value={site} />}
+              <div className="min-w-0 flex-1">
+                <label htmlFor="market-q" className="sr-only">
+                  Search products or sellers
+                </label>
+                <input
+                  id="market-q"
+                  type="search"
+                  name="q"
+                  defaultValue={q}
+                  placeholder="Search products, SKUs or sellers"
+                  className={`${FIELD} w-full`}
+                />
+              </div>
+              <div>
+                <label htmlFor="market-seller" className="sr-only">
+                  Seller
+                </label>
+                <select id="market-seller" name="seller" defaultValue={seller} className={FIELD}>
+                  <option value="">Every seller</option>
+                  {sellers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" className={BUTTON_OUTLINE_SM}>
+                Search
+              </button>
+            </form>
+
+            <div className={`${FILTER_GROUP} mt-3`}>
+              <Link href={href({ site: "" })} className={`${FILTER} ${!site ? FILTER_ON : FILTER_OFF}`}>
+                Every site
+              </Link>
+              {MARKET_SITES.map((s) => (
+                <Link key={s.key} href={href({ site: s.key })} className={`${FILTER} ${site === s.key ? FILTER_ON : FILTER_OFF}`}>
+                  {s.label}
+                </Link>
+              ))}
+            </div>
+
+            {market.length === 0 ? (
+              <p className={`${PANEL} mt-4 px-5 py-6 text-sm text-[var(--color-muted)]`}>
+                {tab === "market"
+                  ? q || site || seller
+                    ? "Nothing for sale matches that."
+                    : "Nothing for sale right now. New wins are posted in #marketplace."
+                  : "Nothing in the archive."}
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-3">
+                {market.map((group) => {
+                  const pay = payments.get(group.sellerId);
+                  return (
+                    <ListingCard
+                      key={group.key}
+                      group={group}
+                      now={now}
+                      viewerId={viewer.discordUserId}
+                      choices={choices}
+                      sellerPayment={pay && pay.handles.length ? paymentLine(pay) : null}
+                      archived={tab === "archive"}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {tab === "claims" && (
+          <section className="mt-6">
+            <ClaimList claims={claims} />
+          </section>
+        )}
+
+        {tab === "selling" && viewer.isTeam && (
+          <>
+            <section className="mt-6 space-y-3">
+              <StaffPaymentForm initial={myPayment} />
+              <SellerMailbox
+                mailbox={
+                  myMailbox && {
+                    email: myMailbox.email,
+                    providerLabel: EMAIL_PROVIDERS.find((p) => p.imapHost === myMailbox.imapHost)?.label ?? null,
+                    checkedLabel: myMailbox.lastCheckedAt ? relativeTime(myMailbox.lastCheckedAt, now) : null,
+                    lastError: myMailbox.lastError,
+                  }
+                }
+                providers={EMAIL_PROVIDERS.map((p) => ({ label: p.label, setupUrl: p.setupUrl }))}
+              />
+            </section>
+            <section className="mt-8">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h2 className={SECTION_TITLE}>
+                  <span aria-hidden className={SECTION_BAR} />
+                  Your listings
+                </h2>
+                <ListingForm
+                  products={products}
+                  disabledReason={hasConfirmedPaymentInfo(myPayment) ? null : STAFF_PAYMENT_MISSING}
+                />
+              </div>
+              <SellerBatches batches={batches} products={products} nowIso={now.toISOString()} />
+            </section>
+          </>
+        )}
+      </main>
+
+      <SiteFooter />
+    </>
+  );
+}
+
+/** The buyer's claims, a claim batch to a row. */
+function ClaimList({ claims }: { claims: ClaimRow[] }) {
+  if (claims.length === 0) {
+    return (
+      <p className={`${PANEL} px-5 py-6 text-sm text-[var(--color-muted)]`}>
+        You haven&rsquo;t claimed anything yet.
+      </p>
+    );
+  }
+  const batches = new Map<string, ClaimRow[]>();
+  for (const claim of claims) batches.set(claim.batchId, [...(batches.get(claim.batchId) ?? []), claim]);
+  return (
+    <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
+      {[...batches.entries()].map(([batchId, rows]) => {
+        const first = rows[0];
+        const live = rows.filter((r) => r.status !== "CANCELLED");
+        const owing = live.filter((r) => !r.feePaidAt);
+        const unpaid = owing.reduce((sum, r) => sum + r.feeCents, 0);
+        // Marked paid by the buyer, waiting on the seller to say it arrived.
+        const sent = owing.length > 0 && owing.every((r) => r.buyerPaidAt);
+        // Due by the listing's deadline, while the seller still has an order to place.
+        const payBy = unpaid > 0 && !sent && live.some((r) => r.status === "CLAIMED") ? first.listing.deadline : null;
+        // The furthest-behind live claim speaks for the batch: "Waiting" until all are ordered.
+        const order = ["CLAIMED", "ORDERED", "SHIPPED", "DELIVERED"] as const;
+        const status = live.length
+          ? order.find((s) => live.some((r) => r.status === s)) ?? "CANCELLED"
+          : "CANCELLED";
+        // Target's word, from its emails: whether it's a preorder, and when it's due.
+        const preorder = live.some((r) => r.preorder);
+        const due = live.find((r) => (r.status === "ORDERED" || r.status === "SHIPPED") && r.estimate)?.estimate;
+        // What the seller checks out with: one for all, or a profile per win, Win 1's first
+        // (rows come newest first; a batch's wins are made a millisecond apart, in order).
+        const sources = [
+          ...new Set(
+            [...(live.length ? live : rows)]
+              .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+              .map((r) => r.sourceLabel),
+          ),
+        ];
+        const checkout = sources.length > 1 ? `${sources[0]} + ${sources.length - 1} more` : sources[0];
+        return (
+          <li key={batchId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
+            <div className="min-w-0 flex-1">
+              <Link
+                href={`/dashboard/marketplace/claims/${batchId}`}
+                className="text-sm font-semibold text-white underline-offset-2 hover:underline"
+              >
+                {rows.length > 1 ? `${rows.length} wins of ` : ""}
+                {first.listing.qty > 1 ? `${first.listing.qty} × ` : ""}
+                {productTitle(first.listing)}
+              </Link>
+              <p className="mt-0.5 text-xs text-[var(--color-muted)]">
+                {marketSiteLabel(first.listing.siteKey)} · from {first.sellerName} · {checkout}
+                {preorder ? " · preorder" : ""}
+                {due ? ` · ${due}` : ""}
+              </p>
+            </div>
+            {unpaid > 0 && !sent && (
+              <span className="text-right text-xs tabular-nums text-[var(--color-warn)]">
+                {money(unpaid)} owed
+                {payBy && <span className="block text-[var(--color-muted)]">pay by {raffleTimeLabel(payBy)}</span>}
+              </span>
+            )}
+            {live.length > 0 && <FeeBadge paid={unpaid === 0} sent={sent} />}
+            <ClaimStatusBadge status={status} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

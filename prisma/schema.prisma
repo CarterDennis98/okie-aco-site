@@ -14,8 +14,10 @@
 // TypeScript into src/generated/prisma, which is gitignored and rebuilt by `prisma generate`.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  // For MarketClaim's one-live-claim-per-listing index: `where:` on @@unique.
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -123,6 +125,9 @@ model DiscordMember {
   raffleEntries     RaffleEntry[]
   savedAddresses    SavedAddress[]
   savedCards        SavedCard[]
+  genRequests       GenRequest[]
+  marketListings    MarketListing[] @relation("MarketListingSeller")
+  marketClaims      MarketClaim[]   @relation("MarketClaimBuyer")
 
   @@index([leftAt])
   @@map("discord_members")
@@ -907,6 +912,13 @@ enum VaultEntity {
   VAULT_ACCOUNT
   EMAIL_CREDENTIAL
   EMAIL_ALIAS
+  // Reveals only -- never a VaultChange. A generation request's Target logins, shown to the
+  // member they were made for or the team member making them.
+  GEN_REQUEST
+  // Reveals only. The copy of a buyer's card on a Marketplace claim, shown to its seller.
+  MARKET_CLAIM
+  // Reveals only. A seller's own order-tracking mailbox.
+  SELLER_MAILBOX
 
   @@map("vault_entity")
 }
@@ -1282,6 +1294,423 @@ model RaffleEntryProfile {
   @@id([entryId, profileId])
   @@index([profileId])
   @@map("raffle_entry_profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Team payment info
+// ---------------------------------------------------------------------------
+// Where members pay a team member directly: for a generation request they claimed, and for a
+// Marketplace win they listed. Each team member keeps their own (Carter's call, 2026-12-03),
+// so a new staffer needs no deploy -- unlike PAS payees, which stay in code (payees.ts).
+//
+// Required before claiming a request or posting a listing: the claim DM and the claim screen
+// both tell the member how to pay, and "ask them" is not an answer to put in either.
+
+model StaffPayment {
+  discordUserId String   @id @map("discord_user_id")
+  // [{ "method": "venmo", "value": "@okie" }, ...] -- validated by lib/staff/payment.ts on the
+  // way in and out, like ShikariInstance.config: a JSON column takes anything.
+  handles       Json
+  // "Friends & family only", "Put your Discord name in the note".
+  note          String?
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("staff_payments")
+}
+
+// Every DM the site has the Okie bot send, and what became of it. The exact text is kept for
+// the reason PasBill.dmText is: it settles "I never got told" months later. One table for
+// every kind, keyed by what it was about rather than a relation to each.
+model DiscordDm {
+  id          String         @id @default(uuid())
+  recipientId String         @map("recipient_id")
+  // "gen_claimed", "gen_completed", "gen_cancelled", "market_claimed", ...
+  kind        String
+  // The gen_requests or market_claims row it was about.
+  entityId    String         @map("entity_id")
+  content     String
+  status      DeliveryStatus @default(PENDING)
+  error       String?
+  messageId   String?        @map("message_id")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt      DateTime?      @map("sent_at") @db.Timestamptz(3)
+
+  @@index([entityId, kind])
+  @@index([recipientId, createdAt])
+  @@map("discord_dms")
+}
+
+// ---------------------------------------------------------------------------
+// Generation services
+// ---------------------------------------------------------------------------
+// A member asks the team to make emails and accounts for raffle entries: iCloud Hide My Email
+// addresses, Target accounts on them (or on the member's own list), and Pokémon Center
+// newsletter sign-ups. Anyone with the Services role (lib/auth/staff.ts) sees the queue,
+// claims a request, takes payment directly, does the work and hands the results back here.
+//
+// The site never touches the member's iCloud: access is arranged over DM with whoever claims
+// it, and nothing about the Apple ID is asked for on the form.
+//
+// Nothing generated here becomes a profile. The member adds the accounts to their profiles
+// themselves, if they want them run.
+
+enum GenEmailSource {
+  // The team makes iCloud HMEs, and anything else asked for goes on those.
+  HME
+  // The member pasted their own list.
+  OWN
+
+  @@map("gen_email_source")
+}
+
+enum GenStatus {
+  OPEN
+  // A team member took it; the member owes them payment before work starts.
+  CLAIMED
+  // The team member confirmed the payment arrived. Work happens now.
+  PAID
+  COMPLETED
+  CANCELLED
+
+  @@map("gen_status")
+}
+
+enum GenSpecialKind {
+  // The whole request costs `value` cents.
+  BUNDLE_PRICE
+  // `value` percent off the subtotal.
+  PERCENT_OFF
+  // `value` cents off the subtotal.
+  AMOUNT_OFF
+
+  @@map("gen_special_kind")
+}
+
+// What each service costs, set by the team. One row (id 1); with none, the defaults in
+// lib/services/pricing.ts apply. A request snapshots the prices it was quoted, so a change
+// here moves no request already made.
+model GenPricing {
+  id          Int      @id @default(1)
+  hmeCents    Int      @map("hme_cents")
+  targetCents Int      @map("target_cents")
+  pkcCents    Int      @map("pkc_cents")
+  // Most emails one request can ask for. iCloud stops making HMEs at 750 per account.
+  maxEmails   Int      @map("max_emails")
+  updatedBy   String   @map("updated_by")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("gen_pricing")
+}
+
+// A deal the team offers: when a request includes every service it names and at least
+// `minEmails` emails, its price comes down. The cheapest that applies wins, and one that
+// would RAISE the price never applies.
+model GenSpecial {
+  id             String         @id @default(uuid())
+  name           String
+  requiresHme    Boolean        @map("requires_hme")
+  requiresTarget Boolean        @map("requires_target")
+  requiresPkc    Boolean        @map("requires_pkc")
+  minEmails      Int            @map("min_emails")
+  kind           GenSpecialKind
+  // Cents for BUNDLE_PRICE and AMOUNT_OFF, a whole percent (1-100) for PERCENT_OFF.
+  value          Int
+  active         Boolean        @default(true)
+  createdBy      String         @map("created_by")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("gen_specials")
+}
+
+model GenRequest {
+  id            String @id @default(uuid())
+  // "#12": what the member, the team and the webhook call it.
+  number        Int    @unique @default(autoincrement())
+  discordUserId String @map("discord_user_id")
+
+  emailSource GenEmailSource @map("email_source")
+  // HMEs to make, or how many addresses the member's own list holds.
+  emailCount  Int            @map("email_count")
+  // The member's own addresses, one per line, deduplicated. Null when the team makes HMEs.
+  ownEmails   String?        @map("own_emails")
+  wantsTarget Boolean        @map("wants_target")
+  wantsPkc    Boolean        @map("wants_pkc")
+  note        String?
+
+  // The quote, as submitted. Never recomputed: prices and specials move, a request doesn't.
+  hmeUnitCents    Int     @map("hme_unit_cents")
+  targetUnitCents Int     @map("target_unit_cents")
+  pkcUnitCents    Int     @map("pkc_unit_cents")
+  subtotalCents   Int     @map("subtotal_cents")
+  discountCents   Int     @default(0) @map("discount_cents")
+  totalCents      Int     @map("total_cents")
+  specialName     String? @map("special_name")
+
+  status       GenStatus @default(OPEN)
+  // Who claimed it. A plain Discord id, like pas_bills.payee_id.
+  claimedBy    String?   @map("claimed_by")
+  claimedAt    DateTime? @map("claimed_at") @db.Timestamptz(3)
+  paidAt       DateTime? @map("paid_at") @db.Timestamptz(3)
+  paidMarkedBy String?   @map("paid_marked_by")
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(3)
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy  String?   @map("cancelled_by")
+  cancelReason String?   @map("cancel_reason")
+
+  // The work, as the team member saves it. HMEs are addresses and stored in clear, like every
+  // retailer login's email; the Target logins carry passwords, so they are one AES-GCM envelope
+  // (entity "gen_request", field "target_accounts") of `email:password` lines. The counts are
+  // kept in clear so no page has to decrypt to say "412 of 750".
+  hmeEmails         String?   @map("hme_emails")
+  hmeDelivered      Int       @default(0) @map("hme_delivered")
+  targetAccountsEnc String?   @map("target_accounts_enc")
+  targetDelivered   Int       @default(0) @map("target_delivered")
+  pkcDoneAt         DateTime? @map("pkc_done_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  member DiscordMember @relation(fields: [discordUserId], references: [discordUserId])
+
+  // The queue: open ones, oldest first.
+  @@index([status, createdAt])
+  @@index([discordUserId, createdAt])
+  @@index([claimedBy, status])
+  @@map("gen_requests")
+}
+
+// ---------------------------------------------------------------------------
+// Marketplace
+// ---------------------------------------------------------------------------
+// Team members (the Team role, lib/auth/staff.ts) sell raffle wins and Pokémon Center
+// invitations from their own accounts. A member claims one with a profile or a card and
+// address from their address book, owes the seller's fee from that moment (Carter's call,
+// 2026-12-03), and the seller checks out on the winning account with the buyer's details.
+//
+// The buyer's card leaves their vault for exactly one person -- the seller -- and only as a
+// COPY taken when they claim, re-encrypted for the claim (see MarketClaim). The copy is erased
+// once the order is placed, cancelled, or two weeks old, whichever comes first.
+
+enum ListingStatus {
+  // On the market until its deadline; past it, unclaimed, it's in the archive.
+  ACTIVE
+  // A live claim holds it.
+  CLAIMED
+  // Taken down by its seller. In the archive.
+  WITHDRAWN
+
+  @@map("listing_status")
+}
+
+enum ClaimStatus {
+  // Claimed and owed for; the seller hasn't checked out yet.
+  CLAIMED
+  ORDERED
+  SHIPPED
+  DELIVERED
+  // The order failed or was cancelled, or the seller released the claim.
+  CANCELLED
+
+  @@map("claim_status")
+}
+
+model MarketListing {
+  id       String @id @default(uuid())
+  sellerId String @map("seller_id")
+  // "target" or "pokemon-center".
+  siteKey  String @map("site_key")
+
+  // The product as the seller listed it: picked from Target Products or Live Raffles, or typed
+  // in. A copy, like a raffle's, so retiring the listed product changes no listing.
+  name       String
+  // The product's set on the SKU list -- "30th Celebration" -- copied when it's picked from
+  // there, since a name like "ETB" means nothing without it. Shown before the name.
+  setName    String? @map("set_name")
+  sku        String?
+  url        String?
+  imageUrl   String? @map("image_url")
+  // Units in this win.
+  qty        Int
+  // Retail per unit: what the retailer charges the buyer's card at checkout.
+  priceCents Int     @map("price_cents")
+  // What the buyer pays the seller for the whole win, owed the moment they claim it.
+  feeCents   Int     @map("fee_cents")
+  // Unclaimed by now, it goes to the archive.
+  deadline   DateTime @db.Timestamptz(3)
+  // Shown to buyers.
+  note       String?
+
+  // The retailer account that won it -- shown to the seller only. Order emails are matched to
+  // a claim by it (lib/marketplace/match.ts), and it goes in the AYCD export as the email.
+  accountEmail String? @map("account_email")
+
+  // Listings posted together share one: the bulk form's "10 of these" is ten rows and one batch.
+  batchId String        @map("batch_id")
+  status  ListingStatus @default(ACTIVE)
+  // When the channel was told it's about to close. Once per listing.
+  deadlineWarnedAt DateTime? @map("deadline_warned_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  seller DiscordMember @relation("MarketListingSeller", fields: [sellerId], references: [discordUserId])
+  claims MarketClaim[]
+
+  // The market, and the deadline sweep.
+  @@index([status, deadline])
+  @@index([sellerId, createdAt])
+  @@index([batchId])
+  @@map("market_listings")
+}
+
+// A buyer's claim on one listing. A listing has at most one claim that isn't CANCELLED -- held by
+// its status, which a claim moves from ACTIVE to CLAIMED under a row lock, and by
+// market_claims_live_listing_key below -- and a released claim stays behind as history.
+model MarketClaim {
+  id        String @id @default(uuid())
+  listingId String @map("listing_id")
+  buyerId   String @map("buyer_id")
+  // Claims made together share one, so the seller gets one DM and can export them as one file.
+  batchId   String @map("batch_id")
+
+  // The fee as it stood when they claimed; editing the listing afterwards moves none.
+  feeCents        Int       @map("fee_cents")
+  feePaidAt       DateTime? @map("fee_paid_at") @db.Timestamptz(3)
+  feePaidMarkedBy String?   @map("fee_paid_marked_by")
+  // When the buyer said they'd paid ("Mark paid"), which DMs the seller to check it arrived.
+  // feePaidAt stays the seller's own word that it did.
+  buyerPaidAt     DateTime? @map("buyer_paid_at") @db.Timestamptz(3)
+
+  // WHAT THE SELLER CHECKS OUT WITH: a copy of the profile, or address-book address and card,
+  // the buyer chose. A copy so the buyer's later edits can't change an order mid-checkout and
+  // the seller never reads the buyer's vault itself. "profile" or "address_book".
+  sourceKind  String  @map("source_kind")
+  // "Target · carter - 2" or "Home · Visa ···· 4242", for both sides to recognise it by.
+  sourceLabel String  @map("source_label")
+  // The profile's login email, when it came from a profile. Reference only: the seller checks
+  // out on their own account.
+  email       String?
+
+  firstName      String  @map("first_name")
+  lastName       String  @map("last_name")
+  phone          String?
+  shipLine1      String  @map("ship_line1")
+  shipLine2      String? @map("ship_line2")
+  shipCity       String  @map("ship_city")
+  shipState      String  @map("ship_state")
+  shipPostalCode String  @map("ship_postal_code")
+  shipCountry    String  @default("US") @map("ship_country")
+
+  sameBillingAndShipping Boolean @default(true) @map("same_billing_and_shipping")
+  billFirstName          String? @map("bill_first_name")
+  billLastName           String? @map("bill_last_name")
+  billLine1              String? @map("bill_line1")
+  billLine2              String? @map("bill_line2")
+  billCity               String? @map("bill_city")
+  billState              String? @map("bill_state")
+  billPostalCode         String? @map("bill_postal_code")
+  billCountry            String? @map("bill_country")
+
+  cardBrand    String @map("card_brand")
+  cardLast4    String @map("card_last4")
+  cardExpMonth String @map("card_exp_month")
+  cardExpYear  String @map("card_exp_year")
+  // Write-only envelopes bound to THIS table (entity "market_claim"; card-secrets.ts). Null once
+  // erased -- brand and last four stay, so both sides can still say which card it was.
+  cardNumberEnc String?   @map("card_number_enc")
+  cardCvvEnc    String?   @map("card_cvv_enc")
+  cardErasedAt  DateTime? @map("card_erased_at") @db.Timestamptz(3)
+
+  status         ClaimStatus @default(CLAIMED)
+  orderNumber    String?     @map("order_number")
+  orderedAt      DateTime?   @map("ordered_at") @db.Timestamptz(3)
+  shippedAt      DateTime?   @map("shipped_at") @db.Timestamptz(3)
+  deliveredAt    DateTime?   @map("delivered_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason   String?     @map("cancel_reason")
+  carrier        String?
+  trackingNumber String?     @map("tracking_number")
+  trackingUrl    String?     @map("tracking_url")
+  // From the order emails: Target tells a preorder from an order (Pokémon Center doesn't), and
+  // says when it's due -- "Arrives Thu, Nov 12", "Releases Fri, Dec 11" -- as the latest one put it.
+  preorder       Boolean     @default(false)
+  estimate       String?
+
+  // The seller's mailbox was last read for this claim. Hourly from the bot's tick, or sooner
+  // when someone presses Refresh -- see lib/marketplace/tracking.ts.
+  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  // What that read couldn't settle on its own: "2 order emails could be this one".
+  checkNote     String?   @map("check_note")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  listing MarketListing      @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyer   DiscordMember      @relation("MarketClaimBuyer", fields: [buyerId], references: [discordUserId])
+  events  MarketClaimEvent[]
+
+  @@index([listingId])
+  // One claim per listing that isn't CANCELLED, held by the database itself: a race, a second
+  // press or a bug that slips past the listing's status still can't hand one win to two buyers.
+  // Partial, yet the client lets findUnique({ where: { listingId } }) through -- and that can
+  // return a cancelled claim. Use findFirst with a status filter.
+  @@unique([listingId], map: "market_claims_live_listing_key", where: raw("status <> 'CANCELLED'"))
+  @@index([buyerId, createdAt])
+  @@index([batchId])
+  // The tracking sweep: claims still moving, least recently read first.
+  @@index([status, lastCheckedAt])
+  @@map("market_claims")
+}
+
+// What happened to a claim, in order: claimed, fee paid, ordered, shipped... from the seller,
+// the buyer, or an email. Append-only.
+model MarketClaimEvent {
+  id       String   @id @default(uuid())
+  claimId  String   @map("claim_id")
+  // When it happened: the email's date for one read from mail, otherwise when it was recorded.
+  at       DateTime @db.Timestamptz(3)
+  // "claimed", "fee_paid", "ordered", "shipped", "delivered", "cancelled", "card_changed",
+  // "status", "note".
+  kind     String
+  detail   String?
+  // "buyer", "seller", "email" or "system".
+  source   String
+  // The email's Message-ID, so a second read of the same mailbox never logs it twice. Null for
+  // anything that didn't come from mail; Postgres keeps NULLs distinct, so those never collide.
+  emailMessageId String? @map("email_message_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  claim MarketClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@unique([claimId, emailMessageId])
+  @@index([claimId, at])
+  @@map("market_claim_events")
+}
+
+// A seller's own mailbox, where the order emails for their wins land -- usually the one their
+// winning accounts forward into. Read-only, by IMAP, for one job: confirming each claim's order
+// went through and following it to the door. Same rules as an EmailCredential: the app password
+// is a write-only envelope (entity "seller_mailbox", field "app_password").
+model SellerMailbox {
+  id             String    @id @default(uuid())
+  sellerId       String    @map("seller_id")
+  email          String
+  appPasswordEnc String    @map("app_password_enc")
+  imapHost       String    @map("imap_host")
+  imapPort       Int       @default(993) @map("imap_port")
+  verifiedAt     DateTime? @map("verified_at") @db.Timestamptz(3)
+  lastError      String?   @map("last_error")
+  lastCheckedAt  DateTime? @map("last_checked_at") @db.Timestamptz(3)
+  // How far the reads have got: "<UIDVALIDITY>:<last UID dealt with>", so each read starts
+  // where the last stopped (lib/marketplace/imap-read.ts). Text, as both can pass 2^31.
+  readThrough    String?   @map("read_through")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([sellerId, email])
+  @@map("seller_mailboxes")
 }
 
 // ---------------------------------------------------------------------------

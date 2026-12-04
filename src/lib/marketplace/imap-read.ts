@@ -1,0 +1,371 @@
+import "server-only";
+
+import { connect as tlsConnect } from "node:tls";
+import { isKnownImapHost } from "@/lib/vault/email-providers";
+import { checkDialable, type AddressLookup } from "@/lib/vault/imap-dial-guard";
+
+/**
+ * Reads a seller's retailer mail, read-only: the order emails behind Marketplace tracking.
+ *
+ * WHAT IT DOES: TLS connect, LOGIN, EXAMINE INBOX (read-only: nothing is marked read, moved or
+ * deleted), one SEARCH for mail since a date FROM the retailers, a FETCH of those messages'
+ * From/To/Subject/Date/Message-ID headers, and a FETCH of the whole message for only the ones
+ * the caller picks from those headers -- capped in count and size. Then LOGOUT. It never asks
+ * the server for any other mail, and BODY.PEEK means even the ones it reads stay unread.
+ *
+ * WHERE IT GOT TO: a seller's inbox can take thousands of retailer emails a day -- every
+ * account's sales mail, every order their bots place -- so each read starts where the last one
+ * stopped (`resume`: the inbox's UIDVALIDITY and the last UID dealt with) and works forward,
+ * oldest first. A message is dealt with once its headers ruled it out or its body was
+ * downloaded; whatever the caps leave for later holds the mark back, so nothing is skipped.
+ *
+ * HAND-ROLLED, for the reason vault/imap-check.ts gives: an IMAP library would be the first
+ * non-framework dependency in a path holding a decrypted password. This is that check's reader
+ * grown just enough to receive literals -- the `{1234}` byte counts a FETCH answers with --
+ * which is why it reads bytes rather than text.
+ *
+ * Only to hosts we put there ourselves (isKnownImapHost) and through the same dial guard as the
+ * login check. The socket is injected, so imap-read.test.ts replays a server without a network.
+ */
+
+export type ByteSocket = {
+  write(data: string): void;
+  destroy(): void;
+  on(event: "data", listener: (chunk: Buffer) => void): void;
+  on(event: "error", listener: (error: Error) => void): void;
+  on(event: "close", listener: () => void): void;
+};
+
+export type ByteConnect = (host: string, port: number) => Promise<ByteSocket>;
+
+export type MailHeaders = { uid: number; block: Buffer };
+export type FetchedMessage = { uid: number; raw: Buffer };
+
+export type MailReadFailure = "auth" | "mailbox" | "network";
+/** Everything up to `lastUid` has been dealt with, while the inbox's UIDVALIDITY stays the same. */
+export type MailReadMark = { uidValidity: number; lastUid: number };
+
+export type MailReadResult =
+  | { ok: true; messages: FetchedMessage[]; found: number; mark: MailReadMark | null }
+  | { ok: false; kind: MailReadFailure; detail: string };
+
+export type MailReadOptions = {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  since: Date;
+  /** Substrings of the sender, any of which makes a message worth looking at. */
+  senders: string[];
+  /** From the headers alone, the UIDs worth downloading whole -- most wanted first. */
+  choose: (headers: MailHeaders[]) => number[] | Promise<number[]>;
+  /** Where the last read of this inbox got to: only mail after it is looked at. */
+  resume?: MailReadMark | null;
+  connect?: ByteConnect;
+  resolve?: AddressLookup;
+  timeoutMs?: number;
+  /** The oldest this many matches after the mark are looked at; the rest wait for the next read. */
+  maxHeaders?: number;
+  /** The first this many the caller chose are downloaded; the rest wait for the next read. */
+  maxMessages?: number;
+  maxBytesPerMessage?: number;
+};
+
+const DEFAULT_TIMEOUT_MS = 45_000;
+const DEFAULT_MAX_HEADERS = 2000;
+/** UIDs per FETCH command, so no command line grows past what servers take (8 KB is safe). */
+const UIDS_PER_FETCH = 400;
+const DEFAULT_MAX_MESSAGES = 60;
+const DEFAULT_MAX_BYTES = 300_000;
+/** The whole conversation; a server sending more is cut off. */
+const MAX_SESSION_BYTES = 30_000_000;
+const MAX_LINE = 100_000;
+const MAX_DETAIL = 200;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** IMAP's date: 3-Dec-2026, by UTC day. */
+export function imapDate(date: Date): string {
+  return `${date.getUTCDate()}-${MONTHS[date.getUTCMonth()]}-${date.getUTCFullYear()}`;
+}
+
+function quoted(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+
+/** Server text, safe to store and show: control bytes collapsed, capped. */
+function tidy(line: string): string {
+  const clean = line
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return clean.length > MAX_DETAIL ? `${clean.slice(0, MAX_DETAIL - 1)}…` : clean;
+}
+
+async function defaultConnect(host: string, port: number): Promise<ByteSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = tlsConnect({ host, port, servername: host }, () => resolve(socket));
+    socket.once("error", reject);
+  });
+}
+
+type Response = { text: string; literals: Buffer[] };
+
+function byteReader(socket: ByteSocket, deadline: number) {
+  let head = Buffer.alloc(0);
+  let queued: Buffer[] = [];
+  let queuedBytes = 0;
+  let total = 0;
+  let failure: Error | null = null;
+  let notify: (() => void) | null = null;
+
+  socket.on("data", (chunk) => {
+    total += chunk.length;
+    if (total > MAX_SESSION_BYTES) {
+      failure ??= new Error("The mail server sent more than expected.");
+      socket.destroy();
+    } else {
+      queued.push(chunk);
+      queuedBytes += chunk.length;
+    }
+    notify?.();
+  });
+  socket.on("error", (error) => {
+    failure ??= error;
+    notify?.();
+  });
+  socket.on("close", () => {
+    failure ??= new Error("The mail server closed the connection.");
+    notify?.();
+  });
+
+  function flatten() {
+    if (queued.length === 0) return;
+    head = Buffer.concat([head, ...queued]);
+    queued = [];
+    queuedBytes = 0;
+  }
+
+  async function wait(): Promise<void> {
+    if (failure) throw failure;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("The mail server didn't respond in time.");
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, remaining);
+      timer.unref?.();
+      notify = () => {
+        clearTimeout(timer);
+        notify = null;
+        resolve();
+      };
+    });
+  }
+
+  async function line(): Promise<string> {
+    for (;;) {
+      flatten();
+      const end = head.indexOf("\r\n");
+      if (end !== -1) {
+        const text = head.subarray(0, end).toString("latin1");
+        head = head.subarray(end + 2);
+        return text;
+      }
+      if (head.length > MAX_LINE) throw new Error("The mail server sent a line too long to read.");
+      await wait();
+    }
+  }
+
+  async function bytes(count: number): Promise<Buffer> {
+    for (;;) {
+      if (head.length + queuedBytes >= count) {
+        flatten();
+        const out = Buffer.from(head.subarray(0, count));
+        head = head.subarray(count);
+        return out;
+      }
+      await wait();
+    }
+  }
+
+  /** One whole response: its text, with each literal it carried cut out and kept in order. */
+  async function response(): Promise<Response> {
+    let text = "";
+    const literals: Buffer[] = [];
+    for (;;) {
+      const next = await line();
+      const literal = /\{(\d+)\}$/.exec(next);
+      if (!literal) return { text: text + next, literals };
+      text += `${next.slice(0, literal.index)}{}`;
+      literals.push(await bytes(Number(literal[1])));
+    }
+  }
+
+  return { line, response };
+}
+
+/** The literal (or quoted string) a FETCH response carried for its one body section. */
+function fetchedBody(response: Response): Buffer | null {
+  if (response.literals.length) return response.literals[0];
+  const quotedBody = /BODY\[[^\]]*\](?:<\d+>)? "((?:[^"\\]|\\.)*)"/.exec(response.text);
+  return quotedBody ? Buffer.from(quotedBody[1].replace(/\\(.)/g, "$1"), "latin1") : null;
+}
+
+function fetchedUid(response: Response): number | null {
+  const uid = /^\* \d+ FETCH \(.*?\bUID (\d+)/.exec(response.text);
+  return uid ? Number(uid[1]) : null;
+}
+
+/** 3,4,5,9 -> "3:5,9": a UID set, runs written as ranges. */
+export function uidSet(uids: number[]): string {
+  const sorted = [...new Set(uids)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    parts.push(j > i ? `${sorted[i]}:${sorted[j]}` : String(sorted[i]));
+    i = j;
+  }
+  return parts.join(",");
+}
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** OR FROM "a" (OR FROM "b" FROM "c") -- IMAP's OR takes two keys. */
+function fromAny(senders: string[]): string {
+  const keys = senders.map((s) => `FROM ${quoted(s)}`);
+  return keys.reduceRight((acc, key) => (acc ? `OR ${key} ${acc}` : key), "");
+}
+
+/** Run it. Never throws -- every outcome is a result to store. */
+export async function readRetailerMail(options: MailReadOptions): Promise<MailReadResult> {
+  const { host, port, user, password } = options;
+  if (!isKnownImapHost(host)) {
+    return { ok: false, kind: "network", detail: "That mail server isn't one we read." };
+  }
+  if (options.senders.length === 0) return { ok: true, messages: [], found: 0, mark: options.resume ?? null };
+  const dialable = await checkDialable(host, port, options.resolve);
+  if (!dialable.ok) return { ok: false, kind: "network", detail: dialable.reason };
+
+  const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  let socket: ByteSocket;
+  try {
+    socket = await (options.connect ?? defaultConnect)(host, port);
+  } catch (error) {
+    return { ok: false, kind: "network", detail: tidy((error as Error).message) };
+  }
+
+  try {
+    const reader = byteReader(socket, deadline);
+    let tag = 0;
+    const command = async (text: string, untagged?: (response: Response) => void) => {
+      const id = `r${++tag}`;
+      socket.write(`${id} ${text}\r\n`);
+      for (;;) {
+        const response = await reader.response();
+        if (response.text.startsWith(`${id} `)) {
+          const [, status = "", ...rest] = response.text.split(" ");
+          return { status: status.toUpperCase(), text: tidy(rest.join(" ")) };
+        }
+        // We never send a literal, so the server has no reason to ask for one.
+        if (response.text.startsWith("+")) throw new Error("The mail server asked for something unexpected.");
+        untagged?.(response);
+      }
+    };
+
+    const greeting = await reader.line();
+    if (greeting.startsWith("* BYE")) return { ok: false, kind: "network", detail: tidy(greeting) };
+
+    const login = await command(`LOGIN ${quoted(user)} ${quoted(password)}`);
+    if (login.status !== "OK") {
+      return { ok: false, kind: "auth", detail: login.text || "The mail server refused the login." };
+    }
+    // Cast, so TypeScript doesn't take these for null after the callback that sets them.
+    let uidValidity = null as number | null;
+    let uidNext = null as number | null;
+    const examine = await command("EXAMINE INBOX", (response) => {
+      const validity = /\[UIDVALIDITY (\d+)\]/i.exec(response.text);
+      if (validity) uidValidity = Number(validity[1]);
+      const next = /\[UIDNEXT (\d+)\]/i.exec(response.text);
+      if (next) uidNext = Number(next[1]);
+    });
+    if (examine.status !== "OK") {
+      return { ok: false, kind: "mailbox", detail: examine.text || "Signed in, but the inbox wouldn't open." };
+    }
+
+    // Picking up after the last read -- unless the inbox was rebuilt, which renumbers it.
+    const after = options.resume && uidValidity !== null && options.resume.uidValidity === uidValidity ? options.resume.lastUid : 0;
+    const uids: number[] = [];
+    const search = await command(
+      `UID SEARCH ${after ? `UID ${after + 1}:* ` : ""}SINCE ${imapDate(options.since)} ${fromAny(options.senders)}`,
+      (response) => {
+        if (!response.text.startsWith("* SEARCH")) return;
+        for (const token of response.text.slice("* SEARCH".length).trim().split(/\s+/)) {
+          if (/^\d+$/.test(token)) uids.push(Number(token));
+        }
+      },
+    );
+    if (search.status !== "OK") {
+      return { ok: false, kind: "mailbox", detail: search.text || "The mail server wouldn't search the inbox." };
+    }
+    // "n:*" answers with the last message even when it's below n, so the mark is checked here too.
+    const all = [...new Set(uids)].filter((uid) => uid > after).sort((a, b) => a - b);
+    const looked = all.slice(0, options.maxHeaders ?? DEFAULT_MAX_HEADERS);
+
+    const headers: MailHeaders[] = [];
+    for (const batch of chunks(looked, UIDS_PER_FETCH)) {
+      const fetched = await command(
+        `UID FETCH ${uidSet(batch)} (UID BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])`,
+        (response) => {
+          const uid = fetchedUid(response);
+          const block = fetchedBody(response);
+          if (uid !== null && block) headers.push({ uid, block });
+        },
+      );
+      if (fetched.status !== "OK") {
+        return { ok: false, kind: "mailbox", detail: fetched.text || "The mail server wouldn't send the emails." };
+      }
+    }
+
+    const wanted = new Set(looked);
+    const chosen = [...new Set(await options.choose(headers))].filter((uid) => wanted.has(uid));
+    const taking = chosen.slice(0, options.maxMessages ?? DEFAULT_MAX_MESSAGES);
+
+    const messages: FetchedMessage[] = [];
+    if (taking.length) {
+      const size = options.maxBytesPerMessage ?? DEFAULT_MAX_BYTES;
+      const fetched = await command(`UID FETCH ${uidSet(taking)} (UID BODY.PEEK[]<0.${size}>)`, (response) => {
+        const uid = fetchedUid(response);
+        const raw = fetchedBody(response);
+        if (uid !== null && raw) messages.push({ uid, raw });
+      });
+      if (fetched.status !== "OK") {
+        return { ok: false, kind: "mailbox", detail: fetched.text || "The mail server wouldn't send the emails." };
+      }
+      messages.sort((a, b) => a.uid - b.uid);
+    }
+
+    // Dealt with: everything looked at, up to the first message chosen but not downloaded.
+    const downloaded = new Set(messages.map((m) => m.uid));
+    const waiting = chosen.filter((uid) => !downloaded.has(uid));
+    let lastUid: number;
+    if (waiting.length) lastUid = Math.min(...waiting) - 1;
+    else if (looked.length < all.length) lastUid = looked[looked.length - 1];
+    else lastUid = Math.max(looked[looked.length - 1] ?? 0, uidNext !== null ? uidNext - 1 : 0);
+    const mark = uidValidity !== null ? { uidValidity, lastUid: Math.max(after, lastUid) } : null;
+
+    try {
+      await command("LOGOUT");
+    } catch {
+      /* the mail is already read */
+    }
+    return { ok: true, messages, found: looked.length, mark };
+  } catch (error) {
+    return { ok: false, kind: "network", detail: tidy((error as Error).message) };
+  } finally {
+    socket.destroy();
+  }
+}

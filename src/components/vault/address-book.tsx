@@ -111,12 +111,25 @@ function ErrorLine({ result }: { result: ActionResult | null }) {
   );
 }
 
-function AddressForm({ entry, onDone }: { entry?: SavedAddressSummary; onDone: () => void }) {
+/**
+ * Adding or editing an address. Also the claim dialog's, which saves a typed-in address here
+ * first and then picks it: `onDone` gets the saved id, or nothing on Cancel. `cancelable` is
+ * off where there's nothing to go back to.
+ */
+export function AddressForm({
+  entry,
+  onDone,
+  cancelable = true,
+}: {
+  entry?: SavedAddressSummary;
+  onDone: (savedId?: string) => void;
+  cancelable?: boolean;
+}) {
   const [sameBilling, setSameBilling] = useState(entry?.sameBillingAndShipping ?? true);
   const [state, formAction, pending] = useActionState(
     async (_previous: ActionResult | null, formData: FormData) => {
       const result = await saveSavedAddress(formData);
-      if (result.ok) onDone();
+      if (result.ok) onDone(result.id);
       return result;
     },
     null,
@@ -231,19 +244,30 @@ function AddressForm({ entry, onDone }: { entry?: SavedAddressSummary; onDone: (
         <button type="submit" disabled={pending} className={primary}>
           {pending ? "Saving…" : entry ? "Save address" : "Add address"}
         </button>
-        <button type="button" onClick={onDone} className={quiet}>
-          Cancel
-        </button>
+        {cancelable && (
+          <button type="button" onClick={() => onDone()} className={quiet}>
+            Cancel
+          </button>
+        )}
       </div>
     </form>
   );
 }
 
-function CardForm({ card, onDone }: { card?: SavedCardSummary; onDone: () => void }) {
+/** Adding or editing a card; shared with the claim dialog like AddressForm. */
+export function CardForm({
+  card,
+  onDone,
+  cancelable = true,
+}: {
+  card?: SavedCardSummary;
+  onDone: (savedId?: string) => void;
+  cancelable?: boolean;
+}) {
   const [state, formAction, pending] = useActionState(
     async (_previous: ActionResult | null, formData: FormData) => {
       const result = await saveSavedCard(formData);
-      if (result.ok) onDone();
+      if (result.ok) onDone(result.id);
       return result;
     },
     null,
@@ -324,9 +348,11 @@ function CardForm({ card, onDone }: { card?: SavedCardSummary; onDone: () => voi
         <button type="submit" disabled={pending} className={primary}>
           {pending ? "Saving…" : card ? "Save card" : "Add card"}
         </button>
-        <button type="button" onClick={onDone} className={quiet}>
-          Cancel
-        </button>
+        {cancelable && (
+          <button type="button" onClick={() => onDone()} className={quiet}>
+            Cancel
+          </button>
+        )}
       </div>
     </form>
   );

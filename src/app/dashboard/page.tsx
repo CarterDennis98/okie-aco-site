@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { DropCheckouts } from "@/components/drop-checkouts";
+import { FeeChargeRow } from "@/components/billing/fee-charge-row";
 import { MemberCheckoutList } from "@/components/member-checkout-list";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { Status, StatusDot } from "@/components/ui/status";
@@ -16,7 +17,9 @@ import { FAILURE_CHIP, FAILURE_TONE } from "@/components/vault/failure-styles";
 import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
 import { getPendingChangeCount } from "@/db/queries/admin-vault";
 import { getMemberDropCheckouts } from "@/db/queries/drop-checkouts";
-import { getMemberDashboard } from "@/db/queries/member";
+import { getMemberFees, type FeeRow } from "@/db/queries/fees";
+import { getMemberDashboard, type MemberChargeSummary } from "@/db/queries/member";
+import { getOpenGenCount } from "@/db/queries/services";
 import { getEmailsNeedingAppPassword, getMemberProfiles } from "@/db/queries/vault";
 import { otherPayee, payHint } from "@/lib/billing/payees";
 import { count, plural } from "@/lib/format";
@@ -48,9 +51,11 @@ export default async function DashboardPage() {
   // Full admins and runners both get the admin links; each badge counts only what that admin
   // handles -- the changes waiting on their own bot, and the charges owed to them.
   const showAdmin = hasAdminArea(viewer.adminSites);
-  const [data, profileGroups, needingAppPassword, pendingConfirmation, pendingChanges, drops] =
+  const [data, fees, profileGroups, needingAppPassword, pendingConfirmation, pendingChanges, drops, openGen] =
     await Promise.all([
       getMemberDashboard(viewer.discordUserId),
+      // Generation and Marketplace fees: owed to a person, not billed by /pas.
+      getMemberFees(viewer.discordUserId),
       getMemberProfiles(viewer.discordUserId),
       getEmailsNeedingAppPassword(viewer.discordUserId),
       // Only admins see these badges, and only they pay for the queries.
@@ -60,6 +65,8 @@ export default async function DashboardPage() {
       // per-drop breakdown. This is that breakdown, and it replaces the balance box they
       // could only ever see $0 in.
       viewer.isAdmin ? getMemberDropCheckouts(viewer.discordUserId) : Promise.resolve(null),
+      // Generation requests nobody has claimed: the Services team's badge.
+      viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
     ]);
 
   const allProfiles = profileGroups.flatMap((g) => g.profiles);
@@ -69,11 +76,33 @@ export default async function DashboardPage() {
   const flaggedProfiles = allProfiles.filter((p) => p.failures).length;
   const highRiskProfiles = allProfiles.filter((p) => p.failures?.risk === "high").length;
 
+  // Generation and Marketplace fees still owed -- marked sent or not, like a PAS charge: it's
+  // owed until the person it's owed to says it arrived. Each goes to whoever took it on, so
+  // they're said per person, after the PAS ones, and never counted toward the payment button.
+  const feesOwed = fees.filter((fee) => fee.status !== "paid");
+  const feesOwedByPayee = [...Map.groupBy(feesOwed, (fee) => fee.payeeId)]
+    .map(([payeeId, list]) => ({
+      payeeId,
+      name: list[0].payeeName,
+      cents: list.reduce((sum, fee) => sum + fee.owedCents, 0),
+      kinds: new Set(list.map((fee) => fee.kind)),
+    }))
+    .sort((a, b) => b.cents - a.cents);
+  const owedTotal = data.unpaidTotalCents + feesOwed.reduce((sum, fee) => sum + fee.owedCents, 0);
+  const owedCount = data.unpaidCount + feesOwed.length;
+
   // Who they owe besides the operator. When anyone is, the balance box says how much goes to
-  // whom: one total and one payment button would send Chess's Crunchyroll fees to the
-  // operator. The operator's share keeps its Discord payment link, exactly as before.
-  const owedToOthers = data.owedByPayee.some((entry) => otherPayee(entry.payeeId));
+  // whom: one total and one payment button would send Chess's Crunchyroll fees -- or a
+  // seller's Marketplace fee -- to the operator. The operator's share keeps its Discord
+  // payment link, exactly as before.
+  const owedToOthers = data.owedByPayee.some((entry) => otherPayee(entry.payeeId)) || feesOwed.length > 0;
   const owesOperator = data.owedByPayee.some((entry) => !otherPayee(entry.payeeId));
+
+  // One list, newest first: PAS charges by their drop, fees by the day they became owed.
+  const chargeList: ({ kind: "pas"; date: Date; charge: MemberChargeSummary } | { kind: "fee"; date: Date; fee: FeeRow })[] = [
+    ...data.charges.map((charge) => ({ kind: "pas" as const, date: charge.windowStart, charge })),
+    ...fees.map((fee) => ({ kind: "fee" as const, date: fee.date, fee })),
+  ].sort((a, b) => b.date.getTime() - a.date.getTime());
 
   return (
     <>
@@ -134,6 +163,26 @@ export default async function DashboardPage() {
             <Link href="/dashboard/products" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
               SKUs
             </Link>
+            {/* Raffle wins and PKC invites the team is passing on. Every member's. */}
+            <Link href="/dashboard/marketplace" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
+              Marketplace
+            </Link>
+            {/* The generation-services queue: the Services role (or a full admin) only. */}
+            {viewer.isServices && (
+              <Link href="/dashboard/services" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
+                Services
+                {openGen > 0 && (
+                  <>
+                    <span aria-hidden className={`${COUNT_WARN} absolute -top-0.5 -right-0.5`}>
+                      {openGen > 99 ? "99+" : openGen}
+                    </span>
+                    <span className="sr-only">
+                      , {openGen} request{openGen === 1 ? "" : "s"} waiting to be claimed
+                    </span>
+                  </>
+                )}
+              </Link>
+            )}
             {showAdmin && (
               <>
                 <Link href="/admin/charges" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
@@ -219,12 +268,12 @@ export default async function DashboardPage() {
               {/* Proportional figures, not tabular: equal-width digits make a large
                   standalone number look loose. */}
               <p className="mt-1.5 text-5xl font-bold tracking-tight text-white">
-                {money(data.unpaidTotalCents)}
+                {money(owedTotal)}
               </p>
               <p className="mt-2 text-sm text-[var(--color-muted)]">
-                {data.unpaidCount === 0
+                {owedCount === 0
                   ? "You're all settled up."
-                  : `Across ${data.unpaidCount} unpaid ${plural(data.unpaidCount, "charge")} — see the breakdown below.`}
+                  : `Across ${owedCount} unpaid ${plural(owedCount, "charge")} — see the breakdown below.`}
               </p>
               {owedToOthers && (
                 <ul className="mt-3 space-y-1.5 text-sm text-[var(--color-fg)]">
@@ -244,6 +293,17 @@ export default async function DashboardPage() {
                       </li>
                     );
                   })}
+                  {/* Paid to the person, by the handles on each fee's own page. */}
+                  {feesOwedByPayee.map((entry) => (
+                    <li key={`fee-${entry.payeeId}`}>
+                      <span className="font-semibold text-white tabular-nums">{money(entry.cents)}</span> to{" "}
+                      {entry.name}
+                      <span className="block text-xs text-[var(--color-muted)]">
+                        {[...entry.kinds].map((kind) => (kind === "generation" ? "Generation" : "Marketplace")).join(" and ")}{" "}
+                        — how to pay is on each below.
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               )}
               {/* Credit they can't spend by hand -- the bot takes it off their next fees -- so
@@ -263,7 +323,7 @@ export default async function DashboardPage() {
               )}
             </div>
 
-            {data.unpaidCount > 0 ? (
+            {owedCount > 0 ? (
               // The operator's payment channel, and only for what is owed to the operator.
               // A member who owes nobody but Chess has his handles on the left instead.
               owesOperator &&
@@ -314,13 +374,16 @@ export default async function DashboardPage() {
             Charges
           </h2>
 
-          {data.charges.length === 0 ? (
+          {chargeList.length === 0 ? (
             <p className={`${PANEL} px-5 py-10 text-center text-sm text-[var(--color-muted)]`}>
-              No charges yet. Fees appear here after a drop is billed.
+              No charges yet. Drop, Generation and Marketplace fees show up here.
             </p>
           ) : (
             <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
-              {data.charges.map((charge) => (
+              {chargeList.map((item) => {
+                if (item.kind === "fee") return <FeeChargeRow key={`${item.fee.kind}-${item.fee.id}`} fee={item.fee} />;
+                const { charge } = item;
+                return (
                 <li key={charge.id}>
                   {/* `group` so the chevron can respond to a hover anywhere on the row,
                       not just on itself. */}
@@ -405,7 +468,8 @@ export default async function DashboardPage() {
                     </div>
                   </Link>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>

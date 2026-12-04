@@ -1,0 +1,468 @@
+/**
+ * Order tracking from the seller's inbox, against the real database and a scripted mail server.
+ *
+ * The properties with something behind them: a claim follows its own order and no one else's;
+ * an email is used once, however many times the inbox is read, and the inbox is read on from
+ * where the last read stopped; the buyer gets one DM per step, not one per email, and hears
+ * about a delay, a new release date and a preorder's coming charge; a preorder is Target's word
+ * only, never Pokémon Center's; a jigged address still matches; a cancellation the retailer
+ * announces goes to the seller and doesn't cancel anything by itself; a refused password is
+ * recorded where the seller sees it; Refresh works for the claim's two sides only, once per
+ * five minutes; and a mailbox password is tested before it's kept, and kept encrypted.
+ *
+ * The emails follow real Target and Pokémon Center ones (tests/marketplace/emails.ts).
+ *
+ * Faked: who is signed in, Next's cache, the #marketplace posts, the mail server (via the
+ * reader's injected socket) and the login check. DMs go nowhere (DISCORD_BOT_TOKEN cleared).
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as tick } from "@/app/api/bot/tick/route";
+import { prisma } from "@/db/client";
+import type { ByteConnect } from "@/lib/marketplace/imap-read";
+import {
+  checkMyMailbox,
+  refreshClaimTracking,
+  removeSellerMailbox,
+  saveSellerMailbox,
+} from "@/lib/marketplace/mailbox-actions";
+import { checkSellerMail, MAILBOX_BINDING } from "@/lib/marketplace/tracking";
+import { sealCard } from "@/lib/vault/card-secrets";
+import { decrypt, encrypt } from "@/lib/vault/crypto";
+import {
+  pokemonCenterDelivered,
+  pokemonCenterPlaced,
+  pokemonCenterShipped,
+  retailerEmail,
+  targetCancelled,
+  targetDelayed,
+  targetPaymentSoon,
+  targetPlaced,
+  targetReleaseMoved,
+  targetShipping,
+} from "../../../tests/marketplace/emails";
+import { fakeImap, type FakeMessage } from "../../../tests/marketplace/fake-imap";
+
+type FakeViewer = { discordUserId: string; displayName: string; isAdmin: boolean; isTeam: boolean; isServices: boolean };
+const asking = vi.hoisted(() => ({ viewer: null as unknown as FakeViewer }));
+vi.mock("@/lib/auth/guard", () => ({
+  requireMember: async () => asking.viewer,
+  currentViewer: async () => asking.viewer,
+  requireTeam: async () => {
+    if (!asking.viewer.isTeam) throw new Error("NEXT_NOT_FOUND");
+    return asking.viewer;
+  },
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+const posts = vi.hoisted(() => ({ sent: [] as string[] }));
+vi.mock("@/lib/discord/webhook", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/discord/webhook")>()),
+  postWebhook: async (_url: string | undefined, payload: { content?: string }) => {
+    posts.sent.push(payload.content ?? "");
+    return true;
+  },
+}));
+// The mail server: whatever the test last scripted, for every read -- the actions included.
+const mail = vi.hoisted(() => ({ connect: null as ByteConnect | null }));
+vi.mock("@/lib/marketplace/imap-read", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/marketplace/imap-read")>();
+  return {
+    ...real,
+    readRetailerMail: (options: Parameters<typeof real.readRetailerMail>[0]) =>
+      real.readRetailerMail({ ...options, connect: options.connect ?? mail.connect ?? undefined, timeoutMs: 2000 }),
+  };
+});
+const login = vi.hoisted(() => ({ ok: true }));
+vi.mock("@/lib/vault/imap-check", () => ({
+  checkImapLogin: async () =>
+    login.ok
+      ? { ok: true, greeting: "* OK" }
+      : { ok: false, kind: "auth", detail: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)" },
+}));
+
+const canRun = Boolean(process.env.DATABASE_URL && process.env.VAULT_KEY_ACTIVE);
+
+const SELLER = "999900000000001401";
+const BUYER = "999900000000001402";
+const OUTSIDER = "999900000000001403";
+const IDS = [SELLER, BUYER, OUTSIDER];
+const PREFIX = "track-spec-";
+const people: Record<string, FakeViewer> = {
+  [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isTeam: true, isServices: false },
+  [BUYER]: { discordUserId: BUYER, displayName: "bea", isAdmin: false, isTeam: false, isServices: false },
+  [OUTSIDER]: { discordUserId: OUTSIDER, displayName: "nobody", isAdmin: false, isTeam: false, isServices: false },
+};
+const as = (id: string) => (asking.viewer = people[id]);
+const savedToken = process.env.DISCORD_BOT_TOKEN;
+const savedIngest = process.env.BOT_INGEST_TOKEN;
+
+const BATCH = "6f1d2a4e-0c39-4c55-9a41-6e2f3b7d8a01";
+const PREORDER_BATCH = "7a2e3b5f-1d4a-4c66-8b52-7f3c4e8d9b12";
+const PKC_BATCH = "8b3f4c60-2e5b-4d77-9c63-8a4d5f9eac23";
+const claims = { first: "", second: "", third: "", preorder: "", pokemon: "" };
+
+/** An email's Date header a few minutes after the claims were made. */
+const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toUTCString();
+
+async function cleanup() {
+  await prisma.marketListing.deleteMany({ where: { sellerId: { in: IDS } } });
+  await prisma.sellerMailbox.deleteMany({ where: { sellerId: { in: IDS } } });
+  await prisma.discordDm.deleteMany({ where: { recipientId: { in: IDS } } });
+  await prisma.discordMember.deleteMany({ where: { discordUserId: { in: IDS } } });
+}
+
+async function listingAndClaim(accountEmail: string | null, over: Record<string, unknown> = {}, listingOver: Record<string, unknown> = {}) {
+  const listing = await prisma.marketListing.create({
+    data: {
+      sellerId: SELLER,
+      siteKey: "target",
+      name: `${PREFIX}Prismatic ETB`,
+      qty: 2,
+      priceCents: 4999,
+      feeCents: 2500,
+      deadline: new Date(Date.now() + 86_400_000),
+      batchId: "a3c1e6f0-55b2-4f7e-8d10-0b1f2c3d4e5f",
+      accountEmail,
+      status: "CLAIMED",
+      ...listingOver,
+    },
+  });
+  const claim = await prisma.marketClaim.create({
+    data: {
+      listingId: listing.id,
+      buyerId: BUYER,
+      batchId: BATCH,
+      feeCents: 2500,
+      sourceKind: "profile",
+      sourceLabel: "Target · bea - 1",
+      firstName: "Bea",
+      lastName: "Buyer",
+      shipLine1: "1 Main St",
+      shipCity: "Tulsa",
+      shipState: "OK",
+      shipPostalCode: "74103",
+      cardBrand: "visa",
+      cardLast4: "4242",
+      cardExpMonth: "12",
+      cardExpYear: "2030",
+      ...sealCard("4242424242424242", "123", "market_claim"),
+      ...over,
+    },
+  });
+  return claim.id;
+}
+
+function serve(messages: FakeMessage[], script: { login?: "ok" | "no" } = {}) {
+  const server = fakeImap({ messages, ...script });
+  mail.connect = server.connect;
+  return server;
+}
+
+// Hide My Email delivers each to the winning account's own relay address.
+const relay = (address: string) => `Hide My Email <${address}>`;
+const order1 = () => targetPlaced({ order: "102003900000101", to: relay("w1@icloud.com"), messageId: "<c1@oe.target.com>", date: soon(2) });
+const order2 = () => targetPlaced({ order: "102003900000102", to: relay("w2@icloud.com"), messageId: "<c2@oe.target.com>", date: soon(3) });
+const shipped1 = () =>
+  targetShipping({ order: "102003900000101", tracking: "770000000101", to: relay("w1@icloud.com"), messageId: "<s1@oe.target.com>", date: soon(30) });
+// The seller's own shopping: their address, sent to their own account.
+const personal = () =>
+  targetPlaced({
+    order: "102003900000999",
+    to: "seller@gmail.com",
+    shipTo: { name: "Chess Seller", line1: "9 Oak St", city: "Norman", state: "OK", zip: "73069" },
+    messageId: "<p1@oe.target.com>",
+    date: soon(4),
+  });
+const sale = () => retailerEmail({ subject: "Weekly ad: toys on sale", html: "<p>Deals</p>", messageId: "<ad@em.target.com>", date: soon(5) });
+
+describe.skipIf(!canRun)("order tracking", () => {
+  beforeAll(async () => {
+    delete process.env.DISCORD_BOT_TOKEN;
+    process.env.BOT_INGEST_TOKEN = "test-ingest-token";
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("no network in tests");
+    });
+    await cleanup();
+    await prisma.discordMember.createMany({
+      data: IDS.map((discordUserId) => ({ discordUserId, username: `${PREFIX}${discordUserId.slice(-3)}`, roles: [] })),
+    });
+    await prisma.sellerMailbox.create({
+      data: {
+        sellerId: SELLER,
+        email: "seller@gmail.com",
+        appPasswordEnc: encrypt("abcdefghijklmnop", MAILBOX_BINDING),
+        imapHost: "imap.gmail.com",
+      },
+    });
+    claims.first = await listingAndClaim("w1@icloud.com");
+    claims.second = await listingAndClaim("w2@icloud.com");
+  });
+
+  beforeEach(() => {
+    posts.sent = [];
+    login.ok = true;
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    if (savedToken !== undefined) process.env.DISCORD_BOT_TOKEN = savedToken;
+    if (savedIngest !== undefined) process.env.BOT_INGEST_TOKEN = savedIngest;
+    else delete process.env.BOT_INGEST_TOKEN;
+    vi.unstubAllGlobals();
+    await prisma.$disconnect();
+  });
+
+  it("moves each claim along from its own order emails, and tells the buyer once per step", async () => {
+    serve([
+      { uid: 1, raw: order1() },
+      { uid: 2, raw: order2() },
+      { uid: 3, raw: personal() },
+      { uid: 4, raw: sale() },
+      { uid: 5, raw: shipped1() },
+    ]);
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 4, updated: 3 });
+
+    const first = await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.first } });
+    expect(first).toMatchObject({
+      status: "SHIPPED",
+      orderNumber: "102003900000101",
+      carrier: "FedEx",
+      trackingNumber: "770000000101",
+      preorder: false,
+      estimate: "Arrives Tue, Dec 8",
+      cardNumberEnc: null,
+      cardCvvEnc: null,
+      checkNote: null,
+    });
+    expect(first.orderedAt!.getTime()).toBeLessThan(first.shippedAt!.getTime());
+    expect(first.lastCheckedAt).not.toBeNull();
+    const second = await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.second } });
+    expect(second).toMatchObject({ status: "ORDERED", orderNumber: "102003900000102", cardNumberEnc: null });
+
+    const events = await prisma.marketClaimEvent.findMany({ where: { claimId: claims.first }, orderBy: { at: "asc" } });
+    expect(events.map((e) => [e.kind, e.source, e.emailMessageId])).toEqual([
+      ["ordered", "email", "<c1@oe.target.com>"],
+      ["shipped", "email", "<s1@oe.target.com>"],
+    ]);
+    expect(events[1].detail).toContain("FedEx 770000000101");
+
+    const dms = await prisma.discordDm.findMany({ where: { recipientId: BUYER }, orderBy: { kind: "asc" } });
+    expect(dms.map((d) => [d.kind, d.entityId])).toEqual([
+      ["market_ordered", BATCH],
+      ["market_shipped", BATCH],
+    ]);
+    expect(dms[1].content).toContain("Track it: <https://www.fedex.com/fedextrack/?trknbr=770000000101>");
+
+    const mailbox = await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } });
+    expect(mailbox.lastError).toBeNull();
+    expect(mailbox.verifiedAt).not.toBeNull();
+    // UIDVALIDITY 3, and everything up to UID 5 dealt with.
+    expect(mailbox.readThrough).toBe("3:5");
+  });
+
+  it("reads on from where it stopped: no email is looked at twice, matched or not", async () => {
+    const server = serve([
+      { uid: 1, raw: order1() },
+      { uid: 2, raw: order2() },
+      { uid: 3, raw: personal() },
+      { uid: 4, raw: sale() },
+      { uid: 5, raw: shipped1() },
+    ]);
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 0, updated: 0 });
+    expect(server.commands()[2]).toMatch(/^r3 UID SEARCH UID 6:\* SINCE /);
+    expect(server.commands().some((command) => command.includes("UID FETCH"))).toBe(false);
+    expect(await prisma.marketClaimEvent.count({ where: { claimId: { in: [claims.first, claims.second] } } })).toBe(3);
+    expect(await prisma.discordDm.count({ where: { recipientId: BUYER } })).toBe(2);
+  });
+
+  it("tells the seller when the retailer cancels an order, and leaves the claim to them", async () => {
+    claims.third = await listingAndClaim("w3@icloud.com", {
+      status: "ORDERED",
+      orderNumber: "102003900000103",
+      cardNumberEnc: null,
+      cardCvvEnc: null,
+      cardErasedAt: new Date(),
+    });
+    const cancel = targetCancelled({ order: "102003900000103", to: relay("w3@icloud.com"), messageId: "<x3@oe.target.com>", date: soon(40) });
+    serve([{ uid: 6, raw: cancel }]);
+    expect(await checkSellerMail(SELLER)).toMatchObject({ ok: true, updated: 1 });
+
+    const third = await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.third } });
+    expect(third.status).toBe("ORDERED");
+    expect(third.checkNote).toContain("Target says this order was cancelled");
+    expect(await prisma.discordDm.count({ where: { recipientId: SELLER, kind: "market_order_cancelled", entityId: claims.third } })).toBe(1);
+
+    // The next read doesn't download it again, and the note stays until the seller acts.
+    serve([{ uid: 6, raw: cancel }]);
+    expect(await checkSellerMail(SELLER)).toMatchObject({ ok: true, updated: 0 });
+    expect((await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.third } })).checkNote).toContain("cancelled");
+    expect(await prisma.discordDm.count({ where: { recipientId: SELLER, kind: "market_order_cancelled" } })).toBe(1);
+  });
+
+  it("follows a Target preorder: its release date, a delay on another order, then the coming charge", async () => {
+    claims.preorder = await listingAndClaim("w5@icloud.com", { batchId: PREORDER_BATCH });
+    serve([
+      { uid: 7, raw: targetPlaced({ order: "102003900000105", preorder: true, to: relay("w5@icloud.com"), messageId: "<pre1@oe.target.com>", date: soon(50) }) },
+      { uid: 8, raw: targetReleaseMoved({ order: "102003900000105", to: relay("w5@icloud.com"), messageId: "<pre2@oe.target.com>", date: soon(51) }) },
+      // Claim two's order, by its number: the subject only gives the last four digits.
+      { uid: 9, raw: targetDelayed({ order: "102003900000102", to: relay("w2@icloud.com"), messageId: "<late2@oe.target.com>", date: soon(52) }) },
+    ]);
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 3 });
+
+    expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.preorder } })).toMatchObject({
+      status: "ORDERED",
+      orderNumber: "102003900000105",
+      preorder: true,
+      estimate: "Releases Fri, Dec 18",
+    });
+    const events = await prisma.marketClaimEvent.findMany({ where: { claimId: claims.preorder }, orderBy: { at: "asc" } });
+    expect(events.map((e) => e.kind)).toEqual(["preordered", "release_moved"]);
+    expect(events[1].detail).toContain("Releases Fri, Dec 18");
+
+    const preorderDms = await prisma.discordDm.findMany({ where: { recipientId: BUYER, entityId: PREORDER_BATCH }, orderBy: { kind: "asc" } });
+    expect(preorderDms.map((d) => d.kind)).toEqual(["market_ordered", "market_release_moved"]);
+    expect(preorderDms[0].content).toContain("was preordered**");
+    expect(preorderDms[0].content).toContain("Target charges the card about a week before it releases");
+    expect(preorderDms[1].content).toContain("it's now Fri, Dec 18");
+
+    expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.second } })).toMatchObject({
+      status: "ORDERED",
+      preorder: false,
+      estimate: "Arrives Thu, Dec 17",
+    });
+    const late = await prisma.discordDm.findMany({ where: { recipientId: BUYER, kind: "market_delayed" } });
+    expect(late.map((d) => d.entityId)).toEqual([BATCH]);
+    expect(late[0].content).toContain("may arrive late** — the new estimate is Thu, Dec 17.");
+
+    serve([{ uid: 10, raw: targetPaymentSoon({ order: "102003900000105", to: relay("w5@icloud.com"), messageId: "<pre3@oe.target.com>", date: soon(53) }) }]);
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 1, updated: 1 });
+    expect((await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.preorder } })).estimate).toBe("Releases Dec 18, 2026");
+    const charge = await prisma.discordDm.findFirstOrThrow({ where: { recipientId: BUYER, kind: "market_payment_soon" } });
+    expect(charge.entityId).toBe(PREORDER_BATCH);
+    expect(charge.content).toContain(`Card trouble? Tell <@${SELLER}> now.`);
+  });
+
+  it("follows a Pokémon Center order to a jigged address, and never calls it a preorder", async () => {
+    const jigged = { name: "Bea Buyer", line1: "Kgu 4410m Elm Street", city: "Tulsa", state: "OK", zip: "74103" };
+    claims.pokemon = await listingAndClaim(null, { batchId: PKC_BATCH, shipLine1: jigged.line1 }, { siteKey: "pokemon-center" });
+    serve([
+      // Through Hide My Email, to an account no listing names: matched by the ship-to.
+      { uid: 11, raw: pokemonCenterPlaced({ order: "P0040000201", shipTo: jigged, to: relay("pk1@icloud.com"), messageId: "<pkc1@em.pokemon.com>", date: soon(60) }) },
+      { uid: 12, raw: pokemonCenterShipped({ order: "P0040000201", tracking: "770000000201", shipTo: jigged, messageId: "<pkc2@em.pokemon.com>", date: soon(61) }) },
+      // Narvar's notice has the address but no last name: it goes by the order number.
+      { uid: 13, raw: pokemonCenterDelivered({ order: "P0040000201", shipTo: jigged, messageId: "<pkc3@narvar.com>", date: soon(62) }) },
+    ]);
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 3 });
+
+    expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.pokemon } })).toMatchObject({
+      status: "DELIVERED",
+      orderNumber: "P0040000201",
+      carrier: "FedEx",
+      trackingNumber: "770000000201",
+      preorder: false,
+      estimate: null,
+    });
+    const dms = await prisma.discordDm.findMany({ where: { recipientId: BUYER, entityId: PKC_BATCH } });
+    expect(dms.map((d) => d.kind)).toEqual(["market_delivered"]);
+    expect(dms[0].content).toContain("Pokémon Center");
+    expect((await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } })).readThrough).toBe("3:13");
+  });
+
+  it("records a refused password on the mailbox, where the seller sees it", async () => {
+    serve([], { login: "no" });
+    expect(await checkSellerMail(SELLER)).toMatchObject({ ok: false, kind: "auth" });
+    const mailbox = await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } });
+    expect(mailbox).toMatchObject({ lastError: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)", verifiedAt: null });
+  });
+
+  it("lets the claim's two sides refresh it, once every five minutes", async () => {
+    serve([]);
+    await prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { lastCheckedAt: new Date(Date.now() - 10 * 60_000) } });
+
+    as(OUTSIDER);
+    expect(await refreshClaimTracking({ claimBatchId: BATCH })).toMatchObject({ ok: false, error: expect.stringContaining("isn't yours") });
+    as(BUYER);
+    expect(await refreshClaimTracking({ claimBatchId: BATCH })).toEqual({ ok: true, message: "Read the order emails — nothing new." });
+    expect(await refreshClaimTracking({ claimBatchId: BATCH })).toEqual({
+      ok: false,
+      error: "Just checked. Try again in 5 minutes.",
+    });
+    as(SELLER);
+    expect(await checkMyMailbox()).toMatchObject({ ok: false, error: expect.stringContaining("Just checked") });
+  });
+
+  it("tests a mailbox password before keeping it, and keeps it encrypted", async () => {
+    as(BUYER);
+    await expect(saveSellerMailbox({ email: "bea@gmail.com", appPassword: "abcd efgh ijkl mnop" })).rejects.toThrow("NEXT_NOT_FOUND");
+
+    as(SELLER);
+    login.ok = false;
+    expect(await saveSellerMailbox({ email: "new@gmail.com", appPassword: "wrongwrongwrong1" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("Gmail refused that app password"),
+    });
+    expect(await prisma.sellerMailbox.findFirst({ where: { sellerId: SELLER, email: "new@gmail.com" } })).toBeNull();
+    expect(await saveSellerMailbox({ email: "not-an-address", appPassword: "abcdefghijklmnop" })).toMatchObject({ ok: false });
+    expect(await saveSellerMailbox({ email: "new@gmail.com", appPassword: "hunter2" })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("app password"),
+    });
+
+    login.ok = true;
+    expect(await saveSellerMailbox({ email: "New@Gmail.com", appPassword: "abcd efgh ijkl mnop" })).toMatchObject({ ok: true });
+    const rows = await prisma.sellerMailbox.findMany({ where: { sellerId: SELLER } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ email: "new@gmail.com", imapHost: "imap.gmail.com", imapPort: 993, lastError: null });
+    expect(rows[0].appPasswordEnc).not.toContain("abcdefghijklmnop");
+    expect(decrypt(rows[0].appPasswordEnc, MAILBOX_BINDING)).toBe("abcdefghijklmnop");
+
+    expect(await removeSellerMailbox()).toMatchObject({ ok: true });
+    expect(await prisma.sellerMailbox.count({ where: { sellerId: SELLER } })).toBe(0);
+    as(BUYER);
+    expect(await refreshClaimTracking({ claimBatchId: BATCH })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("hasn't connected"),
+    });
+  });
+
+  it("winds the clock: one last call per closing batch, and stale cards erased", async () => {
+    const request = (token: string) =>
+      new Request("http://localhost/api/bot/tick", { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    expect((await tick(request("wrong"))).status).toBe(401);
+
+    const closing = new Date(Date.now() + 30 * 60_000);
+    await prisma.marketListing.createMany({
+      data: [1, 2].map(() => ({
+        sellerId: SELLER,
+        siteKey: "target",
+        name: `${PREFIX}Booster Bundle`,
+        qty: 1,
+        priceCents: 2999,
+        feeCents: 1000,
+        deadline: closing,
+        batchId: "0d9c8b7a-6f5e-4d3c-8b2a-1f0e9d8c7b6a",
+      })),
+    });
+    const stale = await listingAndClaim("w4@icloud.com", { createdAt: new Date(Date.now() - 15 * 86_400_000) });
+
+    // The tick sweeps the whole database, so its counts take in anything else closing or gone
+    // stale -- another test file's rows, or the local demo data -- and this checks its own rows.
+    const ours = (post: string) => post.includes("Last call") && post.includes(`${PREFIX}Booster Bundle`);
+    const response = await tick(request("test-ingest-token"));
+    expect(response.status).toBe(200);
+    const swept = await response.json();
+    expect(swept.lastCall).toBeGreaterThanOrEqual(1);
+    expect(swept.cardsErased).toBeGreaterThanOrEqual(1);
+    expect(posts.sent.filter(ours)).toHaveLength(1);
+    expect(posts.sent.find(ours)).toContain("2 wins of");
+
+    const erased = await prisma.marketClaim.findUniqueOrThrow({ where: { id: stale } });
+    expect(erased).toMatchObject({ status: "CLAIMED", cardNumberEnc: null, cardCvvEnc: null });
+    expect(await prisma.marketClaimEvent.count({ where: { claimId: stale, kind: "card_erased" } })).toBe(1);
+
+    // Once each: a second tick neither warns again nor erases again.
+    posts.sent = [];
+    expect((await tick(request("test-ingest-token"))).status).toBe(200);
+    expect(posts.sent.filter(ours)).toEqual([]);
+    expect(await prisma.marketClaimEvent.count({ where: { claimId: stale, kind: "card_erased" } })).toBe(1);
+  });
+});

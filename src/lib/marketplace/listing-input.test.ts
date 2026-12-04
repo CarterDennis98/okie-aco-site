@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import {
+  parseListingInput,
+  parseListingTerms,
+  productTitle,
+  type ListingFields,
+} from "@/lib/marketplace/listing-input";
+import { toZonedInput } from "@/lib/raffles/time";
+
+const NOW = new Date("2026-12-03T18:00:00Z");
+const hours = (n: number) => toZonedInput(new Date(NOW.getTime() + n * 3_600_000));
+
+function fields(patch: Partial<ListingFields> = {}): ListingFields {
+  return {
+    site: "target",
+    name: "  Pokémon TCG: Prismatic   Evolutions Elite Trainer Box ",
+    setName: "",
+    sku: "",
+    url: "https://www.target.com/p/pokemon-prismatic-etb/-/A-93954435",
+    imageUrl: "",
+    qty: "2",
+    price: "$49.99",
+    fee: "25",
+    deadline: hours(24),
+    note: "",
+    count: "3",
+    accounts: "",
+    ...patch,
+  };
+}
+
+describe("parseListingInput", () => {
+  it("reads a listing, taking the SKU from a Target link", () => {
+    const result = parseListingInput(fields(), NOW);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        siteKey: "target",
+        name: "Pokémon TCG: Prismatic Evolutions Elite Trainer Box",
+        sku: "93954435",
+        qty: 2,
+        priceCents: 4999,
+        feeCents: 2500,
+        accounts: [null, null, null],
+      },
+    });
+  });
+
+  it("makes one listing per winning account, each once", () => {
+    const result = parseListingInput(
+      fields({ accounts: "Win1@icloud.com\nwin2@icloud.com\nwin1@icloud.com", count: "9" }),
+      NOW,
+    );
+    expect(result.ok && result.value.accounts).toEqual(["win1@icloud.com", "win2@icloud.com"]);
+    expect(parseListingInput(fields({ accounts: "win1@icloud.com\nnot-an-email" }), NOW)).toMatchObject({ ok: false });
+  });
+
+  it("keeps the link to the retailer the win is on", () => {
+    expect(parseListingTerms(fields({ url: "https://evil.example.com/p/x" }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingTerms(fields({ url: "http://www.target.com/p/x/-/A-1234567" }), NOW)).toMatchObject({ ok: false });
+    expect(
+      parseListingTerms(
+        fields({ site: "pokemon-center", url: "https://www.pokemoncenter.com/product/10-10425-120", sku: "10-10425-120" }),
+        NOW,
+      ),
+    ).toMatchObject({ ok: true, value: { siteKey: "pokemon-center", sku: "10-10425-120" } });
+    expect(parseListingTerms(fields({ site: "walmart" }), NOW)).toMatchObject({ ok: false });
+  });
+
+  it("wants a real price, fee and deadline", () => {
+    expect(parseListingTerms(fields({ price: "" }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingTerms(fields({ fee: "0" }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingTerms(fields({ qty: "11" }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingTerms(fields({ deadline: hours(0.1) }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingTerms(fields({ deadline: hours(24 * 31) }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingTerms(fields({ deadline: "tomorrow" }), NOW)).toMatchObject({ ok: false });
+  });
+
+  it("caps a bulk post", () => {
+    expect(parseListingInput(fields({ count: "51" }), NOW)).toMatchObject({ ok: false });
+    expect(parseListingInput(fields({ count: "50" }), NOW)).toMatchObject({ ok: true });
+    expect(parseListingInput(fields({ count: "" }), NOW)).toMatchObject({ ok: true, value: { accounts: [null] } });
+  });
+
+  it("keeps the product's set, when there is one", () => {
+    expect(parseListingTerms(fields({ name: "ETB", setName: "  30th   Celebration " }), NOW)).toMatchObject({
+      ok: true,
+      value: { name: "ETB", setName: "30th Celebration" },
+    });
+    expect(parseListingTerms(fields({ setName: "  " }), NOW)).toMatchObject({ ok: true, value: { setName: null } });
+    expect(parseListingTerms(fields({ setName: "x".repeat(81) }), NOW)).toMatchObject({ ok: false });
+  });
+});
+
+describe("productTitle", () => {
+  it("puts the set before the name", () => {
+    expect(productTitle({ name: "ETB", setName: "30th Celebration" })).toBe("30th Celebration ETB");
+    expect(productTitle({ name: "ETB", setName: null })).toBe("ETB");
+    expect(productTitle({ name: "ETB" })).toBe("ETB");
+  });
+
+  it("doesn't say the set twice", () => {
+    expect(productTitle({ name: "Prismatic Evolutions ETB", setName: "prismatic evolutions" })).toBe(
+      "Prismatic Evolutions ETB",
+    );
+    expect(productTitle({ name: "Pokemon TCG: Pokémon 151 Booster Bundle", setName: "Pokémon 151" })).toBe(
+      "Pokemon TCG: Pokémon 151 Booster Bundle",
+    );
+  });
+});

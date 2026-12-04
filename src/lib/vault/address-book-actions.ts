@@ -23,6 +23,9 @@ import {
 } from "@/lib/vault/profile-input";
 import type { ActionResult } from "@/lib/vault/actions";
 
+/** A saved entry's id, new or edited: the claim dialog picks one the moment it's added. */
+export type SaveEntryResult = { ok: true; id: string } | { ok: false; error: string };
+
 /**
  * Every write to the address book. See SavedAddress and SavedCard in the schema.
  *
@@ -41,13 +44,14 @@ import type { ActionResult } from "@/lib/vault/actions";
 
 const PAGE = "/dashboard/profiles";
 
-export async function saveSavedAddress(form: FormData): Promise<ActionResult> {
+export async function saveSavedAddress(form: FormData): Promise<SaveEntryResult> {
   const viewer = await requireMember();
   const addressId = text(form, "addressId");
 
   const problem = validateAddressForm(form);
   if (problem) return { ok: false, error: problem };
   const data = { ...addressFieldsFromForm(form), label: cleanLabel(text(form, "label")) };
+  let savedId = addressId;
 
   try {
     if (!addressId) {
@@ -60,7 +64,11 @@ export async function saveSavedAddress(form: FormData): Promise<ActionResult> {
           error: `Your address book holds ${MAX_SAVED_ADDRESSES} addresses. Remove one to add another.`,
         };
       }
-      await prisma.savedAddress.create({ data: { ...data, discordUserId: viewer.discordUserId } });
+      const created = await prisma.savedAddress.create({
+        data: { ...data, discordUserId: viewer.discordUserId },
+        select: { id: true },
+      });
+      savedId = created.id;
     } else {
       const { count } = await prisma.savedAddress.updateMany({
         where: { id: addressId, discordUserId: viewer.discordUserId },
@@ -78,7 +86,7 @@ export async function saveSavedAddress(form: FormData): Promise<ActionResult> {
   }
 
   revalidatePath(PAGE);
-  return { ok: true };
+  return { ok: true, id: savedId };
 }
 
 export async function deleteSavedAddress(form: FormData): Promise<ActionResult> {
@@ -97,7 +105,7 @@ export async function deleteSavedAddress(form: FormData): Promise<ActionResult> 
  * with a new date -- or replace the number, which then needs its security code, exactly as on a
  * profile.
  */
-export async function saveSavedCard(form: FormData): Promise<ActionResult> {
+export async function saveSavedCard(form: FormData): Promise<SaveEntryResult> {
   const viewer = await requireMember();
   const cardId = text(form, "cardId");
 
@@ -107,6 +115,7 @@ export async function saveSavedCard(form: FormData): Promise<ActionResult> {
   const pan = normalizePan(text(form, "cardNumber"));
   const { month, year } = normalizeExpiry(text(form, "cardExpMonth"), text(form, "cardExpYear"));
   const label = cleanLabel(text(form, "label"));
+  let savedId = cardId;
 
   try {
     // Sealed for the book's own columns, never a profile's. See card-secrets.ts.
@@ -139,7 +148,7 @@ export async function saveSavedCard(form: FormData): Promise<ActionResult> {
           error: `That card is already in your address book as ${cardTitle(twin)}.`,
         };
       }
-      await prisma.savedCard.create({
+      const created = await prisma.savedCard.create({
         data: {
           ...number!,
           label,
@@ -147,7 +156,9 @@ export async function saveSavedCard(form: FormData): Promise<ActionResult> {
           cardExpYear: year,
           discordUserId: viewer.discordUserId,
         },
+        select: { id: true },
       });
+      savedId = created.id;
     } else {
       const { count } = await prisma.savedCard.updateMany({
         where: { id: cardId, discordUserId: viewer.discordUserId },
@@ -164,7 +175,7 @@ export async function saveSavedCard(form: FormData): Promise<ActionResult> {
   }
 
   revalidatePath(PAGE);
-  return { ok: true };
+  return { ok: true, id: savedId };
 }
 
 export async function deleteSavedCard(form: FormData): Promise<ActionResult> {

@@ -2,11 +2,19 @@ import Link from "next/link";
 import { AddressBook } from "@/components/vault/address-book";
 import { EmailCredentials } from "@/components/vault/email-credentials";
 import { ImportProfiles } from "@/components/vault/import-profiles";
+import { GenerationServices } from "@/components/services/generation-services";
 import { SiteSwitcher } from "@/components/vault/site-switcher";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { PANEL } from "@/components/ui/styles";
 import { getAddressBook } from "@/db/queries/address-book";
 import { getProfileActivity } from "@/db/queries/profile-activity";
+import {
+  getGenPricing,
+  getGenSpecials,
+  getMemberGenRequests,
+  getMyActiveGenCount,
+  getOpenGenCount,
+} from "@/db/queries/services";
 import {
   getEmailsNeedingAppPassword,
   getMemberEmailCredentials,
@@ -44,6 +52,16 @@ export default async function ProfilesPage() {
   for (const group of grouped) {
     for (const profile of group.profiles) profile.activity = activity[profile.id] ?? null;
   }
+
+  // Generation services, at the foot of the page: the form, their requests, and for the
+  // Services team a count of what is waiting in the queue.
+  const [genPrices, genSpecials, genRequests, genOpen, genMine] = await Promise.all([
+    getGenPricing(),
+    getGenSpecials(true),
+    getMemberGenRequests(viewer.discordUserId),
+    viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
+    viewer.isServices ? getMyActiveGenCount(viewer.discordUserId) : Promise.resolve(0),
+  ]);
 
   // Show a section for every retailer they have profiles on, plus any open site they
   // don't yet -- otherwise a member with nothing has no way to add their first profile.
@@ -114,6 +132,18 @@ export default async function ProfilesPage() {
           .
         </p>
 
+        <p className="mt-3 max-w-2xl text-sm text-[var(--color-muted)]">
+          Need emails or accounts made? The team can make iCloud HMEs, Target accounts and Pokémon
+          Center sign-ups for you —{" "}
+          <a
+            href="#generation-services"
+            className="text-[var(--color-fg)] underline underline-offset-2 hover:text-white"
+          >
+            Generation services
+          </a>
+          .
+        </p>
+
         <SiteSwitcher
           siteKeys={siteKeys}
           profilesBySite={Object.fromEntries(siteKeys.map((k) => [k, bySite.get(k) ?? []]))}
@@ -137,6 +167,13 @@ export default async function ProfilesPage() {
             and addresses, so a login-only retailer has nothing to import from one -- and
             offering it in the picker would take an upload and then reject it. */}
         <ImportProfiles siteKeys={profileSites} />
+
+        <GenerationServices
+          prices={genPrices}
+          specials={genSpecials}
+          requests={genRequests}
+          staff={viewer.isServices ? { open: genOpen, mine: genMine } : null}
+        />
       </main>
 
       <SiteFooter />

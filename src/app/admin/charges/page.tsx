@@ -3,6 +3,7 @@ import { AdminNav } from "@/components/admin-nav";
 import { AcoCredit } from "@/components/billing/aco-credit";
 import { AdHocFee } from "@/components/billing/ad-hoc-fee";
 import { ChargeRow } from "@/components/billing/charge-row";
+import { FeeSection } from "@/components/billing/fee-section";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import {
   BUTTON_OUTLINE,
@@ -27,6 +28,7 @@ import {
   type ChargeFilter,
 } from "@/db/queries/admin-charges";
 import { getAdHocSites } from "@/db/queries/ad-hoc";
+import { getAdminFees } from "@/db/queries/fees";
 import { getAcoCreditHolders, getCreditMemberOptions } from "@/db/queries/aco-credit";
 import { getPendingChangeCount } from "@/db/queries/admin-vault";
 import { ALL_SITES, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
@@ -101,7 +103,7 @@ export default async function AdminChargesPage({
   const payee =
     scoped ?? (params.payee && payees.includes(params.payee) ? params.payee : undefined);
 
-  const [result, totals, drops, pendingChanges, adHocSites] = await Promise.all([
+  const [result, totals, drops, pendingChanges, adHocSites, fees] = await Promise.all([
     getAdminCharges({ filter, search, from, to, page, payeeId: payee }),
     getAdminChargeTotals(payee),
     getDropDates(payee),
@@ -112,6 +114,9 @@ export default async function AdminChargesPage({
       viewer.discordUserId,
       viewer.adminSites === ALL_SITES ? undefined : viewer.adminSites,
     ),
+    // Generation and Marketplace fees under the same scope and filters. Not bills: each is
+    // owed to whoever took the request or sold the win, and settled on its own page.
+    getAdminFees({ payeeId: payee, filter, search, from, to }),
   ]);
   // Who each of those retailers' fees is owed to, as the review step will say it.
   const adHocOptions = adHocSites.map((site) => ({
@@ -412,6 +417,9 @@ export default async function AdminChargesPage({
             </Link>
           </nav>
         )}
+
+        {/* --- Generation and Marketplace fees: read here, settled on their own pages --- */}
+        <FeeSection fees={fees} filter={filter} viewerId={viewer.discordUserId} />
       </main>
 
       <SiteFooter />

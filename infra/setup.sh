@@ -51,6 +51,8 @@ SECRETS=(
   BOT_INGEST_TOKEN
   DISCORD_VAULT_WEBHOOK_URL
   DISCORD_PAYMENT_WEBHOOK_URL
+  DISCORD_MARKETPLACE_WEBHOOK_URL
+  DISCORD_BOT_TOKEN
 )
 
 # Non-secret runtime configuration. Safe in plain text on the service.
