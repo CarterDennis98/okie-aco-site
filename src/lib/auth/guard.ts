@@ -54,8 +54,8 @@ export type Viewer = {
    * lib/auth/staff.ts. Re-derived on every request, from the signed-in account's own roles.
    */
   isServices: boolean;
-  /** Sells on the Marketplace: holds the Team role, or is a full admin. */
-  isTeam: boolean;
+  /** Sells on the Marketplace: holds the Team or Marketplace Seller role, or is a full admin. */
+  isSeller: boolean;
   /**
    * Who is actually signed in, when it is a stand-in for this member's own account (see
    * lib/auth/stand-ins.ts); null otherwise. For SAYING so, and nothing else: every read and
@@ -131,7 +131,7 @@ export async function currentViewer(): Promise<Viewer | null> {
     isAdmin: adminSites === ALL_SITES,
     adminSites,
     isServices: staff.isServices,
-    isTeam: staff.isTeam,
+    isSeller: staff.isSeller,
     signedInAs: standIn
       ? {
           discordUserId: account.discordUserId,
@@ -187,10 +187,10 @@ export async function requireServices(): Promise<Viewer> {
   return viewer;
 }
 
-/** Marketplace sellers only: the Team role, or a full admin. 404 otherwise. */
-export async function requireTeam(): Promise<Viewer> {
+/** Marketplace sellers only: the Team or Marketplace Seller role, or a full admin. 404 otherwise. */
+export async function requireSeller(): Promise<Viewer> {
   const viewer = await currentViewer();
-  if (!viewer?.isTeam) notFound();
+  if (!viewer?.isSeller) notFound();
   return viewer;
 }
 

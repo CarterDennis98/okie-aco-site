@@ -35,7 +35,7 @@ type FakeViewer = {
   displayName: string;
   isAdmin: boolean;
   isServices: boolean;
-  isTeam: boolean;
+  isSeller: boolean;
 };
 const asking = vi.hoisted(() => ({ viewer: null as unknown as FakeViewer }));
 vi.mock("@/lib/auth/guard", () => ({
@@ -66,10 +66,10 @@ const PREFIX = "gen-spec-";
 const IDS = [MEMBER, OTHER, NAMI, CHESS];
 
 const people: Record<string, FakeViewer> = {
-  [MEMBER]: { discordUserId: MEMBER, displayName: "member", isAdmin: false, isServices: false, isTeam: false },
-  [OTHER]: { discordUserId: OTHER, displayName: "other", isAdmin: false, isServices: false, isTeam: false },
-  [NAMI]: { discordUserId: NAMI, displayName: "nami", isAdmin: false, isServices: true, isTeam: true },
-  [CHESS]: { discordUserId: CHESS, displayName: "chess", isAdmin: false, isServices: true, isTeam: true },
+  [MEMBER]: { discordUserId: MEMBER, displayName: "member", isAdmin: false, isServices: false, isSeller: false },
+  [OTHER]: { discordUserId: OTHER, displayName: "other", isAdmin: false, isServices: false, isSeller: false },
+  [NAMI]: { discordUserId: NAMI, displayName: "nami", isAdmin: false, isServices: true, isSeller: true },
+  [CHESS]: { discordUserId: CHESS, displayName: "chess", isAdmin: false, isServices: true, isSeller: true },
 };
 const as = (id: string) => (asking.viewer = people[id]);
 

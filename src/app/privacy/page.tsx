@@ -25,6 +25,7 @@ export const metadata: Metadata = {
  *   "feed is delayed"     FEED_DELAY_MS in src/db/queries/public.ts
  *   "feed is anonymous"   getPublicFeed selects no member-identifying column
  *   "Services can open"   getGenRequestFor (db/queries/services.ts): any request for the Services role
+ *   "sellers"             staffFlagsFor (lib/auth/staff.ts): the Team or Marketplace Seller role
  *   "Target logins"       gen_requests.target_accounts_enc, decrypted only by revealGenResults
  *                         (lib/services/actions.ts), which logs to vault_reveals first
  *   "a copy for the claim" market_claims, filled by claimListings / changeClaimCheckout
@@ -169,10 +170,11 @@ export default function PrivacyPage() {
 
       <h2>The Marketplace</h2>
       <p>
-        Team members list raffle wins and Pokémon Center invitations from their own accounts for
-        members to claim. Every member can see a listing, its seller, and how that seller takes
-        payment, and #marketplace announces each new listing and each claim — a claim by the
-        buyer&rsquo;s name, the product, and the seller.
+        Sellers — the Okie team, and members we&rsquo;ve given the Marketplace Seller role — list
+        raffle wins and Pokémon Center invitations from their own accounts for members to claim.
+        Every member can see a listing, its seller, and how that seller takes payment, and
+        #marketplace announces each new listing and each claim — a claim by the buyer&rsquo;s name,
+        the product, and the seller.
       </p>
       <p>
         <strong>Claiming a win hands your checkout details to one person: the seller.</strong> You
@@ -215,8 +217,9 @@ export default function PrivacyPage() {
         keep billing messages.
       </p>
       <p>
-        If you are on the team, the payment handles you save are shown to members: on your
-        Marketplace listings and claims, and to anyone whose generation request you claim.
+        If you are on the team or sell on the Marketplace, the payment handles you save are shown to
+        members: on your Marketplace listings and claims, and to anyone whose generation request you
+        claim.
       </p>
 
       <h2>The public feed</h2>

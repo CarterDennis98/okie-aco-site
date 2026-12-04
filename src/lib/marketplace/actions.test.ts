@@ -17,7 +17,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET as exportClaims } from "@/app/api/marketplace/export/route";
 import { prisma } from "@/db/client";
-import { getAdminFees, getMemberFees } from "@/db/queries/fees";
+import { getAdminFees, getMemberFees, getSellerFees } from "@/db/queries/fees";
 import { getArchive, getClaimBatchFor, getMarket } from "@/db/queries/marketplace";
 import { changeClaimCheckout, claimListings, markClaimPaid } from "@/lib/marketplace/actions";
 import {
@@ -32,13 +32,13 @@ import {
 import { toZonedInput } from "@/lib/raffles/time";
 import { openCard, sealCard } from "@/lib/vault/card-secrets";
 
-type FakeViewer = { discordUserId: string; displayName: string; isAdmin: boolean; isTeam: boolean; isServices: boolean };
+type FakeViewer = { discordUserId: string; displayName: string; isAdmin: boolean; isSeller: boolean; isServices: boolean };
 const asking = vi.hoisted(() => ({ viewer: null as unknown as FakeViewer }));
 vi.mock("@/lib/auth/guard", () => ({
   requireMember: async () => asking.viewer,
   currentViewer: async () => asking.viewer,
-  requireTeam: async () => {
-    if (!asking.viewer.isTeam) throw new Error("NEXT_NOT_FOUND");
+  requireSeller: async () => {
+    if (!asking.viewer.isSeller) throw new Error("NEXT_NOT_FOUND");
     return asking.viewer;
   },
 }));
@@ -67,15 +67,15 @@ const PAN3 = "4000056655665556";
 const PAN4 = "5200828282828210";
 
 const people: Record<string, FakeViewer> = {
-  [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isTeam: true, isServices: false },
-  [NO_PAY]: { discordUserId: NO_PAY, displayName: "nami", isAdmin: false, isTeam: true, isServices: false },
-  [BUYER]: { discordUserId: BUYER, displayName: "buyer", isAdmin: false, isTeam: false, isServices: false },
-  [BUYER2]: { discordUserId: BUYER2, displayName: "buyer2", isAdmin: false, isTeam: false, isServices: false },
-  [NOBODY]: { discordUserId: NOBODY, displayName: "nobody", isAdmin: false, isTeam: false, isServices: false },
+  [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isSeller: true, isServices: false },
+  [NO_PAY]: { discordUserId: NO_PAY, displayName: "nami", isAdmin: false, isSeller: true, isServices: false },
+  [BUYER]: { discordUserId: BUYER, displayName: "buyer", isAdmin: false, isSeller: false, isServices: false },
+  [BUYER2]: { discordUserId: BUYER2, displayName: "buyer2", isAdmin: false, isSeller: false, isServices: false },
+  [NOBODY]: { discordUserId: NOBODY, displayName: "nobody", isAdmin: false, isSeller: false, isServices: false },
 };
 const as = (id: string) => (asking.viewer = people[id]);
 // A full admin who is neither side of the claims here.
-const ADMIN: FakeViewer = { discordUserId: NOBODY, displayName: "admin", isAdmin: true, isTeam: true, isServices: true };
+const ADMIN: FakeViewer = { discordUserId: NOBODY, displayName: "admin", isAdmin: true, isSeller: true, isServices: true };
 const savedToken = process.env.DISCORD_BOT_TOKEN;
 
 const refs = { profile: "", profile2: "", address: "", card: "", ownAddress: "", ownCard: "" };
@@ -560,6 +560,16 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect(waiting.rows.map((fee) => fee.id)).toEqual([claimBatchId]);
     expect(waiting.totals).toMatchObject({ sentCents: 5000, sentCount: 1 });
     expect((await getAdminFees({ payeeId: NO_PAY, filter: "all" })).rows).toEqual([]);
+    // The seller's own list on their Selling tab: the same fee, waiting on them -- and in no one
+    // else's.
+    const toConfirm = await getSellerFees(SELLER, "claimed");
+    expect(toConfirm.rows).toEqual([
+      expect.objectContaining({ id: claimBatchId, kind: "marketplace", memberId: BUYER, status: "sent", owedCents: 5000 }),
+    ]);
+    expect(toConfirm.totals).toMatchObject({ sentCents: 5000, sentCount: 1 });
+    expect((await getSellerFees(SELLER, "unpaid")).rows.map((fee) => fee.id)).toContain(claimBatchId);
+    expect((await getSellerFees(SELLER, "paid")).rows.map((fee) => fee.id)).not.toContain(claimBatchId);
+    expect((await getSellerFees(NO_PAY, "all")).rows).toEqual([]);
     const asSeller = await getClaimBatchFor(claimBatchId, people[SELLER]);
     expect(asSeller?.claims.every((claim) => claim.buyerPaidAt && claim.listing.deadline.getTime() === deadline.getTime())).toBe(true);
   });
@@ -578,6 +588,12 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect((await getMemberFees(BUYER)).find((fee) => fee.id === claimBatchId)).toMatchObject({
       status: "paid",
       owedCents: 0,
+      totalCents: 5000,
+    });
+    // Off the seller's To confirm list, onto their Paid one.
+    expect((await getSellerFees(SELLER, "claimed")).rows.map((fee) => fee.id)).not.toContain(claimBatchId);
+    expect((await getSellerFees(SELLER, "paid")).rows.find((fee) => fee.id === claimBatchId)).toMatchObject({
+      status: "paid",
       totalCents: 5000,
     });
 

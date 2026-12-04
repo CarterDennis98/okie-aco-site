@@ -15,7 +15,7 @@ import { runnerRolesInput } from "@/types/runner-roles";
  * a timer as a backstop.
  *
  * ONLY RUNNER AND STAFF ROLES ARE TOUCHED. Each post is a full snapshot of the roles it names,
- * and only roles in RUNNER_ROLES or STAFF_ROLES (Services and Team, lib/auth/staff.ts) are
+ * and only roles in RUNNER_ROLES or STAFF_ROLES (lib/auth/staff.ts) are
  * applied: someone listed gains the role, and anyone holding it here who isn't listed loses it.
  * Every other role in the array -- the OG role, anything sign-in wrote -- is left exactly as it
  * was, and an unknown role id is reported back rather than written, so the bot can't hand out a

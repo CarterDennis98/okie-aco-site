@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/db/client";
 import { RUNNER_ROLES } from "@/lib/auth/admin-scope";
-import { SERVICES_ROLE, TEAM_ROLE } from "@/lib/auth/staff";
+import { SELLER_ROLE, SERVICES_ROLE, TEAM_ROLE } from "@/lib/auth/staff";
 import { POST } from "./route";
 
 const canRun = Boolean(process.env.DATABASE_URL && process.env.BOT_INGEST_TOKEN);
@@ -140,14 +140,19 @@ describe.skipIf(!canRun)("POST /api/bot/runner-roles", () => {
     expect(await rolesOf(UNTOUCHED)).toEqual([CRUNCHYROLL]);
   });
 
-  it("applies the Services and Team roles the same way", async () => {
+  it("applies the Services, Team and Marketplace Seller roles the same way", async () => {
+    const holder = [{ id: JOINING, username: "joining-test" }];
     const response = await post({
-      roles: { [TEAM_ROLE]: [{ id: JOINING, username: "joining-test" }], [SERVICES_ROLE]: [] },
+      roles: { [TEAM_ROLE]: holder, [SERVICES_ROLE]: [], [SELLER_ROLE]: holder },
     });
-    expect(await response.json()).toMatchObject({ applied: [TEAM_ROLE, SERVICES_ROLE], ignored: [] });
-    expect(await rolesOf(JOINING)).toContain(TEAM_ROLE);
-    await post({ roles: { [TEAM_ROLE]: [] } });
+    expect(await response.json()).toMatchObject({
+      applied: [TEAM_ROLE, SERVICES_ROLE, SELLER_ROLE],
+      ignored: [],
+    });
+    expect(await rolesOf(JOINING)).toEqual(expect.arrayContaining([TEAM_ROLE, SELLER_ROLE]));
+    await post({ roles: { [TEAM_ROLE]: [], [SELLER_ROLE]: [] } });
     expect(await rolesOf(JOINING)).not.toContain(TEAM_ROLE);
+    expect(await rolesOf(JOINING)).not.toContain(SELLER_ROLE);
   });
 
   it("takes a role from its last holder when the snapshot is empty", async () => {

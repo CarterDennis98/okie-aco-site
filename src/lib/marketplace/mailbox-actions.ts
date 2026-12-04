@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/db/client";
-import { requireMember, requireTeam } from "@/lib/auth/guard";
+import { requireMember, requireSeller } from "@/lib/auth/guard";
 import { checkSellerMail, MAILBOX_BINDING, refreshWaitMs, type MailCheck } from "@/lib/marketplace/tracking";
 import { encrypt } from "@/lib/vault/crypto";
 import { resolveMailProvider } from "@/lib/vault/email-mx";
@@ -44,7 +44,7 @@ function tooManyAttempts(sellerId: string, now = Date.now()): boolean {
 }
 
 export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = saveInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page." };
   const email = parsed.data.email.trim().toLowerCase();
@@ -96,7 +96,7 @@ export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
 }
 
 export async function removeSellerMailbox(): Promise<MailboxResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const { count } = await prisma.sellerMailbox.deleteMany({ where: { sellerId: viewer.discordUserId } });
   revalidatePath(MARKET_PATH);
   return count ? { ok: true, message: "Disconnected, and the app password is deleted." } : { ok: false, error: "Nothing was connected." };
@@ -114,7 +114,7 @@ function waitMessage(waitMs: number): string {
 
 /** The seller's "Check now", for all their claims. */
 export async function checkMyMailbox(): Promise<MailboxResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const mailbox = await prisma.sellerMailbox.findFirst({ where: { sellerId: viewer.discordUserId }, select: { lastCheckedAt: true } });
   if (!mailbox) return { ok: false, error: "Connect your order emails first." };
   const waitMs = refreshWaitMs(mailbox.lastCheckedAt);

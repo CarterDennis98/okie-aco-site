@@ -6,16 +6,20 @@ import { currentViewer } from "@/lib/auth/guard";
 import { staffPaymentInput } from "@/lib/staff/payment";
 
 /**
- * A team member saving their own payment info. Theirs only: the id is the guard's, never the
- * request's, and only someone who can claim a request or post a listing has any to keep.
+ * A team member or Marketplace seller saving their own payment info. Theirs only: the id is the
+ * guard's, never the request's, and only someone who can claim a request or post a listing has
+ * any to keep.
  */
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
 export async function saveStaffPayment(raw: unknown): Promise<SaveResult> {
   const viewer = await currentViewer();
-  if (!viewer || !(viewer.isServices || viewer.isTeam)) {
-    return { ok: false, error: "Only the Okie team keeps payment info here." };
+  if (!viewer || !(viewer.isServices || viewer.isSeller)) {
+    return {
+      ok: false,
+      error: "Only the Okie team and Marketplace sellers keep payment info here.",
+    };
   }
 
   const parsed = staffPaymentInput.safeParse(raw);

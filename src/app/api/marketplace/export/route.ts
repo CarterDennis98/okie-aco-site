@@ -1,5 +1,5 @@
 import { prisma } from "@/db/client";
-import { requireTeam } from "@/lib/auth/guard";
+import { requireSeller } from "@/lib/auth/guard";
 import { toAycdProfile } from "@/lib/vault/aycd";
 import { openCard } from "@/lib/vault/card-secrets";
 import { fileResponse } from "@/lib/vault/export-file";
@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(request: Request) {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const batch = new URL(request.url).searchParams.get("batch") ?? "";
   if (!UUID.test(batch)) return new Response("Not found.", { status: 404 });
 

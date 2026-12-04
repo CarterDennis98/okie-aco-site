@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/db/client";
-import { getAdminFees, getMemberFees } from "@/db/queries/fees";
+import { getAdminFees, getMemberFees, getSellerFees } from "@/db/queries/fees";
 import type { Prisma } from "@/generated/prisma/client";
 
 const canRun = Boolean(process.env.DATABASE_URL);
@@ -99,5 +99,11 @@ describe.skipIf(!canRun)("Generation fees on the Charges lists", () => {
     const later = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
     expect((await getAdminFees({ payeeId: STAFF, filter: "all", from: later })).rows).toEqual([]);
     expect((await getAdminFees({ payeeId: STAFF, filter: "all", to: later })).matching).toBe(3);
+
+    // A staffer who sells too sees only Marketplace fees on their Selling tab: these three are
+    // settled on the requests.
+    const selling = await getSellerFees(STAFF, "all");
+    expect(selling.rows).toEqual([]);
+    expect(selling.totals).toMatchObject({ owedCount: 0, paidCount: 0 });
   });
 });

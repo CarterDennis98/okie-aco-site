@@ -6,7 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { getStaffPayment } from "@/db/queries/staff";
 import { VaultEntity } from "@/generated/prisma/enums";
-import { requireTeam } from "@/lib/auth/guard";
+import { requireSeller } from "@/lib/auth/guard";
 import { outcomeSentence, sendRecordedDm } from "@/lib/discord/dm";
 import { postWebhook, siteUrl } from "@/lib/discord/webhook";
 import { parseListingInput, parseListingTerms, productTitle } from "@/lib/marketplace/listing-input";
@@ -20,9 +20,9 @@ import { openCard } from "@/lib/vault/card-secrets";
  * The seller's side of the Marketplace: posting wins, changing or taking them down, and seeing
  * each claim through -- fee paid, ordered, shipped, delivered, or cancelled.
  *
- * Team role (or a full admin) to post. Every change to a listing or a claim carries the
- * seller's own id in its `where`, so a seller can only ever touch their own: a guessed id
- * matches nothing. The buyer's card is erased from a claim as soon as it's ordered or
+ * The Team or Marketplace Seller role (or a full admin) to post. Every change to a listing or a
+ * claim carries the seller's own id in its `where`, so a seller can only ever touch their own: a
+ * guessed id matches nothing. The buyer's card is erased from a claim as soon as it's ordered or
  * cancelled; until then the seller can reveal it or export it, and both are logged.
  */
 
@@ -64,7 +64,7 @@ export type CreateResult = { ok: true; batchId: string; count: number } | { ok: 
 
 /** Posting wins: one, or many identical ones at once (one row each, one batch). */
 export async function createListings(raw: unknown): Promise<CreateResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = createInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page and try again." };
 
@@ -128,7 +128,7 @@ const editInput = z.object({ batchId: z.uuid(), fields: fieldsInput }).strict();
  * claimed at (MarketClaim.feeCents), so a claimed win is past editing anyway.
  */
 export async function updateListings(raw: unknown): Promise<SellerResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = editInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page and try again." };
 
@@ -149,7 +149,7 @@ const idsInput = z.object({ ids: z.array(z.uuid()).min(1).max(200) }).strict();
 
 /** Taking unclaimed wins down. They go to the archive, where they can be relisted. */
 export async function withdrawListings(raw: unknown): Promise<SellerResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = idsInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
 
@@ -166,7 +166,7 @@ const relistInput = z.object({ ids: z.array(z.uuid()).min(1).max(200), deadline:
 
 /** Back on the market with a new deadline: wins taken down, or that closed unclaimed. */
 export async function relistListings(raw: unknown): Promise<SellerResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = relistInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
 
@@ -216,7 +216,7 @@ const claimIdsInput = z.object({ claimIds: z.array(z.uuid()).min(1).max(200) }).
 
 /** "The fee arrived" -- the buyer sees it, and the seller can check out. */
 export async function markFeesPaid(raw: unknown): Promise<SellerResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = claimIdsInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
 
@@ -255,7 +255,7 @@ const progressInput = z
  * needs it.
  */
 export async function updateClaimProgress(raw: unknown): Promise<SellerResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = progressInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page." };
   const { claimId, status } = parsed.data;
@@ -322,7 +322,7 @@ const cancelInput = z
  * its deadline hasn't passed -- otherwise to the archive.
  */
 export async function cancelClaim(raw: unknown): Promise<SellerResult> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = cancelInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
   const { claimId, relist } = parsed.data;
@@ -391,7 +391,7 @@ export type CardReveal = { ok: true; number: string; cvv: string } | { ok: false
  * claiming, and the privacy page says so; an admin reading the claim sees brand and last four.
  */
 export async function revealClaimCard(raw: unknown): Promise<CardReveal> {
-  const viewer = await requireTeam();
+  const viewer = await requireSeller();
   const parsed = revealInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
 

@@ -3,6 +3,7 @@ import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-statu
 import { ListingCard } from "@/components/marketplace/listing-card";
 import { ListingForm } from "@/components/marketplace/listing-form";
 import { SellerBatches } from "@/components/marketplace/seller-batches";
+import { SELLER_FEE_FILTERS, SellerFees } from "@/components/marketplace/seller-fees";
 import { SellerMailbox } from "@/components/marketplace/tracking-tools";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
@@ -20,6 +21,7 @@ import {
   SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
+import { getSellerFees, type FeeFilter } from "@/db/queries/fees";
 import {
   getArchive,
   getBuyerClaims,
@@ -48,11 +50,12 @@ const TABS = ["market", "claims", "selling", "archive"] as const;
 type Tab = (typeof TABS)[number];
 
 /**
- * The Marketplace: raffle wins and Pokémon Center invites the Okie team passes on.
+ * The Marketplace: raffle wins and Pokémon Center invites the Okie team and its sellers pass on.
  *
  *   For sale   -- every member: open wins, searchable by product and seller, filterable by site
  *   My claims  -- the wins they claimed, and where each order is
- *   Selling    -- the Team role: post wins, and manage their own
+ *   Selling    -- the Team or Marketplace Seller role: post wins, manage their own, and see the
+ *                 fees buyers owe them
  *   Archive    -- wins that closed unclaimed, or were taken down
  */
 export default async function MarketplacePage({ searchParams }: PageProps<"/dashboard/marketplace">) {
@@ -60,10 +63,12 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
   const params = await searchParams;
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
   const requested = one(params.tab) as Tab;
-  const tab: Tab = TABS.includes(requested) && (requested !== "selling" || viewer.isTeam) ? requested : "market";
+  const tab: Tab = TABS.includes(requested) && (requested !== "selling" || viewer.isSeller) ? requested : "market";
   const site = isMarketSite(one(params.site)) ? one(params.site) : "";
   const q = one(params.q).slice(0, 80);
   const seller = /^\d{5,25}$/.test(one(params.seller)) ? one(params.seller) : "";
+  // The Selling tab's fee list: what's still owed, unless the seller picked another filter.
+  const feeFilter: FeeFilter = SELLER_FEE_FILTERS.find((f) => f.key === one(params.fees))?.key ?? "unpaid";
   const now = new Date();
 
   const filter = { siteKey: site || undefined, q: q || undefined, sellerId: seller || undefined };
@@ -71,27 +76,30 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
     tab === "market" ? getMarket(filter, now) : tab === "archive" ? getArchive(filter, now) : Promise.resolve([]),
     getBuyerClaims(viewer.discordUserId),
     getMarketSellers(now),
-    viewer.isTeam ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
+    viewer.isSeller ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
   ]);
   const [choices, payments] = await Promise.all([
     tab === "market" ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
     getStaffPayments(market.map((g) => g.sellerId)),
   ]);
-  const [batches, products, myPayment, myMailbox] = await Promise.all([
+  const [batches, products, myPayment, myMailbox, myFees] = await Promise.all([
     tab === "selling" ? getSellerBatches(viewer.discordUserId, now) : Promise.resolve([]),
     tab === "selling" ? getProductChoices(now) : Promise.resolve([]),
     tab === "selling" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
     tab === "selling" ? getSellerMailbox(viewer.discordUserId) : Promise.resolve(null),
+    tab === "selling" ? getSellerFees(viewer.discordUserId, feeFilter) : Promise.resolve(null),
   ]);
   const openClaims = claims.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
 
-  const href = (next: Partial<{ tab: Tab; site: string; q: string; seller: string }>) => {
-    const merged = { tab, site, q, seller, ...next };
+  const href = (next: Partial<{ tab: Tab; site: string; q: string; seller: string; fees: FeeFilter }>) => {
+    const merged = { tab, site, q, seller, fees: feeFilter, ...next };
     const query = new URLSearchParams();
     if (merged.tab !== "market") query.set("tab", merged.tab);
     if (merged.site) query.set("site", merged.site);
     if (merged.q) query.set("q", merged.q);
     if (merged.seller) query.set("seller", merged.seller);
+    // Only the Selling tab has a fee list, and Owed is its default.
+    if (merged.tab === "selling" && merged.fees !== "unpaid") query.set("fees", merged.fees);
     const text = query.toString();
     return `/dashboard/marketplace${text ? `?${text}` : ""}`;
   };
@@ -110,9 +118,9 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
 
         <h1 className={`${PAGE_TITLE} mt-5`}>Marketplace</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
-          Raffle wins and Pokémon Center invites from the Okie team. Claim one, pick the profile to
-          check out with, and pay the seller their fee — they order it for you, and you follow the
-          order here.
+          Raffle wins and Pokémon Center invites from the Okie team and approved sellers. Claim one,
+          pick the profile to check out with, and pay the seller their fee — they order it for you,
+          and you follow the order here.
         </p>
 
         <nav aria-label="Marketplace" className={`${FILTER_GROUP} mt-6`}>
@@ -123,7 +131,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
             My claims
             {openClaims > 0 && <span className={COUNT_NEUTRAL}>{openClaims}</span>}
           </Link>
-          {viewer.isTeam && (
+          {viewer.isSeller && (
             <Link href={href({ tab: "selling" })} aria-current={tab === "selling" ? "page" : undefined} className={`${FILTER} ${tab === "selling" ? FILTER_ON : FILTER_OFF}`}>
               Selling
               {todo > 0 && (
@@ -223,7 +231,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
           </section>
         )}
 
-        {tab === "selling" && viewer.isTeam && (
+        {tab === "selling" && viewer.isSeller && (
           <>
             <section className="mt-6 space-y-3">
               <StaffPaymentForm initial={myPayment} />
@@ -239,6 +247,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
                 providers={EMAIL_PROVIDERS.map((p) => ({ label: p.label, setupUrl: p.setupUrl }))}
               />
             </section>
+            {myFees && <SellerFees fees={myFees} filter={feeFilter} hrefFor={(key) => href({ fees: key })} />}
             <section className="mt-8">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <h2 className={SECTION_TITLE}>

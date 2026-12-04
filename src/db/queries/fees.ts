@@ -5,7 +5,8 @@ import { requestSummary } from "@/lib/services/messages";
 
 /**
  * Generation and Marketplace fees, as the Charges lists show them beside the PAS charges: the
- * member dashboard's own list, and a section of /admin/charges.
+ * member dashboard's own list, and a section of /admin/charges. A seller's Marketplace fees are
+ * listed for them on their own Selling tab too.
  *
  * Neither is a PasBill. A generation fee is owed to whoever on the Services team claimed the
  * request, a Marketplace fee to the seller whose wins were claimed, and each is settled on its
@@ -196,7 +197,8 @@ export type FeeTotals = {
   paidCount: number;
 };
 
-export type AdminFees = {
+/** Fees owed to someone, as a list shows them: the admin section's, or a seller's own. */
+export type FeeList = {
   rows: FeeRow[];
   /** How many match the filters, before the list's cap. */
   matching: number;
@@ -204,8 +206,8 @@ export type AdminFees = {
   totals: FeeTotals;
 };
 
-/** The section lists this many, newest first, and says when there are more. */
-export const ADMIN_FEE_LIMIT = 100;
+/** Either list shows this many, newest first, and says when there are more. */
+export const FEE_LIST_LIMIT = 100;
 
 /** Midnight in Central at the start of a "YYYY-MM-DD" day, the zone every date on the site is in. */
 function centralDayStart(day: string): Date | null {
@@ -218,19 +220,38 @@ function nextDay(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+type ListQuery = {
+  filter: FeeFilter;
+  /** Any part of the owing member's name or Discord username. */
+  search?: string;
+  /** "YYYY-MM-DD", inclusive: the day it became owed, in Central. */
+  from?: string;
+  to?: string;
+};
+
 /**
  * The team's view: fees owed to `payeeId`, or everyone's for a full admin (undefined), with the
  * Charges page's own filters -- status, member, and dates (the day it became owed, in Central).
  */
-export async function getAdminFees(query: {
-  payeeId?: string;
-  filter: FeeFilter;
-  search?: string;
-  from?: string;
-  to?: string;
-}): Promise<AdminFees> {
-  const all = await readFees({ payeeId: query.payeeId, whose: "their" });
+export async function getAdminFees(query: ListQuery & { payeeId?: string }): Promise<FeeList> {
+  return listFees(await readFees({ payeeId: query.payeeId, whose: "their" }), query);
+}
 
+/**
+ * A seller's own list, on the Marketplace's Selling tab: the Marketplace fees owed to them, with
+ * the same totals and status filter. Not generation fees, for a seller on Services too: those
+ * are settled on each request, from the Services page.
+ */
+export async function getSellerFees(sellerId: string, filter: FeeFilter): Promise<FeeList> {
+  const all = await readFees({ payeeId: sellerId, whose: "their" });
+  return listFees(
+    all.filter((row) => row.kind === "marketplace"),
+    { filter },
+  );
+}
+
+/** Totals over every row in scope, then the rows the filters keep, newest first, capped. */
+function listFees(all: FeeRow[], query: ListQuery): FeeList {
   const totals: FeeTotals = { owedCents: 0, owedCount: 0, sentCents: 0, sentCount: 0, paidCents: 0, paidCount: 0 };
   for (const row of all) {
     if (row.status === "paid") {
@@ -257,5 +278,5 @@ export async function getAdminFees(query: {
       (!start || row.date >= start) &&
       (!end || row.date < end),
   );
-  return { rows: matching.slice(0, ADMIN_FEE_LIMIT), matching: matching.length, totals };
+  return { rows: matching.slice(0, FEE_LIST_LIMIT), matching: matching.length, totals };
 }

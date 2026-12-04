@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Status } from "@/components/ui/status";
 import { PANEL, SECTION_BAR, SECTION_TITLE, TABLE_HEAD } from "@/components/ui/styles";
-import type { AdminFees, FeeFilter, FeeRow } from "@/db/queries/fees";
+import type { FeeFilter, FeeList, FeeRow } from "@/db/queries/fees";
 import { count } from "@/lib/format";
 import { money } from "@/lib/money";
 
@@ -31,7 +31,7 @@ function FeeStatus({ status }: { status: FeeRow["status"] }) {
   return <Status tone="brand">Unpaid</Status>;
 }
 
-export function FeeSection({ fees, filter, viewerId }: { fees: AdminFees; filter: FeeFilter; viewerId: string }) {
+export function FeeSection({ fees, filter, viewerId }: { fees: FeeList; filter: FeeFilter; viewerId: string }) {
   const { totals } = fees;
   return (
     <section className="mt-12">

@@ -42,13 +42,13 @@ import {
 } from "../../../tests/marketplace/emails";
 import { fakeImap, type FakeMessage } from "../../../tests/marketplace/fake-imap";
 
-type FakeViewer = { discordUserId: string; displayName: string; isAdmin: boolean; isTeam: boolean; isServices: boolean };
+type FakeViewer = { discordUserId: string; displayName: string; isAdmin: boolean; isSeller: boolean; isServices: boolean };
 const asking = vi.hoisted(() => ({ viewer: null as unknown as FakeViewer }));
 vi.mock("@/lib/auth/guard", () => ({
   requireMember: async () => asking.viewer,
   currentViewer: async () => asking.viewer,
-  requireTeam: async () => {
-    if (!asking.viewer.isTeam) throw new Error("NEXT_NOT_FOUND");
+  requireSeller: async () => {
+    if (!asking.viewer.isSeller) throw new Error("NEXT_NOT_FOUND");
     return asking.viewer;
   },
 }));
@@ -87,9 +87,9 @@ const OUTSIDER = "999900000000001403";
 const IDS = [SELLER, BUYER, OUTSIDER];
 const PREFIX = "track-spec-";
 const people: Record<string, FakeViewer> = {
-  [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isTeam: true, isServices: false },
-  [BUYER]: { discordUserId: BUYER, displayName: "bea", isAdmin: false, isTeam: false, isServices: false },
-  [OUTSIDER]: { discordUserId: OUTSIDER, displayName: "nobody", isAdmin: false, isTeam: false, isServices: false },
+  [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isSeller: true, isServices: false },
+  [BUYER]: { discordUserId: BUYER, displayName: "bea", isAdmin: false, isSeller: false, isServices: false },
+  [OUTSIDER]: { discordUserId: OUTSIDER, displayName: "nobody", isAdmin: false, isSeller: false, isServices: false },
 };
 const as = (id: string) => (asking.viewer = people[id]);
 const savedToken = process.env.DISCORD_BOT_TOKEN;
