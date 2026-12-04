@@ -67,6 +67,11 @@ export type MailReadOptions = {
   timeoutMs?: number;
   /** The oldest this many matches after the mark are looked at; the rest wait for the next read. */
   maxHeaders?: number;
+  /**
+   * Look at the NEWEST `maxHeaders` matches instead, for a read that keeps no mark and wants
+   * the latest mail first (Fetch orders). Such a read returns no mark.
+   */
+  newest?: boolean;
   /** The first this many the caller chose are downloaded; the rest wait for the next read. */
   maxMessages?: number;
   maxBytesPerMessage?: number;
@@ -306,7 +311,8 @@ export async function readRetailerMail(options: MailReadOptions): Promise<MailRe
     }
     // "n:*" answers with the last message even when it's below n, so the mark is checked here too.
     const all = [...new Set(uids)].filter((uid) => uid > after).sort((a, b) => a - b);
-    const looked = all.slice(0, options.maxHeaders ?? DEFAULT_MAX_HEADERS);
+    const maxHeaders = options.maxHeaders ?? DEFAULT_MAX_HEADERS;
+    const looked = options.newest ? all.slice(-maxHeaders) : all.slice(0, maxHeaders);
 
     const headers: MailHeaders[] = [];
     for (const batch of chunks(looked, UIDS_PER_FETCH)) {
@@ -348,7 +354,8 @@ export async function readRetailerMail(options: MailReadOptions): Promise<MailRe
     if (waiting.length) lastUid = Math.min(...waiting) - 1;
     else if (looked.length < all.length) lastUid = looked[looked.length - 1];
     else lastUid = Math.max(looked[looked.length - 1] ?? 0, uidNext !== null ? uidNext - 1 : 0);
-    const mark = uidValidity !== null ? { uidValidity, lastUid: Math.max(after, lastUid) } : null;
+    // Newest-first skips older mail on purpose, so it can't say everything before a UID was seen.
+    const mark = uidValidity !== null && !options.newest ? { uidValidity, lastUid: Math.max(after, lastUid) } : null;
 
     try {
       await command("LOGOUT");

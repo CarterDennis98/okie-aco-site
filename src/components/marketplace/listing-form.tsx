@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { ProductPicker } from "@/components/marketplace/product-picker";
 import {
   BUTTON_OUTLINE,
   BUTTON_OUTLINE_SM,
@@ -25,13 +26,13 @@ import {
   parseListingInput,
   parseListingTerms,
   productTitle,
+  tracksOrderEmails,
   type ListingFields,
   type ListingTermsFields,
 } from "@/lib/marketplace/listing-input";
 import { createListings, updateListings } from "@/lib/marketplace/seller-actions";
 import { money } from "@/lib/money";
 import { PRODUCT_NAME_LIMIT, SET_NAME_LIMIT, nameFromTargetUrl, targetSku } from "@/lib/products/product-input";
-import { matchesSearch, searchTerms } from "@/lib/products/sets";
 import { toZonedInput } from "@/lib/raffles/time";
 import { siteStyle } from "@/lib/sites";
 
@@ -51,7 +52,18 @@ import { siteStyle } from "@/lib/sites";
 const NEED_ACCOUNTS = "Paste the winning accounts' emails, one per line — or choose Just a number.";
 
 const field = `${FIELD} w-full`;
-const MATCHES = 6;
+
+const PRODUCT_PLACEHOLDER: Record<string, string> = {
+  target: "Pokémon TCG: Prismatic Evolutions Elite Trainer Box",
+  "pokemon-center": "Pokémon TCG: Prismatic Evolutions Elite Trainer Box",
+  "premium-bandai": "MG 1/100 Gundam Aerial",
+};
+
+const LINK_PLACEHOLDER: Record<string, string> = {
+  target: "https://www.target.com/p/…/-/A-95082118",
+  "pokemon-center": "https://www.pokemoncenter.com/product/…",
+  "premium-bandai": "https://p-bandai.com/us/item/…",
+};
 
 export type ListingInitial = {
   batchId: string;
@@ -123,7 +135,8 @@ export function ListingForm({
     // would differ, and the form is filled afresh on every open anyway.
     initial ? fromInitial(initial) : { ...blank(), deadline: "" },
   );
-  const [query, setQuery] = useState("");
+  // Bumped on every open, so the product search starts empty.
+  const [opened, setOpened] = useState(0);
   // The emails first: each win then carries its account, which is how its order emails find it.
   const [mode, setMode] = useState<"count" | "accounts">("accounts");
   const [error, setError] = useState<string | null>(null);
@@ -131,21 +144,9 @@ export function ListingForm({
   const [saving, start] = useTransition();
   const id = initial?.batchId ?? "new";
 
-  const terms = useMemo(() => searchTerms(query), [query]);
-  const matches = useMemo(
-    () =>
-      terms.length === 0
-        ? []
-        : products
-            .filter((p) => p.siteKey === fields.site)
-            .filter((p) => matchesSearch({ name: p.name, sku: p.sku, setName: p.setName ?? "" }, terms))
-            .slice(0, MATCHES),
-    [products, terms, fields.site],
-  );
-
   function open() {
     setFields(initial ? fromInitial(initial) : blank());
-    setQuery("");
+    setOpened((n) => n + 1);
     setMode("accounts");
     setError(null);
     setDone(null);
@@ -174,7 +175,6 @@ export function ListingForm({
       imageUrl: product.imageUrl ?? "",
       price: product.priceCents === null ? current.price : (product.priceCents / 100).toFixed(2),
     }));
-    setQuery("");
     setError(null);
   }
 
@@ -320,66 +320,13 @@ export function ListingForm({
                 </div>
               </div>
 
-              {products.some((p) => p.siteKey === fields.site) && (
-                <div>
-                  <label htmlFor={`listing-${id}-find`} className={LABEL}>
-                    Pick the product from the SKU list or raffles
-                  </label>
-                  <input
-                    id={`listing-${id}-find`}
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.currentTarget.value)}
-                    placeholder="Search names or SKUs"
-                    autoComplete="off"
-                    className={field}
-                  />
-                  {terms.length > 0 && (
-                    <ul className="mt-1.5 divide-y divide-[var(--color-edge)] overflow-hidden rounded-panel border border-[var(--color-edge)]">
-                      {matches.length === 0 ? (
-                        <li className="px-3 py-2 text-xs text-[var(--color-muted)]">
-                          Nothing matches. Type the product in below instead.
-                        </li>
-                      ) : (
-                        matches.map((product) => (
-                          <li key={`${product.siteKey}:${product.sku}`}>
-                            <button
-                              type="button"
-                              onClick={() => pick(product)}
-                              className="flex min-h-11 w-full items-center gap-3 px-3 py-1.5 text-left text-sm transition-colors hover:bg-[var(--color-elevated)]"
-                            >
-                              {product.imageUrl ? (
-                                // A plain <img>, as for products: see ProductImage. Its name is
-                                // beside it, so it says nothing itself.
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={product.imageUrl}
-                                  alt=""
-                                  loading="lazy"
-                                  referrerPolicy="no-referrer"
-                                  className="size-10 shrink-0 rounded-control bg-white object-contain p-0.5"
-                                />
-                              ) : (
-                                <span
-                                  aria-hidden
-                                  className="size-10 shrink-0 rounded-control border border-[var(--color-edge)]"
-                                />
-                              )}
-                              <span className="flex min-w-0 flex-col">
-                                <span className="text-white">{productTitle(product)}</span>
-                                <span className="text-xs text-[var(--color-muted)]">
-                                  {product.from === "raffle" ? "Raffle" : "SKU list"} · SKU {product.sku}
-                                  {product.priceCents !== null ? ` · ${money(product.priceCents)}` : ""}
-                                </span>
-                              </span>
-                            </button>
-                          </li>
-                        ))
-                      )}
-                    </ul>
-                  )}
-                </div>
-              )}
+              <ProductPicker
+                key={`${opened}:${fields.site}`}
+                id={`listing-${id}-find`}
+                products={products}
+                siteKey={fields.site}
+                onPick={pick}
+              />
 
               <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
                 <div>
@@ -391,7 +338,7 @@ export function ListingForm({
                     value={fields.name}
                     onChange={(e) => set("name", e.currentTarget.value)}
                     maxLength={PRODUCT_NAME_LIMIT}
-                    placeholder="Pokémon TCG: Prismatic Evolutions Elite Trainer Box"
+                    placeholder={PRODUCT_PLACEHOLDER[fields.site] ?? PRODUCT_PLACEHOLDER.target}
                     className={field}
                   />
                 </div>
@@ -433,7 +380,7 @@ export function ListingForm({
                   onChange={(e) => set("url", e.currentTarget.value)}
                   inputMode="url"
                   autoComplete="off"
-                  placeholder={fields.site === "target" ? "https://www.target.com/p/…/-/A-95082118" : "https://www.pokemoncenter.com/product/…"}
+                  placeholder={LINK_PLACEHOLDER[fields.site] ?? LINK_PLACEHOLDER.target}
                   className={field}
                 />
               </div>
@@ -536,8 +483,8 @@ export function ListingForm({
                         className={`${field} font-mono`}
                       />
                       <p className="text-xs text-[var(--color-muted)]">
-                        Only you see these. Each email is one win, and its order emails are matched to its
-                        claim.
+                        Only you see these. Each email is one win
+                        {tracksOrderEmails(fields.site) ? ", and its order emails are matched to its claim." : "."}
                       </p>
                     </>
                   ) : (

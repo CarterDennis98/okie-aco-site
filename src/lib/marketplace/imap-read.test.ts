@@ -113,6 +113,18 @@ describe("readRetailerMail", () => {
     expect(server.commands()).toContain(`r4 UID FETCH 7:8 ${HEADERS}`);
   });
 
+  it("looks at the newest instead when asked -- Fetch orders -- and then claims no place in the inbox", async () => {
+    const { promise, server } = run(
+      { messages: [{ uid: 7, raw: order }, { uid: 8, raw: order }, { uid: 9, raw: ship }] },
+      { choose: (headers) => headers.map((h) => h.uid), maxHeaders: 2, newest: true },
+    );
+    const result = await promise;
+    expect(result).toMatchObject({ ok: true, found: 2, mark: null });
+    if (!result.ok) return;
+    expect(result.messages.map((m) => m.uid)).toEqual([8, 9]);
+    expect(server.commands()).toContain(`r4 UID FETCH 8:9 ${HEADERS}`);
+  });
+
   it("gets every byte back when answers arrive a few bytes at a time, UID before or after", async () => {
     // 8-bit UTF-8: a literal counts bytes, and "é" is two of them.
     const eightBit =

@@ -4,15 +4,28 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/db/client";
 import { requireMember, requireSeller } from "@/lib/auth/guard";
-import { checkSellerMail, MAILBOX_BINDING, refreshWaitMs, type MailCheck } from "@/lib/marketplace/tracking";
+import {
+  checkSellerMail,
+  lastReadOf,
+  MAILBOX_BINDING,
+  MAX_SELLER_MAILBOXES,
+  refreshWaitMs,
+  type InboxFailure,
+  type MailCheck,
+} from "@/lib/marketplace/tracking";
 import { encrypt } from "@/lib/vault/crypto";
 import { discoverImapServer, resolveMailProvider } from "@/lib/vault/email-mx";
 import { domainOf, EMAIL_PROVIDERS, parseImapServer, type EmailProvider } from "@/lib/vault/email-providers";
 import { checkImapLogin } from "@/lib/vault/imap-check";
 
 /**
- * A seller's order-tracking mailbox: connecting it, reading it now, disconnecting it -- and the
- * Refresh on a claim, which reads its seller's mailbox on the spot.
+ * A seller's order-tracking inboxes: connecting one, changing its password, disconnecting it,
+ * reading them all now ("Update tracking") -- and Check for updates on a claim, which reads its
+ * seller's inboxes on the spot.
+ *
+ * A seller can connect up to MAX_SELLER_MAILBOXES, one per mail login: winning accounts are
+ * often spread over a few providers and a catch-all domain. Connecting an address that's already
+ * connected replaces its password (Change); any other is added beside the rest.
  *
  * The password is checked against the mail server before it's kept, and kept encrypted
  * (entity "seller_mailbox"); nothing ever shows it again. The server is one of our providers,
@@ -40,20 +53,29 @@ type MailServer = { host: string; port: number; provider: EmailProvider | null }
 
 /**
  * Tries per seller, on this server instance: the form opens a login to a mail server, and it
- * shouldn't be a way to guess at anybody's inbox. Per instance is enough for that.
+ * shouldn't be a way to guess at anybody's inbox. Per instance is enough for that. A login that
+ * works is no guess, so it's handed back -- connecting several inboxes in a row isn't "a lot of
+ * tries".
  */
 const attempts = new Map<string, number[]>();
 const ATTEMPT_WINDOW_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 5;
 
-function tooManyAttempts(sellerId: string, now = Date.now()): boolean {
+/** Records a try and says whether it's one too many; the try's own stamp comes back with it. */
+function takeAttempt(sellerId: string, now = Date.now()): { refused: boolean; at: number } {
   const recent = (attempts.get(sellerId) ?? []).filter((at) => now - at < ATTEMPT_WINDOW_MS);
   if (recent.length >= MAX_ATTEMPTS) {
     attempts.set(sellerId, recent);
-    return true;
+    return { refused: true, at: now };
   }
   attempts.set(sellerId, [...recent, now]);
-  return false;
+  return { refused: false, at: now };
+}
+
+function giveBackAttempt(sellerId: string, at: number) {
+  const recent = attempts.get(sellerId) ?? [];
+  const index = recent.indexOf(at);
+  if (index !== -1) attempts.set(sellerId, [...recent.slice(0, index), ...recent.slice(index + 1)]);
 }
 
 /**
@@ -118,6 +140,7 @@ function readPassword(typed: string, server: MailServer): { ok: true; password: 
   return { ok: true, password };
 }
 
+/** Connecting an inbox, or -- for an address already connected -- replacing its password. */
 export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
   const viewer = await requireSeller();
   const parsed = saveInput.safeParse(raw);
@@ -125,13 +148,23 @@ export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
   const email = parsed.data.email.trim().toLowerCase();
   if (!z.email().safeParse(email).success) return { ok: false, error: "That isn't an email address." };
 
+  const sellerId = viewer.discordUserId;
+  const existing = await prisma.sellerMailbox.findUnique({
+    where: { sellerId_email: { sellerId, email } },
+    select: { id: true, imapHost: true },
+  });
+  if (!existing && (await prisma.sellerMailbox.count({ where: { sellerId } })) >= MAX_SELLER_MAILBOXES) {
+    return { ok: false, error: `That's ${MAX_SELLER_MAILBOXES} inboxes already, the most you can connect. Disconnect one first.` };
+  }
+
   const found = await mailServerFor(email, parsed.data.imapHost ?? "");
   if (!found.ok) return found;
   const { server } = found;
   const read = readPassword(parsed.data.appPassword, server);
   if (!read.ok) return read;
   const { password } = read;
-  if (tooManyAttempts(viewer.discordUserId)) return { ok: false, error: "That's a lot of tries. Wait ten minutes." };
+  const attempt = takeAttempt(sellerId);
+  if (attempt.refused) return { ok: false, error: "That's a lot of tries. Wait ten minutes." };
 
   const check = await checkImapLogin({ host: server.host, port: server.port, user: email, password });
   if (!check.ok) {
@@ -148,41 +181,79 @@ export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
       error: `Couldn't connect to ${server.host} on port ${server.port}${check.detail ? ` — ${check.detail.replace(/\.$/, "")}` : ""}. Check the IMAP server with your mail host.`,
     };
   }
+  giveBackAttempt(sellerId, attempt.at);
 
   const now = new Date();
-  // One mailbox per seller: connecting another replaces it.
-  await prisma.$transaction([
-    prisma.sellerMailbox.deleteMany({ where: { sellerId: viewer.discordUserId } }),
-    prisma.sellerMailbox.create({
-      data: {
-        sellerId: viewer.discordUserId,
-        email,
-        appPasswordEnc: encrypt(password, MAILBOX_BINDING),
-        imapHost: server.host,
-        imapPort: server.port,
-        verifiedAt: now,
-      },
-    }),
-  ]);
+  const login = {
+    appPasswordEnc: encrypt(password, MAILBOX_BINDING),
+    imapHost: server.host,
+    imapPort: server.port,
+    verifiedAt: now,
+    lastError: null,
+  };
+  await prisma.sellerMailbox.upsert({
+    where: { sellerId_email: { sellerId, email } },
+    create: { sellerId, email, ...login },
+    // Another server's UIDs mean nothing here: a moved inbox is read afresh. Same server, its
+    // reads carry on from where they were.
+    update: { ...login, ...(existing && existing.imapHost !== server.host ? { readThrough: null } : {}) },
+  });
   revalidatePath(MARKET_PATH);
+  const where = server.provider ? `this ${server.provider.label} inbox` : `${server.host}`;
   return {
     ok: true,
-    message: server.provider
-      ? `Connected. Order emails in this ${server.provider.label} inbox are read every hour.`
-      : `Connected to ${server.host}. Order emails in this inbox are read every hour.`,
+    message: existing
+      ? `Updated ${email}. Order emails in ${where} are read every hour.`
+      : server.provider
+        ? `Connected ${email}. Order emails in this ${server.provider.label} inbox are read every hour.`
+        : `Connected ${email} on ${server.host}. Order emails in this inbox are read every hour.`,
   };
 }
 
-export async function removeSellerMailbox(): Promise<MailboxResult> {
+const removeInput = z.object({ id: z.uuid() }).strict();
+
+/** Disconnecting one inbox: its password is deleted with it. */
+export async function removeSellerMailbox(raw: unknown): Promise<MailboxResult> {
   const viewer = await requireSeller();
-  const { count } = await prisma.sellerMailbox.deleteMany({ where: { sellerId: viewer.discordUserId } });
+  const parsed = removeInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
+  // The seller's own id in the `where`: a guessed id matches nothing.
+  const mailbox = await prisma.sellerMailbox.findFirst({
+    where: { id: parsed.data.id, sellerId: viewer.discordUserId },
+    select: { id: true, email: true },
+  });
+  if (!mailbox) return { ok: false, error: "That inbox isn't connected any more." };
+  await prisma.sellerMailbox.deleteMany({ where: { id: mailbox.id, sellerId: viewer.discordUserId } });
   revalidatePath(MARKET_PATH);
-  return count ? { ok: true, message: "Disconnected, and the app password is deleted." } : { ok: false, error: "Nothing was connected." };
+  return { ok: true, message: `Disconnected ${mailbox.email}, and its password is deleted.` };
 }
 
-function checkMessage(result: Extract<MailCheck, { ok: true }>): string {
-  if (result.updated === 0) return "Read the order emails — nothing new.";
-  return `Read the order emails — ${result.updated} update${result.updated === 1 ? "" : "s"}.`;
+/** "seller@gmail.com (its password was refused); …" -- the inboxes a read couldn't open. */
+function failureList(failed: InboxFailure[]): string {
+  return failed.map((f) => `${f.email} (${f.reason})`).join("; ");
+}
+
+/** What a read found, said to the seller -- inboxes it couldn't open named, since they're theirs. */
+function sellerMessage(result: MailCheck): MailboxResult {
+  if (!result.ok) {
+    if (result.failed?.length) {
+      return { ok: false, error: `Couldn't read ${result.failed.length === 1 ? "your inbox" : "any of your inboxes"}: ${failureList(result.failed)}.` };
+    }
+    return { ok: false, error: result.error };
+  }
+  const found =
+    result.updated === 0
+      ? "Read the order emails — nothing new."
+      : `Read the order emails — ${result.updated} update${result.updated === 1 ? "" : "s"}.`;
+  if (result.failed.length === 0) return { ok: true, message: found };
+  return { ok: true, message: `${found} Couldn't read ${failureList(result.failed)}.` };
+}
+
+/** The same, to someone else on the claim: no inbox named. */
+function claimMessage(result: MailCheck): MailboxResult {
+  if (!result.ok) return { ok: false, error: result.error };
+  if (result.updated === 0) return { ok: true, message: "Read the order emails — nothing new." };
+  return { ok: true, message: `Read the order emails — ${result.updated} update${result.updated === 1 ? "" : "s"}.` };
 }
 
 function waitMessage(waitMs: number): string {
@@ -190,23 +261,23 @@ function waitMessage(waitMs: number): string {
   return `Just checked. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
 }
 
-/** The seller's "Check now", for all their claims. */
+/** The seller's "Update tracking", for all their claims, in all their inboxes. */
 export async function checkMyMailbox(): Promise<MailboxResult> {
   const viewer = await requireSeller();
-  const mailbox = await prisma.sellerMailbox.findFirst({ where: { sellerId: viewer.discordUserId }, select: { lastCheckedAt: true } });
-  if (!mailbox) return { ok: false, error: "Connect your order emails first." };
-  const waitMs = refreshWaitMs(mailbox.lastCheckedAt);
+  const last = await lastReadOf(viewer.discordUserId);
+  if (!last) return { ok: false, error: "Connect your order emails first." };
+  const waitMs = refreshWaitMs(last.at);
   if (waitMs > 0) return { ok: false, error: waitMessage(waitMs) };
   const result = await checkSellerMail(viewer.discordUserId);
   revalidatePath(MARKET_PATH, "layout");
-  return result.ok ? { ok: true, message: checkMessage(result) } : { ok: false, error: result.error };
+  return sellerMessage(result);
 }
 
 const refreshInput = z.object({ claimBatchId: z.uuid() }).strict();
 
 /**
- * Refresh on a claim: read its seller's order emails now. Either side of the claim may, or a
- * full admin; it reads the seller's mailbox, so it shares one cooldown per mailbox.
+ * Check for updates on a claim: read its seller's order emails now. Either side of the claim
+ * may, or a full admin; it reads the seller's inboxes, so it shares their one cooldown.
  */
 export async function refreshClaimTracking(raw: unknown): Promise<MailboxResult> {
   const viewer = await requireMember();
@@ -226,14 +297,14 @@ export async function refreshClaimTracking(raw: unknown): Promise<MailboxResult>
   if (!claim) return { ok: false, error: "That claim isn't yours to refresh." };
   const sellerId = claim.listing.sellerId;
 
-  const mailbox = await prisma.sellerMailbox.findFirst({ where: { sellerId }, select: { lastCheckedAt: true } });
-  if (!mailbox) {
+  const last = await lastReadOf(sellerId);
+  if (!last) {
     return { ok: false, error: "The seller hasn't connected their order emails, so updates come from them by hand." };
   }
-  const waitMs = refreshWaitMs(mailbox.lastCheckedAt);
+  const waitMs = refreshWaitMs(last.at);
   if (waitMs > 0) return { ok: false, error: waitMessage(waitMs) };
 
   const result = await checkSellerMail(sellerId);
   revalidatePath(`${MARKET_PATH}/claims/${claimBatchId}`);
-  return result.ok ? { ok: true, message: checkMessage(result) } : { ok: false, error: result.error };
+  return sellerId === viewer.discordUserId ? sellerMessage(result) : claimMessage(result);
 }

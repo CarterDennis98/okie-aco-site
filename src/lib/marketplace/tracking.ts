@@ -4,7 +4,14 @@ import { prisma } from "@/db/client";
 import { sendRecordedDm } from "@/lib/discord/dm";
 import { siteUrl } from "@/lib/discord/webhook";
 import { trackingLink } from "@/lib/marketplace/carriers";
-import { readRetailerMail, type ByteConnect, type MailHeaders, type MailReadMark } from "@/lib/marketplace/imap-read";
+import {
+  readRetailerMail,
+  type ByteConnect,
+  type FetchedMessage,
+  type MailHeaders,
+  type MailReadMark,
+  type MailReadOptions,
+} from "@/lib/marketplace/imap-read";
 import { marketSiteLabel } from "@/lib/marketplace/listing-input";
 import { matchOrderEmails, type MatchableClaim } from "@/lib/marketplace/match";
 import { orderCancelledDm, orderUpdateDm, progressDm, type OrderUpdate } from "@/lib/marketplace/messages";
@@ -16,6 +23,7 @@ import {
   readOrderEmail,
   retailerOf,
   RETAILER_SEARCH_TERMS,
+  TRACKED_SITES,
   worthReading,
   type FoundTracking,
   type OrderEmail,
@@ -25,14 +33,19 @@ import { PROGRESS_RANK, progressClaim, type ProgressStep } from "@/lib/marketpla
 import { decrypt } from "@/lib/vault/crypto";
 
 /**
- * Following a claim's order through the seller's inbox.
+ * Following a claim's order through the seller's inboxes.
  *
- * Each seller connects one mailbox (the one their winning accounts' mail lands in). Hourly, from
- * the bot's tick, and whenever someone on a claim presses Refresh, this reads that inbox's
- * Target and Pokémon Center mail since the seller's oldest open claim -- from where the last
- * read stopped (imap-read.ts), the claims' own mail first -- keeps the order emails
- * (order-emails.ts), decides which claim each is about (match.ts), and moves those claims along
- * (progress.ts), logging every email it used on the claim's history, once.
+ * Each seller connects the mailboxes their winning accounts' mail lands in -- up to
+ * MAX_SELLER_MAILBOXES, each with its own login. Hourly, from the bot's tick, and whenever
+ * someone on a claim presses Check for updates (or the seller, Update tracking), this reads every
+ * one of those inboxes' Target and Pokémon Center mail since the seller's oldest open claim --
+ * each from where its last read stopped (imap-read.ts), the claims' own mail first -- keeps the
+ * order emails (order-emails.ts), decides which claim each is about (match.ts), and moves those
+ * claims along (progress.ts), logging every email it used on the claim's history, once. An inbox
+ * that can't be read is recorded on itself and doesn't hold up the others.
+ *
+ * Claims on a retailer whose order emails aren't read (Premium Bandai: TRACKED_SITES) are left
+ * out altogether: their sellers update them by hand.
  *
  * What it keeps from an email: the order number, carrier, tracking number and link, the step,
  * whether Target called it a preorder and when it's due, the date, and the subject line in the
@@ -44,6 +57,12 @@ import { decrypt } from "@/lib/vault/crypto";
  */
 
 export const MAILBOX_BINDING = { entity: "seller_mailbox", field: "app_password" } as const;
+
+/**
+ * Inboxes one seller can connect. Enough for winning accounts spread over a few providers and
+ * a catch-all domain or two; each one is a login on every read, all of them at once.
+ */
+export const MAX_SELLER_MAILBOXES = 10;
 
 /** How soon a Refresh may read the same inbox again. The hourly sweep keeps its own pace. */
 export const REFRESH_COOLDOWN_MS = 5 * 60_000;
@@ -87,12 +106,140 @@ function eventKind(email: OrderEmail): string {
   }
 }
 
+/** An inbox that couldn't be read, worded for its seller: "its password was refused". */
+export type InboxFailure = { email: string; reason: string };
+
 export type MailCheck =
-  | { ok: true; read: number; updated: number }
-  | { ok: false; kind: "none" | "auth" | "mailbox" | "network" | "unreadable"; error: string };
+  | {
+      ok: true;
+      read: number;
+      updated: number;
+      /** The seller's inboxes that couldn't be read this time; the rest were. For the seller's eyes. */
+      failed: InboxFailure[];
+    }
+  | {
+      ok: false;
+      kind: "none" | "auth" | "mailbox" | "network" | "unreadable";
+      /** Fit for anyone on the claim: it names no inbox. */
+      error: string;
+      failed?: InboxFailure[];
+    };
 
 export function refreshWaitMs(lastCheckedAt: Date | null, now = Date.now()): number {
   return lastCheckedAt ? Math.max(0, REFRESH_COOLDOWN_MS - (now - lastCheckedAt.getTime())) : 0;
+}
+
+/**
+ * Whether a seller has an inbox connected, and when their inboxes were last read -- they're read
+ * together, so the latest of them. Null: none connected.
+ */
+export async function lastReadOf(sellerId: string): Promise<{ at: Date | null } | null> {
+  const rows = await prisma.sellerMailbox.findMany({ where: { sellerId }, select: { lastCheckedAt: true } });
+  if (rows.length === 0) return null;
+  const times = rows.map((r) => r.lastCheckedAt?.getTime() ?? 0).filter((t) => t > 0);
+  return { at: times.length ? new Date(Math.max(...times)) : null };
+}
+
+const MAILBOX_SELECT = {
+  id: true,
+  email: true,
+  appPasswordEnc: true,
+  imapHost: true,
+  imapPort: true,
+  readThrough: true,
+} as const;
+
+type Mailbox = { id: string; email: string; appPasswordEnc: string; imapHost: string; imapPort: number; readThrough: string | null };
+
+/** The mailboxes a seller has connected, oldest first. */
+export function sellerMailboxes(sellerId: string): Promise<Mailbox[]> {
+  return prisma.sellerMailbox.findMany({
+    where: { sellerId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: MAILBOX_SELECT,
+  });
+}
+
+export type InboxRead =
+  | { ok: true; mailbox: Mailbox; messages: FetchedMessage[]; mark: MailReadMark | null }
+  | {
+      ok: false;
+      mailbox: Mailbox;
+      kind: "auth" | "mailbox" | "network" | "unreadable";
+      /** For anyone: names no inbox. */
+      error: string;
+      /** For the seller, after the inbox's address. */
+      reason: string;
+    };
+
+/**
+ * One inbox, read with its own login: from its own read mark when `resume` is set, else the
+ * whole window. Never throws for a mail problem. A refused or unreadable password is recorded on
+ * the mailbox, where its seller sees it; a read that worked clears that. An unreachable server
+ * says nothing about the password, so nothing is recorded against it.
+ */
+export async function readSellerInbox(
+  mailbox: Mailbox,
+  now: Date,
+  options: Omit<MailReadOptions, "host" | "port" | "user" | "password" | "resume"> & { resume: boolean },
+): Promise<InboxRead> {
+  let password: string;
+  try {
+    password = decrypt(mailbox.appPasswordEnc, MAILBOX_BINDING);
+  } catch {
+    await prisma.sellerMailbox.update({
+      where: { id: mailbox.id },
+      data: { lastError: "The saved app password can't be read any more. Enter it again." },
+    });
+    return {
+      ok: false,
+      mailbox,
+      kind: "unreadable",
+      error: "The seller needs to enter their mail app password again.",
+      reason: "its saved password can't be read any more — enter it again with Change",
+    };
+  }
+
+  const { resume, ...read } = options;
+  const result = await readRetailerMail({
+    ...read,
+    host: mailbox.imapHost,
+    port: mailbox.imapPort,
+    user: mailbox.email,
+    password,
+    resume: resume ? parseMark(mailbox.readThrough) : null,
+  });
+  if (!result.ok) {
+    if (result.kind === "network") {
+      // Host and reason only: no address, no password.
+      console.warn(`marketplace mail unreachable: ${mailbox.imapHost} — ${result.detail}`);
+      return {
+        ok: false,
+        mailbox,
+        kind: "network",
+        error: "Couldn't reach the seller's mail server. It'll try again within the hour.",
+        reason: `couldn't reach ${mailbox.imapHost}`,
+      };
+    }
+    await prisma.sellerMailbox.update({
+      where: { id: mailbox.id },
+      data: {
+        lastError: result.detail || "The mail server refused the login.",
+        ...(result.kind === "auth" ? { verifiedAt: null } : {}),
+      },
+    });
+    return result.kind === "auth"
+      ? {
+          ok: false,
+          mailbox,
+          kind: "auth",
+          error: "The seller's mail app password stopped working.",
+          reason: "its password was refused — enter it again with Change",
+        }
+      : { ok: false, mailbox, kind: "mailbox", error: "The seller's inbox wouldn't open.", reason: "its inbox wouldn't open" };
+  }
+  await prisma.sellerMailbox.update({ where: { id: mailbox.id }, data: { lastError: null, verifiedAt: now } });
+  return { ok: true, mailbox, messages: result.messages, mark: result.mark };
 }
 
 /** The mailbox's read mark, "<UIDVALIDITY>:<UID>", and back. */
@@ -166,21 +313,22 @@ type Reached = {
 };
 
 /**
- * Read one seller's order emails and bring their open claims up to date. Never throws for a
- * mail problem -- the outcome is stored on the mailbox and returned.
+ * Read one seller's order emails, in every inbox they connected, and bring their open claims up
+ * to date. Never throws for a mail problem -- each inbox's outcome is stored on it, and the
+ * whole is returned: ok while any inbox could be read.
  */
 export async function checkSellerMail(
   sellerId: string,
   options: { connect?: ByteConnect; now?: Date } = {},
 ): Promise<MailCheck> {
   const now = options.now ?? new Date();
-  const mailbox = await prisma.sellerMailbox.findFirst({ where: { sellerId }, orderBy: { updatedAt: "desc" } });
-  if (!mailbox) return { ok: false, kind: "none", error: "The seller hasn't connected their order emails yet." };
+  const mailboxes = await sellerMailboxes(sellerId);
+  if (mailboxes.length === 0) return { ok: false, kind: "none", error: "The seller hasn't connected their order emails yet." };
   // Stamped first: the cooldown is on attempts, and a failed one still opened a connection.
-  await prisma.sellerMailbox.update({ where: { id: mailbox.id }, data: { lastCheckedAt: now } });
+  await prisma.sellerMailbox.updateMany({ where: { id: { in: mailboxes.map((m) => m.id) } }, data: { lastCheckedAt: now } });
 
   const claims = await prisma.marketClaim.findMany({
-    where: { status: { in: [...OPEN] }, listing: { sellerId } },
+    where: { status: { in: [...OPEN] }, listing: { sellerId, siteKey: { in: [...TRACKED_SITES] } } },
     select: {
       id: true,
       batchId: true,
@@ -196,19 +344,8 @@ export async function checkSellerMail(
       buyer: { select: { username: true, globalName: true } },
     },
   });
-  if (claims.length === 0) return { ok: true, read: 0, updated: 0 };
+  if (claims.length === 0) return { ok: true, read: 0, updated: 0, failed: [] };
   const ids = claims.map((c) => c.id);
-
-  let password: string;
-  try {
-    password = decrypt(mailbox.appPasswordEnc, MAILBOX_BINDING);
-  } catch {
-    await prisma.sellerMailbox.update({
-      where: { id: mailbox.id },
-      data: { lastError: "The saved app password can't be read any more. Enter it again." },
-    });
-    return { ok: false, kind: "unreadable", error: "The seller needs to enter their mail app password again." };
-  }
 
   const oldest = Math.min(...claims.map((c) => c.createdAt.getTime()));
   const since = new Date(Math.max(oldest - 86_400_000, now.getTime() - LOOKBACK_CAP_MS));
@@ -219,44 +356,40 @@ export async function checkSellerMail(
   });
   const seen = new Set(logged.map((e) => e.emailMessageId).filter((id): id is string => Boolean(id)));
 
-  const read = await readRetailerMail({
-    host: mailbox.imapHost,
-    port: mailbox.imapPort,
-    user: mailbox.email,
-    password,
-    since,
-    senders: RETAILER_SEARCH_TERMS,
-    resume: parseMark(mailbox.readThrough),
-    choose: (headers) => chooseEmails(headers, seen, claims),
-    connect: options.connect,
-  });
-
-  if (!read.ok) {
-    if (read.kind === "network") {
-      // Says nothing about the password, so nothing is recorded against it. Host and reason
-      // only: no address, no password.
-      console.warn(`marketplace mail unreachable: ${mailbox.imapHost} — ${read.detail}`);
-      return { ok: false, kind: "network", error: "Couldn't reach the seller's mail server. It'll try again within the hour." };
-    }
-    await prisma.sellerMailbox.update({
-      where: { id: mailbox.id },
-      data: {
-        lastError: read.detail || "The mail server refused the login.",
-        ...(read.kind === "auth" ? { verifiedAt: null } : {}),
-      },
-    });
-    return {
-      ok: false,
-      kind: read.kind,
-      error: read.kind === "auth" ? "The seller's mail app password stopped working." : "The seller's inbox wouldn't open.",
-    };
+  // Every inbox at once: each is its own login, and most are their own server.
+  const reads = await Promise.all(
+    mailboxes.map((mailbox) =>
+      readSellerInbox(mailbox, now, {
+        since,
+        senders: RETAILER_SEARCH_TERMS,
+        resume: true,
+        choose: (headers) => chooseEmails(headers, seen, claims),
+        connect: options.connect,
+      }),
+    ),
+  );
+  const failed: InboxFailure[] = [];
+  const done: Extract<InboxRead, { ok: true }>[] = [];
+  for (const read of reads) {
+    if (read.ok) done.push(read);
+    else failed.push({ email: read.mailbox.email, reason: read.reason });
   }
-  await prisma.sellerMailbox.update({ where: { id: mailbox.id }, data: { lastError: null, verifiedAt: now } });
+  if (done.length === 0) {
+    // Nothing was read. The first inbox's trouble speaks for the rest -- with one, it's the only.
+    const first = reads[0] as Extract<InboxRead, { ok: false }>;
+    return { ok: false, kind: first.kind, error: first.error, failed };
+  }
 
   const emails: OrderEmail[] = [];
-  for (const message of read.messages) {
-    const email = readOrderEmail(parseMail(message.raw), now);
-    if (email && !seen.has(email.messageId)) emails.push(email);
+  // The same email can sit in two inboxes -- one forwarding into another: it counts once.
+  const taken = new Set(seen);
+  for (const read of done) {
+    for (const message of read.messages) {
+      const email = readOrderEmail(parseMail(message.raw), now);
+      if (!email || taken.has(email.messageId)) continue;
+      taken.add(email.messageId);
+      emails.push(email);
+    }
   }
 
   const byId = new Map(claims.map((c) => [c.id, c]));
@@ -378,8 +511,10 @@ export async function checkSellerMail(
   for (const [claimId, note] of notes) {
     await prisma.marketClaim.update({ where: { id: claimId }, data: { lastCheckedAt: now, checkNote: note } });
   }
-  // Only now that what it read is written: the next read starts after it.
-  await prisma.sellerMailbox.update({ where: { id: mailbox.id }, data: { readThrough: formatMark(read.mark) } });
+  // Only now that what it read is written: each inbox's next read starts after it.
+  for (const read of done) {
+    await prisma.sellerMailbox.update({ where: { id: read.mailbox.id }, data: { readThrough: formatMark(read.mark) } });
+  }
 
   await tellBuyers(reached, byId);
   await tellBuyersNews(updates, byId, sellerId);
@@ -399,7 +534,7 @@ export async function checkSellerMail(
     });
   }
 
-  return { ok: true, read: read.messages.length, updated };
+  return { ok: true, read: done.reduce((sum, read) => sum + read.messages.length, 0), updated, failed };
 }
 
 type ClaimInfo = {
@@ -498,7 +633,11 @@ export async function sweepSellerMail(budgetMs: number, now = new Date()): Promi
   const withOpen = new Set(
     (
       await prisma.marketListing.findMany({
-        where: { sellerId: { in: sellers }, claims: { some: { status: { in: [...OPEN] } } } },
+        where: {
+          sellerId: { in: sellers },
+          siteKey: { in: [...TRACKED_SITES] },
+          claims: { some: { status: { in: [...OPEN] } } },
+        },
         select: { sellerId: true },
         distinct: ["sellerId"],
       })

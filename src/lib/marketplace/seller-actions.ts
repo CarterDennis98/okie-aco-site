@@ -8,10 +8,11 @@ import { getStaffPayment } from "@/db/queries/staff";
 import { VaultEntity } from "@/generated/prisma/enums";
 import { requireSeller } from "@/lib/auth/guard";
 import { outcomeSentence, sendRecordedDm } from "@/lib/discord/dm";
-import { postWebhook, siteUrl } from "@/lib/discord/webhook";
-import { parseListingInput, parseListingTerms, productTitle } from "@/lib/marketplace/listing-input";
+import { siteUrl } from "@/lib/discord/webhook";
+import { parseListingInput, parseListingTerms } from "@/lib/marketplace/listing-input";
+import { announceListing, listingFieldsInput } from "@/lib/marketplace/listing-post";
 import { progressClaim } from "@/lib/marketplace/progress";
-import { claimCancelledDm, listingPost, orderedDm } from "@/lib/marketplace/messages";
+import { claimCancelledDm, orderedDm } from "@/lib/marketplace/messages";
 import { fromZonedInput } from "@/lib/raffles/time";
 import { hasConfirmedPaymentInfo, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
 import { openCard } from "@/lib/vault/card-secrets";
@@ -35,21 +36,7 @@ function refresh(claimBatchId?: string) {
   if (claimBatchId) revalidatePath(`${MARKET_PATH}/claims/${claimBatchId}`);
 }
 
-const fieldsInput = z
-  .object({
-    site: z.string().max(40),
-    name: z.string().max(400),
-    setName: z.string().max(400).default(""),
-    sku: z.string().max(60).default(""),
-    url: z.string().max(2_000).default(""),
-    imageUrl: z.string().max(2_000).default(""),
-    qty: z.string().max(6),
-    price: z.string().max(20),
-    fee: z.string().max(20),
-    deadline: z.string().max(40),
-    note: z.string().max(1_000).default(""),
-  })
-  .strict();
+const fieldsInput = listingFieldsInput;
 
 const createInput = z
   .object({
@@ -97,25 +84,7 @@ export async function createListings(raw: unknown): Promise<CreateResult> {
     })),
   });
 
-  await postWebhook(
-    process.env.DISCORD_MARKETPLACE_WEBHOOK_URL,
-    {
-      content: listingPost({
-        sellerName: viewer.displayName,
-        product: { name: input.name, setName: input.setName, siteKey: input.siteKey, qty: input.qty },
-        count: input.accounts.length,
-        priceCents: input.priceCents,
-        feeCents: input.feeCents,
-        deadline: input.deadline,
-        note: input.note,
-        url: siteUrl(MARKET_PATH),
-      }),
-      embeds: input.imageUrl
-        ? [{ thumbnail: { url: input.imageUrl }, title: productTitle(input), url: input.url ?? undefined }]
-        : undefined,
-    },
-    "marketplace: new listing",
-  );
+  await announceListing(viewer.displayName, input, input.accounts.length);
 
   refresh();
   return { ok: true, batchId, count: input.accounts.length };

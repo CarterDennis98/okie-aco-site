@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/db/client";
 import type { ClaimStatus, ListingStatus } from "@/generated/prisma/enums";
 import type { Viewer } from "@/lib/auth/guard";
+import { MARKET_SITES } from "@/lib/marketplace/listing-input";
 import { searchTerms } from "@/lib/products/sets";
 import { addressTitle } from "@/lib/vault/address-book";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
@@ -764,19 +765,20 @@ export type ProductChoice = {
 };
 
 /**
- * The listing form's product search: Target Products and Live Raffles on both Marketplace
+ * The listing form's product search: the SKU list and Live Raffles on the Marketplace's
  * retailers, newest raffles first. Free text is always allowed besides.
  */
 export async function getProductChoices(now: Date = new Date()): Promise<ProductChoice[]> {
   const recent = new Date(now.getTime() - 45 * 86_400_000);
+  const sites = MARKET_SITES.map((site) => site.key);
   const [raffles, products] = await Promise.all([
     prisma.raffle.findMany({
-      where: { siteKey: { in: ["target", "pokemon-center"] }, dueAt: { gt: recent } },
+      where: { siteKey: { in: sites }, dueAt: { gt: recent } },
       orderBy: { dueAt: "desc" },
       select: { siteKey: true, name: true, sku: true, url: true, imageUrl: true, priceCents: true },
     }),
     prisma.dropProduct.findMany({
-      where: { siteKey: { in: ["target", "pokemon-center"] } },
+      where: { siteKey: { in: sites } },
       orderBy: [{ active: "desc" }, { createdAt: "desc" }],
       take: 1000,
       select: { siteKey: true, name: true, setName: true, sku: true, url: true, imageUrl: true, priceCents: true },
@@ -804,6 +806,7 @@ export async function getProductChoices(now: Date = new Date()): Promise<Product
 // Order-tracking mailboxes
 
 export type SellerMailboxRow = {
+  id: string;
   email: string;
   imapHost: string;
   verifiedAt: Date | null;
@@ -811,11 +814,24 @@ export type SellerMailboxRow = {
   lastError: string | null;
 };
 
-/** A seller's connected inbox -- never its password. */
-export async function getSellerMailbox(sellerId: string): Promise<SellerMailboxRow | null> {
-  return prisma.sellerMailbox.findFirst({
+/** A seller's connected inboxes, oldest first -- never a password. */
+export async function getSellerMailboxes(sellerId: string): Promise<SellerMailboxRow[]> {
+  return prisma.sellerMailbox.findMany({
     where: { sellerId },
-    orderBy: { updatedAt: "desc" },
-    select: { email: true, imapHost: true, verifiedAt: true, lastCheckedAt: true, lastError: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, email: true, imapHost: true, verifiedAt: true, lastCheckedAt: true, lastError: true },
   });
+}
+
+/**
+ * What a claim page says about its seller's inboxes: whether any is connected, when they were
+ * last read (together, so the latest), and whether one is failing.
+ */
+export function mailboxStatus(rows: SellerMailboxRow[]): { lastCheckedAt: Date | null; failing: boolean } | null {
+  if (rows.length === 0) return null;
+  const times = rows.map((r) => r.lastCheckedAt?.getTime() ?? 0).filter((t) => t > 0);
+  return {
+    lastCheckedAt: times.length ? new Date(Math.max(...times)) : null,
+    failing: rows.some((r) => r.lastError),
+  };
 }

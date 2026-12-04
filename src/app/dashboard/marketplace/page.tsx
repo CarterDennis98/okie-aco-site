@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
+import { FetchOrders } from "@/components/marketplace/fetch-orders";
 import { ListingCard } from "@/components/marketplace/listing-card";
 import { ListingForm } from "@/components/marketplace/listing-form";
 import { SellerBatches } from "@/components/marketplace/seller-batches";
 import { SELLER_FEE_FILTERS, SellerFees } from "@/components/marketplace/seller-fees";
-import { SellerMailbox } from "@/components/marketplace/tracking-tools";
+import { SellerMailboxes } from "@/components/marketplace/tracking-tools";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
 import {
@@ -30,14 +31,17 @@ import {
   getMarketSellers,
   getProductChoices,
   getSellerBatches,
-  getSellerMailbox,
+  getSellerMailboxes,
   getSellerTodoCount,
+  mailboxStatus,
   type ClaimRow,
+  type ListingGroup,
 } from "@/db/queries/marketplace";
 import { getStaffPayment, getStaffPayments } from "@/db/queries/staff";
 import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
 import { MARKET_SITES, isMarketSite, marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { MAX_SELLER_MAILBOXES } from "@/lib/marketplace/tracking";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
@@ -49,13 +53,18 @@ export const dynamic = "force-dynamic";
 const TABS = ["market", "claims", "selling", "archive"] as const;
 type Tab = (typeof TABS)[number];
 
+/** Premium Bandai: lottery wins, listed mostly by peacemaker, and shown apart from the raffle wins. */
+const BANDAI = "premium-bandai";
+
 /**
- * The Marketplace: raffle wins and Pokémon Center invites the Okie team and its sellers pass on.
+ * The Marketplace: raffle wins, Pokémon Center invites and Premium Bandai lottery wins the Okie
+ * team and its sellers pass on.
  *
- *   For sale   -- every member: open wins, searchable by product and seller, filterable by site
+ *   For sale   -- every member: open wins, searchable by product and seller, filterable by site;
+ *                 Premium Bandai's in a section of their own under "Every site"
  *   My claims  -- the wins they claimed, and where each order is
- *   Selling    -- the Team or Marketplace Seller role: post wins, manage their own, and see the
- *                 fees buyers owe them
+ *   Selling    -- the Team or Marketplace Seller role: post wins (by hand, or found in their
+ *                 inboxes by Fetch orders), manage their own, and see the fees buyers owe them
  *   Archive    -- wins that closed unclaimed, or were taken down
  */
 export default async function MarketplacePage({ searchParams }: PageProps<"/dashboard/marketplace">) {
@@ -82,14 +91,33 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
     tab === "market" ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
     getStaffPayments(market.map((g) => g.sellerId)),
   ]);
-  const [batches, products, myPayment, myMailbox, myFees] = await Promise.all([
+  const [batches, products, myPayment, myMailboxes, myFees] = await Promise.all([
     tab === "selling" ? getSellerBatches(viewer.discordUserId, now) : Promise.resolve([]),
     tab === "selling" ? getProductChoices(now) : Promise.resolve([]),
     tab === "selling" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
-    tab === "selling" ? getSellerMailbox(viewer.discordUserId) : Promise.resolve(null),
+    tab === "selling" ? getSellerMailboxes(viewer.discordUserId) : Promise.resolve([]),
     tab === "selling" ? getSellerFees(viewer.discordUserId, feeFilter) : Promise.resolve(null),
   ]);
   const openClaims = claims.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
+  const listingBlocked = hasConfirmedPaymentInfo(myPayment) ? null : STAFF_PAYMENT_MISSING;
+  const lastRead = mailboxStatus(myMailboxes)?.lastCheckedAt ?? null;
+  // Under "Every site", Premium Bandai's lottery wins get a section of their own below the rest.
+  const bandai = site ? [] : market.filter((g) => g.siteKey === BANDAI);
+  const rest = bandai.length ? market.filter((g) => g.siteKey !== BANDAI) : market;
+  const card = (group: ListingGroup) => {
+    const pay = payments.get(group.sellerId);
+    return (
+      <ListingCard
+        key={group.key}
+        group={group}
+        now={now}
+        viewerId={viewer.discordUserId}
+        choices={choices}
+        sellerPayment={pay && pay.handles.length ? paymentLine(pay) : null}
+        archived={tab === "archive"}
+      />
+    );
+  };
 
   const href = (next: Partial<{ tab: Tab; site: string; q: string; seller: string; fees: FeeFilter }>) => {
     const merged = { tab, site, q, seller, fees: feeFilter, ...next };
@@ -118,9 +146,9 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
 
         <h1 className={`${PAGE_TITLE} mt-5`}>Marketplace</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
-          Raffle wins and Pokémon Center invites from the Okie team and approved sellers. Claim one,
-          pick the profile to check out with, and pay the seller their fee — they order it for you,
-          and you follow the order here.
+          Raffle wins, Pokémon Center invites and Premium Bandai lottery wins from the Okie team and
+          approved sellers. Claim one, pick the profile to check out with, and pay the seller their
+          fee — they order it for you, and you follow the order here.
         </p>
 
         <nav aria-label="Marketplace" className={`${FILTER_GROUP} mt-6`}>
@@ -205,22 +233,22 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
                   : "Nothing in the archive."}
               </p>
             ) : (
-              <ul className="mt-4 space-y-3">
-                {market.map((group) => {
-                  const pay = payments.get(group.sellerId);
-                  return (
-                    <ListingCard
-                      key={group.key}
-                      group={group}
-                      now={now}
-                      viewerId={viewer.discordUserId}
-                      choices={choices}
-                      sellerPayment={pay && pay.handles.length ? paymentLine(pay) : null}
-                      archived={tab === "archive"}
-                    />
-                  );
-                })}
-              </ul>
+              <>
+                {rest.length > 0 && <ul className="mt-4 space-y-3">{rest.map(card)}</ul>}
+                {bandai.length > 0 && (
+                  <section aria-labelledby="market-bandai" className={rest.length > 0 ? "mt-10" : "mt-6"}>
+                    <h2 id="market-bandai" className={SECTION_TITLE}>
+                      <span aria-hidden className={SECTION_BAR} />
+                      Premium Bandai
+                    </h2>
+                    <p className="mt-1 max-w-2xl text-sm text-[var(--color-muted)]">
+                      Lottery wins on Premium Bandai. Claim and pay the same way — the seller orders it for you
+                      and moves the order along here by hand.
+                    </p>
+                    <ul className="mt-3 space-y-3">{bandai.map(card)}</ul>
+                  </section>
+                )}
+              </>
             )}
           </section>
         )}
@@ -235,17 +263,18 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
           <>
             <section className="mt-6 space-y-3">
               <StaffPaymentForm initial={myPayment} />
-              <SellerMailbox
-                mailbox={
-                  myMailbox && {
-                    email: myMailbox.email,
-                    providerLabel: EMAIL_PROVIDERS.find((p) => p.imapHost === myMailbox.imapHost)?.label ?? myMailbox.imapHost,
-                    ownServer: isKnownImapHost(myMailbox.imapHost) ? null : myMailbox.imapHost,
-                    checkedLabel: myMailbox.lastCheckedAt ? relativeTime(myMailbox.lastCheckedAt, now) : null,
-                    lastError: myMailbox.lastError,
-                  }
-                }
+              <SellerMailboxes
+                mailboxes={myMailboxes.map((mailbox) => ({
+                  id: mailbox.id,
+                  email: mailbox.email,
+                  providerLabel: EMAIL_PROVIDERS.find((p) => p.imapHost === mailbox.imapHost)?.label ?? null,
+                  ownServer: isKnownImapHost(mailbox.imapHost) ? null : mailbox.imapHost,
+                  lastError: mailbox.lastError,
+                }))}
                 providers={EMAIL_PROVIDERS.map((p) => ({ label: p.label, setupUrl: p.setupUrl }))}
+                max={MAX_SELLER_MAILBOXES}
+                checkedLabel={lastRead ? relativeTime(lastRead, now) : null}
+                fetchOrders={<FetchOrders products={products} disabledReason={listingBlocked} />}
               />
             </section>
             {myFees && <SellerFees fees={myFees} filter={feeFilter} hrefFor={(key) => href({ fees: key })} />}
@@ -255,10 +284,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
                   <span aria-hidden className={SECTION_BAR} />
                   Your listings
                 </h2>
-                <ListingForm
-                  products={products}
-                  disabledReason={hasConfirmedPaymentInfo(myPayment) ? null : STAFF_PAYMENT_MISSING}
-                />
+                <ListingForm products={products} disabledReason={listingBlocked} />
               </div>
               <SellerBatches batches={batches} products={products} nowIso={now.toISOString()} />
             </section>

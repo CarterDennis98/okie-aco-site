@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { carrierOf, guessCarrier } from "@/lib/marketplace/carriers";
+import type { TRACKED_SITES } from "@/lib/marketplace/listing-input";
 import type { ParsedMail } from "@/lib/marketplace/mime";
 import { matchesMailHost } from "@/lib/vault/email-providers";
 
@@ -19,7 +20,11 @@ import { matchesMailHost } from "@/lib/vault/email-providers";
  * claim each one is about.
  */
 
-export type MarketSiteKey = "target" | "pokemon-center";
+/** The retailers whose order emails are read: listing-input.ts TRACKED_SITES. */
+export type MarketSiteKey = (typeof TRACKED_SITES)[number];
+
+export { TRACKED_SITES, tracksOrderEmails } from "@/lib/marketplace/listing-input";
+
 export type OrderEmailKind =
   | "ordered"
   | "shipped"
@@ -77,18 +82,20 @@ function relayedFrom(local: string, domain: string): boolean {
   return new RegExp(`_at_(?:[a-z0-9-]+[._])*${labels.join("[._]")}(?:[._]|$)`).test(local);
 }
 
-/** The retailer an email is from, by its sender's domain -- or the domain left in a relay's rewrite of it. */
-export function retailerOf(fromAddress: string | null): MarketSiteKey | null {
-  if (!fromAddress) return null;
+/** Whether a sender is one of these domains -- itself, or in a relay's rewrite of it. */
+export function sentFrom(fromAddress: string | null, domains: readonly string[]): boolean {
+  if (!fromAddress) return false;
   const address = fromAddress.trim().toLowerCase();
   const at = address.lastIndexOf("@");
-  if (at <= 0) return null;
+  if (at <= 0) return false;
   const local = address.slice(0, at);
   const host = address.slice(at + 1);
-  for (const sender of SENDERS) {
-    if (sender.domains.some((domain) => matchesMailHost(host, domain) || relayedFrom(local, domain))) return sender.siteKey;
-  }
-  return null;
+  return domains.some((domain) => matchesMailHost(host, domain) || relayedFrom(local, domain));
+}
+
+/** The retailer an email is from, by its sender's domain -- or the domain left in a relay's rewrite of it. */
+export function retailerOf(fromAddress: string | null): MarketSiteKey | null {
+  return SENDERS.find((sender) => sentFrom(fromAddress, sender.domains))?.siteKey ?? null;
 }
 
 /** Each retailer's own subject lines, as they read in December 2026. */

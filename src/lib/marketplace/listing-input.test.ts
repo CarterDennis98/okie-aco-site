@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  MARKET_SITES,
+  TRACKED_SITES,
   parseListingInput,
   parseListingTerms,
   productTitle,
+  tracksOrderEmails,
   type ListingFields,
 } from "@/lib/marketplace/listing-input";
 import { toZonedInput } from "@/lib/raffles/time";
@@ -65,6 +68,30 @@ describe("parseListingInput", () => {
       ),
     ).toMatchObject({ ok: true, value: { siteKey: "pokemon-center", sku: "10-10425-120" } });
     expect(parseListingTerms(fields({ site: "walmart" }), NOW)).toMatchObject({ ok: false });
+  });
+
+  it("takes Premium Bandai lottery wins, by its own links and item codes", () => {
+    const bandai = (patch: Partial<ListingFields>) =>
+      parseListingTerms(fields({ site: "premium-bandai", name: "MG 1/100 Gundam Aerial", url: "", ...patch }), NOW);
+    expect(bandai({ url: "https://p-bandai.com/us/item/N2753591001", sku: "N2753591001" })).toMatchObject({
+      ok: true,
+      value: { siteKey: "premium-bandai", sku: "N2753591001", url: "https://p-bandai.com/us/item/N2753591001" },
+    });
+    // No link and no code is fine: the name is enough.
+    expect(bandai({})).toMatchObject({ ok: true, value: { siteKey: "premium-bandai", sku: null, url: null } });
+    expect(bandai({ url: "https://www.target.com/p/x/-/A-1234567" })).toEqual({
+      ok: false,
+      error: "The link should be the product's page on Premium Bandai.",
+    });
+    expect(bandai({ sku: "N 275" })).toEqual({ ok: false, error: "That doesn't look like a Premium Bandai item number." });
+  });
+
+  it("knows whose order emails are read", () => {
+    expect(tracksOrderEmails("target")).toBe(true);
+    expect(tracksOrderEmails("pokemon-center")).toBe(true);
+    expect(tracksOrderEmails("premium-bandai")).toBe(false);
+    // Every retailer the reader knows is one listings can be on.
+    expect(TRACKED_SITES.every((site) => MARKET_SITES.some((s) => s.key === site))).toBe(true);
   });
 
   it("wants a real price, fee and deadline", () => {

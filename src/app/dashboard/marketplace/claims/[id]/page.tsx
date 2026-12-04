@@ -8,12 +8,18 @@ import { RefreshTracking } from "@/components/marketplace/tracking-tools";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { LeadDot, Status } from "@/components/ui/status";
 import { BUTTON_OUTLINE_SM, PAGE_TITLE, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
-import { getCheckoutChoices, getClaimBatchFor, getSellerMailbox, type ClaimCheckout } from "@/db/queries/marketplace";
+import {
+  getCheckoutChoices,
+  getClaimBatchFor,
+  getSellerMailboxes,
+  mailboxStatus,
+  type ClaimCheckout,
+} from "@/db/queries/marketplace";
 import { getStaffPayment } from "@/db/queries/staff";
 import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
 import { trackingLink } from "@/lib/marketplace/carriers";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { marketSiteLabel, productTitle, tracksOrderEmails } from "@/lib/marketplace/listing-input";
 import { paymentLine } from "@/lib/staff/payment";
 
 export const dynamic = "force-dynamic";
@@ -86,11 +92,13 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
   const live = batch.claims.filter((c) => c.status !== "CANCELLED");
   const shown = live.length > 0 ? live : batch.claims;
   const perWin = new Set(shown.map((c) => `${c.sourceLabel} (${c.cardLabel})`)).size > 1;
+  // Only retailers whose order emails are read follow along by themselves: not Premium Bandai.
+  const tracked = tracksOrderEmails(first.listing.siteKey);
 
   const [sellerPayment, choices, mailbox] = await Promise.all([
     isBuyer ? getStaffPayment(batch.sellerId) : Promise.resolve(null),
     isBuyer && pending.length > 0 ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
-    getSellerMailbox(batch.sellerId),
+    tracked ? getSellerMailboxes(batch.sellerId).then(mailboxStatus) : Promise.resolve(null),
   ]);
 
   return (
@@ -140,14 +148,16 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
           {moving && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <p className="text-xs text-[var(--color-muted)]">
-                {mailbox
-                  ? `Follows ${isSeller ? "your" : `${batch.sellerName}'s`} Target and Pokémon Center emails${
-                      mailbox.lastCheckedAt ? ` — last read ${relativeTime(mailbox.lastCheckedAt)}` : ""
-                    }.`
-                  : isSeller
-                    ? "Connect your order emails on the Selling tab and this follows the order by itself."
-                    : `${batch.sellerName} updates this by hand.`}
-                {isSeller && mailbox?.lastError && (
+                {!tracked
+                  ? `${isSeller ? "You update" : `${batch.sellerName} updates`} this by hand: ${marketSiteLabel(first.listing.siteKey)}'s order emails aren't read.`
+                  : mailbox
+                    ? `Follows ${isSeller ? "your" : `${batch.sellerName}'s`} Target and Pokémon Center emails${
+                        mailbox.lastCheckedAt ? ` — last read ${relativeTime(mailbox.lastCheckedAt)}` : ""
+                      }.`
+                    : isSeller
+                      ? "Connect your order emails on the Selling tab and this follows the order by itself."
+                      : `${batch.sellerName} updates this by hand.`}
+                {isSeller && mailbox?.failing && (
                   <span className="text-[var(--color-warn)]"> The last read failed — check the Selling tab.</span>
                 )}
               </p>

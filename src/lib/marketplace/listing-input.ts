@@ -15,12 +15,28 @@ import { parseEmailList } from "@/lib/services/request-input";
  * Pure, and free of server code: the form checks with the same rules the action enforces.
  */
 
+/**
+ * Where wins come from. Premium Bandai's are lottery wins -- peacemaker runs Premium Bandai --
+ * and get their own section on the market. Its order emails aren't read (TRACKED_SITES, below),
+ * so its claims are moved along by hand.
+ */
 export const MARKET_SITES = [
   { key: "target", label: "Target" },
   { key: "pokemon-center", label: "Pokémon Center" },
+  { key: "premium-bandai", label: "Premium Bandai" },
 ] as const;
 
 export type MarketSiteKey = (typeof MARKET_SITES)[number]["key"];
+
+/**
+ * The retailers whose order emails are read (order-emails.ts). A claim on any other -- Premium
+ * Bandai, whose emails we've never seen -- is moved along by its seller, by hand.
+ */
+export const TRACKED_SITES = ["target", "pokemon-center"] as const satisfies readonly MarketSiteKey[];
+
+export function tracksOrderEmails(siteKey: string): boolean {
+  return (TRACKED_SITES as readonly string[]).includes(siteKey);
+}
 
 export function isMarketSite(key: string): key is MarketSiteKey {
   return MARKET_SITES.some((site) => site.key === key);
@@ -63,12 +79,14 @@ const MAX_FEE_CENTS = 1_000_000;
 const HOSTS: Record<MarketSiteKey, RegExp> = {
   target: /(^|\.)target\.com$/i,
   "pokemon-center": /(^|\.)pokemoncenter\.com$/i,
+  "premium-bandai": /(^|\.)p-bandai\.com$/i,
 };
 
-/** Target's TCIN; Pokémon Center's "10-10425-120"-style item number. */
+/** Target's TCIN; Pokémon Center's "10-10425-120"-style item number; Premium Bandai's item code. */
 const SKU_RE: Record<MarketSiteKey, RegExp> = {
   target: /^\d{5,12}$/,
   "pokemon-center": /^[A-Za-z0-9][A-Za-z0-9-]{2,39}$/,
+  "premium-bandai": /^[A-Za-z0-9][A-Za-z0-9-]{2,39}$/,
 };
 
 /** The product and terms: what a whole batch shares, and what an edit changes. */
@@ -132,7 +150,7 @@ function httpsUrl(raw: string): URL | null {
 
 export function parseListingTerms(fields: ListingTermsFields, now: Date = new Date()): Checked<ListingTerms> {
   const site = String(fields.site ?? "");
-  if (!isMarketSite(site)) return { ok: false, error: "Pick Target or Pokémon Center." };
+  if (!isMarketSite(site)) return { ok: false, error: "Pick the retailer." };
 
   const name = oneLine(fields.name);
   if (!name) return { ok: false, error: "Name the product." };
@@ -160,7 +178,10 @@ export function parseListingTerms(fields: ListingTermsFields, now: Date = new Da
   if (sku && !SKU_RE[site].test(sku)) {
     return {
       ok: false,
-      error: site === "target" ? "A Target SKU is the TCIN — digits only." : "That doesn't look like a Pokémon Center item number.",
+      error:
+        site === "target"
+          ? "A Target SKU is the TCIN — digits only."
+          : `That doesn't look like a ${marketSiteLabel(site)} item number.`,
     };
   }
 

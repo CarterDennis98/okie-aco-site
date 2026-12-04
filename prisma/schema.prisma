@@ -1518,7 +1518,7 @@ enum ClaimStatus {
 model MarketListing {
   id       String @id @default(uuid())
   sellerId String @map("seller_id")
-  // "target" or "pokemon-center".
+  // "target", "pokemon-center" or "premium-bandai" (MARKET_SITES, lib/marketplace/listing-input.ts).
   siteKey  String @map("site_key")
 
   // The product as the seller listed it: picked from Target Products or Live Raffles, or typed
@@ -1545,6 +1545,12 @@ model MarketListing {
   // a claim by it (lib/marketplace/match.ts), and it goes in the AYCD export as the email.
   accountEmail String? @map("account_email")
 
+  // The win email it was listed from, when Fetch orders found it (lib/marketplace/win-finder.ts):
+  // a fingerprint of the email's Message-ID, never the email. Fetch orders shows a win already
+  // listed as listed, and the unique key below stops a double press listing one win twice. Null
+  // for a listing typed in -- Postgres keeps NULLs distinct, so those never collide.
+  winEmailKey String? @map("win_email_key")
+
   // Listings posted together share one: the bulk form's "10 of these" is ten rows and one batch.
   batchId String        @map("batch_id")
   status  ListingStatus @default(ACTIVE)
@@ -1561,6 +1567,7 @@ model MarketListing {
   @@index([status, deadline])
   @@index([sellerId, createdAt])
   @@index([batchId])
+  @@unique([sellerId, winEmailKey])
   @@map("market_listings")
 }
 
@@ -1689,10 +1696,12 @@ model MarketClaimEvent {
   @@map("market_claim_events")
 }
 
-// A seller's own mailbox, where the order emails for their wins land -- usually the one their
-// winning accounts forward into. Read-only, by IMAP, for one job: confirming each claim's order
-// went through and following it to the door. Same rules as an EmailCredential: the app password
-// is a write-only envelope (entity "seller_mailbox", field "app_password").
+// A seller's own mailboxes, where the emails for their wins land -- usually the ones their winning
+// accounts forward into. Up to MAX_SELLER_MAILBOXES each (lib/marketplace/tracking.ts), every one
+// with its own login and its own read mark. Read-only, by IMAP, for two jobs: following each
+// claim's order to the door, and -- only when the seller presses Fetch orders -- finding new wins
+// to list. Same rules as an EmailCredential: the app password is a write-only envelope (entity
+// "seller_mailbox", field "app_password").
 model SellerMailbox {
   id             String    @id @default(uuid())
   sellerId       String    @map("seller_id")

@@ -7,8 +7,11 @@
  * about a delay, a new release date and a preorder's coming charge; a preorder is Target's word
  * only, never Pokémon Center's; a jigged address still matches; a cancellation the retailer
  * announces goes to the seller and doesn't cancel anything by itself; a refused password is
- * recorded where the seller sees it; Refresh works for the claim's two sides only, once per
- * five minutes; and a mailbox password is tested before it's kept, and kept encrypted.
+ * recorded where the seller sees it; every inbox is read with its own login and from its own
+ * place, an email in two of them counts once, and one that fails doesn't stop the rest -- named to
+ * the seller, never to the buyer; Refresh works for the claim's two sides only, once per five
+ * minutes; and a mailbox password is tested before it's kept, and kept encrypted, beside the
+ * seller's other inboxes, up to ten.
  *
  * The emails follow real Target and Pokémon Center ones (tests/marketplace/emails.ts).
  *
@@ -61,14 +64,19 @@ vi.mock("@/lib/discord/webhook", async (importOriginal) => ({
     return true;
   },
 }));
-// The mail server: whatever the test last scripted, for every read -- the actions included.
-const mail = vi.hoisted(() => ({ connect: null as ByteConnect | null }));
+// The mail server: whatever the test last scripted, for every read -- the actions included --
+// or, with several inboxes, a server per host.
+const mail = vi.hoisted(() => ({ connect: null as ByteConnect | null, byHost: {} as Record<string, ByteConnect> }));
 vi.mock("@/lib/marketplace/imap-read", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/marketplace/imap-read")>();
   return {
     ...real,
     readRetailerMail: (options: Parameters<typeof real.readRetailerMail>[0]) =>
-      real.readRetailerMail({ ...options, connect: options.connect ?? mail.connect ?? undefined, timeoutMs: 2000 }),
+      real.readRetailerMail({
+        ...options,
+        connect: options.connect ?? mail.byHost[options.host] ?? mail.connect ?? undefined,
+        timeoutMs: 2000,
+      }),
   };
 });
 const login = vi.hoisted(() => ({ ok: true, calls: [] as { host: string; port: number; user: string; password: string }[] }));
@@ -114,7 +122,8 @@ const savedIngest = process.env.BOT_INGEST_TOKEN;
 const BATCH = "6f1d2a4e-0c39-4c55-9a41-6e2f3b7d8a01";
 const PREORDER_BATCH = "7a2e3b5f-1d4a-4c66-8b52-7f3c4e8d9b12";
 const PKC_BATCH = "8b3f4c60-2e5b-4d77-9c63-8a4d5f9eac23";
-const claims = { first: "", second: "", third: "", preorder: "", pokemon: "" };
+const TWO_INBOX_BATCH = "9c4a5d71-3f6c-4e88-ad74-9b5e6fadbd34";
+const claims = { first: "", second: "", third: "", preorder: "", pokemon: "", twoInboxes: "" };
 
 /** An email's Date header a few minutes after the claims were made. */
 const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toUTCString();
@@ -235,7 +244,7 @@ describe.skipIf(!canRun)("order tracking", () => {
       { uid: 4, raw: sale() },
       { uid: 5, raw: shipped1() },
     ]);
-    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 4, updated: 3 });
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 4, updated: 3, failed: [] });
 
     const first = await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.first } });
     expect(first).toMatchObject({
@@ -283,7 +292,7 @@ describe.skipIf(!canRun)("order tracking", () => {
       { uid: 4, raw: sale() },
       { uid: 5, raw: shipped1() },
     ]);
-    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 0, updated: 0 });
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 0, updated: 0, failed: [] });
     expect(server.commands()[2]).toMatch(/^r3 UID SEARCH UID 6:\* SINCE /);
     expect(server.commands().some((command) => command.includes("UID FETCH"))).toBe(false);
     expect(await prisma.marketClaimEvent.count({ where: { claimId: { in: [claims.first, claims.second] } } })).toBe(3);
@@ -322,7 +331,7 @@ describe.skipIf(!canRun)("order tracking", () => {
       // Claim two's order, by its number: the subject only gives the last four digits.
       { uid: 9, raw: targetDelayed({ order: "102003900000102", to: relay("w2@icloud.com"), messageId: "<late2@oe.target.com>", date: soon(52) }) },
     ]);
-    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 3 });
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 3, failed: [] });
 
     expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.preorder } })).toMatchObject({
       status: "ORDERED",
@@ -350,7 +359,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(late[0].content).toContain("may arrive late** — the new estimate is Thu, Dec 17.");
 
     serve([{ uid: 10, raw: targetPaymentSoon({ order: "102003900000105", to: relay("w5@icloud.com"), messageId: "<pre3@oe.target.com>", date: soon(53) }) }]);
-    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 1, updated: 1 });
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 1, updated: 1, failed: [] });
     expect((await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.preorder } })).estimate).toBe("Releases Dec 18, 2026");
     const charge = await prisma.discordDm.findFirstOrThrow({ where: { recipientId: BUYER, kind: "market_payment_soon" } });
     expect(charge.entityId).toBe(PREORDER_BATCH);
@@ -367,7 +376,7 @@ describe.skipIf(!canRun)("order tracking", () => {
       // Narvar's notice has the address but no last name: it goes by the order number.
       { uid: 13, raw: pokemonCenterDelivered({ order: "P0040000201", shipTo: jigged, messageId: "<pkc3@narvar.com>", date: soon(62) }) },
     ]);
-    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 3 });
+    expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 3, failed: [] });
 
     expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.pokemon } })).toMatchObject({
       status: "DELIVERED",
@@ -381,6 +390,95 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(dms.map((d) => d.kind)).toEqual(["market_delivered"]);
     expect(dms[0].content).toContain("Pokémon Center");
     expect((await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } })).readThrough).toBe("3:13");
+  });
+
+  it("reads every inbox with its own login and its own place, and an email two inboxes hold once", async () => {
+    // A second inbox, on Yahoo, that a winning account forwards into as well as the Gmail one.
+    const yahoo = await prisma.sellerMailbox.create({
+      data: {
+        sellerId: SELLER,
+        email: "winners@yahoo.com",
+        appPasswordEnc: encrypt("qrstuvwxyzabcdef", MAILBOX_BINDING),
+        imapHost: "imap.mail.yahoo.com",
+      },
+    });
+    const gmailRow = () => prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER, email: "seller@gmail.com" } });
+    claims.twoInboxes = await listingAndClaim("w6@icloud.com", { batchId: TWO_INBOX_BATCH });
+    const placed = targetPlaced({ order: "102003900000106", to: relay("w6@icloud.com"), messageId: "<c6@oe.target.com>", date: soon(70) });
+    const shipped = targetShipping({
+      order: "102003900000106",
+      tracking: "770000000106",
+      to: relay("w6@icloud.com"),
+      messageId: "<s6@oe.target.com>",
+      date: soon(90),
+    });
+
+    try {
+      const gmail = fakeImap({ messages: [{ uid: 14, raw: placed }] });
+      const yahooServer = fakeImap({ uidValidity: 9, messages: [{ uid: 1, raw: placed }, { uid: 2, raw: shipped }] });
+      mail.byHost = { "imap.gmail.com": gmail.connect, "imap.mail.yahoo.com": yahooServer.connect };
+      expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 3, updated: 2, failed: [] });
+
+      // Each signed in as itself.
+      expect(gmail.commands()[0]).toBe("r1 LOGIN \"seller@gmail.com\" ***");
+      expect(yahooServer.commands()[0]).toBe("r1 LOGIN \"winners@yahoo.com\" ***");
+      expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.twoInboxes } })).toMatchObject({
+        status: "SHIPPED",
+        orderNumber: "102003900000106",
+        trackingNumber: "770000000106",
+      });
+      const events = await prisma.marketClaimEvent.findMany({ where: { claimId: claims.twoInboxes }, orderBy: { at: "asc" } });
+      expect(events.map((e) => [e.kind, e.emailMessageId])).toEqual([
+        ["ordered", "<c6@oe.target.com>"],
+        ["shipped", "<s6@oe.target.com>"],
+      ]);
+      // Claimed to shipped in one read: one DM, for where it got to -- however many copies came.
+      const dms = await prisma.discordDm.findMany({ where: { recipientId: BUYER, entityId: TWO_INBOX_BATCH } });
+      expect(dms.map((d) => d.kind)).toEqual(["market_shipped"]);
+      // Each inbox carries on from its own place next time.
+      expect((await gmailRow()).readThrough).toBe("3:14");
+      expect((await prisma.sellerMailbox.findUniqueOrThrow({ where: { id: yahoo.id } })).readThrough).toBe("9:2");
+
+      // Gmail's password refused: Yahoo is still read, and the trouble is recorded on Gmail alone.
+      const refused = { email: "seller@gmail.com", reason: "its password was refused — enter it again with Change" };
+      mail.byHost = {
+        "imap.gmail.com": fakeImap({ messages: [], login: "no" }).connect,
+        "imap.mail.yahoo.com": fakeImap({ uidValidity: 9, messages: [{ uid: 1, raw: placed }, { uid: 2, raw: shipped }] }).connect,
+      };
+      expect(await checkSellerMail(SELLER)).toEqual({ ok: true, read: 0, updated: 0, failed: [refused] });
+      expect(await gmailRow()).toMatchObject({ lastError: expect.stringContaining("AUTHENTICATIONFAILED"), verifiedAt: null, readThrough: "3:14" });
+      expect(await prisma.sellerMailbox.findUniqueOrThrow({ where: { id: yahoo.id } })).toMatchObject({ lastError: null, readThrough: "9:2" });
+
+      // The seller is told which inbox; the buyer, refreshing the same claim, isn't.
+      const again = () => {
+        mail.byHost = {
+          "imap.gmail.com": fakeImap({ messages: [], login: "no" }).connect,
+          "imap.mail.yahoo.com": fakeImap({ uidValidity: 9, messages: [] }).connect,
+        };
+        return prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { lastCheckedAt: new Date(Date.now() - 10 * 60_000) } });
+      };
+      await again();
+      as(SELLER);
+      expect(await checkMyMailbox()).toEqual({
+        ok: true,
+        message: `Read the order emails — nothing new. Couldn't read ${refused.email} (${refused.reason}).`,
+      });
+      await again();
+      as(BUYER);
+      expect(await refreshClaimTracking({ claimBatchId: TWO_INBOX_BATCH })).toEqual({ ok: true, message: "Read the order emails — nothing new." });
+
+      // Both refused: nothing read, and each named to the seller.
+      await again();
+      mail.byHost["imap.mail.yahoo.com"] = fakeImap({ messages: [], login: "no" }).connect;
+      as(SELLER);
+      expect(await checkMyMailbox()).toEqual({
+        ok: false,
+        error: `Couldn't read any of your inboxes: ${refused.email} (${refused.reason}); winners@yahoo.com (${refused.reason}).`,
+      });
+    } finally {
+      mail.byHost = {};
+      await prisma.sellerMailbox.delete({ where: { id: yahoo.id } });
+    }
   });
 
   it("records a refused password on the mailbox, where the seller sees it", async () => {
@@ -406,7 +504,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(await checkMyMailbox()).toMatchObject({ ok: false, error: expect.stringContaining("Just checked") });
   });
 
-  it("tests a mailbox password before keeping it, and keeps it encrypted", async () => {
+  it("tests a mailbox password before keeping it, and keeps it encrypted, beside the others", async () => {
     as(BUYER);
     await expect(saveSellerMailbox({ email: "bea@gmail.com", appPassword: "abcd efgh ijkl mnop" })).rejects.toThrow("NEXT_NOT_FOUND");
 
@@ -424,14 +522,55 @@ describe.skipIf(!canRun)("order tracking", () => {
     });
 
     login.ok = true;
-    expect(await saveSellerMailbox({ email: "New@Gmail.com", appPassword: "abcd efgh ijkl mnop" })).toMatchObject({ ok: true });
-    const rows = await prisma.sellerMailbox.findMany({ where: { sellerId: SELLER } });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ email: "new@gmail.com", imapHost: "imap.gmail.com", imapPort: 993, lastError: null });
-    expect(rows[0].appPasswordEnc).not.toContain("abcdefghijklmnop");
-    expect(decrypt(rows[0].appPasswordEnc, MAILBOX_BINDING)).toBe("abcdefghijklmnop");
+    expect(await saveSellerMailbox({ email: "New@Gmail.com", appPassword: "abcd efgh ijkl mnop" })).toEqual({
+      ok: true,
+      message: "Connected new@gmail.com. Order emails in this Gmail inbox are read every hour.",
+    });
+    // Another inbox, beside the first rather than in its place.
+    const rows = await prisma.sellerMailbox.findMany({ where: { sellerId: SELLER }, orderBy: { createdAt: "asc" } });
+    expect(rows.map((r) => r.email)).toEqual(["seller@gmail.com", "new@gmail.com"]);
+    const added = rows[1];
+    expect(added).toMatchObject({ imapHost: "imap.gmail.com", imapPort: 993, lastError: null });
+    expect(added.appPasswordEnc).not.toContain("abcdefghijklmnop");
+    expect(decrypt(added.appPasswordEnc, MAILBOX_BINDING)).toBe("abcdefghijklmnop");
 
-    expect(await removeSellerMailbox()).toMatchObject({ ok: true });
+    // The same address again is a new password for it, not a third inbox.
+    expect(await saveSellerMailbox({ email: "new@gmail.com", appPassword: "qrst uvwx yzab cdef" })).toEqual({
+      ok: true,
+      message: "Updated new@gmail.com. Order emails in this Gmail inbox are read every hour.",
+    });
+    expect(await prisma.sellerMailbox.count({ where: { sellerId: SELLER } })).toBe(2);
+    expect(decrypt((await prisma.sellerMailbox.findUniqueOrThrow({ where: { id: added.id } })).appPasswordEnc, MAILBOX_BINDING)).toBe(
+      "qrstuvwxyzabcdef",
+    );
+
+    // Ten at most: an eleventh address is turned away before any login is tried.
+    await prisma.sellerMailbox.createMany({
+      data: Array.from({ length: 8 }, (_, i) => ({
+        sellerId: SELLER,
+        email: `filler${i}@gmail.com`,
+        appPasswordEnc: encrypt("abcdefghijklmnop", MAILBOX_BINDING),
+        imapHost: "imap.gmail.com",
+      })),
+    });
+    login.calls = [];
+    expect(await saveSellerMailbox({ email: "eleventh@gmail.com", appPassword: "abcd efgh ijkl mnop" })).toEqual({
+      ok: false,
+      error: "That's 10 inboxes already, the most you can connect. Disconnect one first.",
+    });
+    expect(login.calls).toEqual([]);
+    // One already connected can still have its password changed.
+    expect(await saveSellerMailbox({ email: "filler0@gmail.com", appPassword: "abcd efgh ijkl mnop" })).toMatchObject({ ok: true });
+    await prisma.sellerMailbox.deleteMany({ where: { sellerId: SELLER, email: { startsWith: "filler" } } });
+
+    // Disconnecting goes by id, and only ever the seller's own.
+    as(OWN_SERVER_SELLER);
+    expect(await removeSellerMailbox({ id: added.id })).toEqual({ ok: false, error: "That inbox isn't connected any more." });
+    expect(await prisma.sellerMailbox.count({ where: { sellerId: SELLER } })).toBe(2);
+    as(SELLER);
+    expect(await removeSellerMailbox({ id: "not-an-id" })).toMatchObject({ ok: false });
+    expect(await removeSellerMailbox({ id: added.id })).toEqual({ ok: true, message: "Disconnected new@gmail.com, and its password is deleted." });
+    expect(await removeSellerMailbox({ id: rows[0].id })).toMatchObject({ ok: true });
     expect(await prisma.sellerMailbox.count({ where: { sellerId: SELLER } })).toBe(0);
     as(BUYER);
     expect(await refreshClaimTracking({ claimBatchId: BATCH })).toMatchObject({
@@ -469,7 +608,10 @@ describe.skipIf(!canRun)("order tracking", () => {
     // Typed in. Its own password keeps its space -- only a provider's app password loses them.
     expect(
       await saveSellerMailbox({ email: "Orders@Catchall.example", appPassword: " mailbox pass ", imapHost: " IMAP.catchall.example " }),
-    ).toEqual({ ok: true, message: "Connected to imap.catchall.example. Order emails in this inbox are read every hour." });
+    ).toEqual({
+      ok: true,
+      message: "Connected orders@catchall.example on imap.catchall.example. Order emails in this inbox are read every hour.",
+    });
     expect(login.calls).toEqual([{ host: "imap.catchall.example", port: 993, user: address, password: "mailbox pass" }]);
     const row = await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: OWN_SERVER_SELLER } });
     expect(row).toMatchObject({ email: address, imapHost: "imap.catchall.example", imapPort: 993, lastError: null });
@@ -488,7 +630,7 @@ describe.skipIf(!canRun)("order tracking", () => {
       error: expect.stringContaining("imap.catchall.example refused that password."),
     });
 
-    expect(await removeSellerMailbox()).toMatchObject({ ok: true });
+    expect(await removeSellerMailbox({ id: row.id })).toMatchObject({ ok: true });
     dns.mx = {};
     dns.srv = {};
   });

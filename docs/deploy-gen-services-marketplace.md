@@ -178,8 +178,8 @@ Signed in on okie-aco.com:
 - [ ] As admin, or with the Services role: **Services** is in the dashboard nav, and it opens the queue.
 - [ ] As admin, or with the Team role: the Marketplace has a **Selling** tab.
 - [ ] Save your payment info. It's the same info on the Selling tab and the Services page.
-- [ ] If you'll sell, connect your order mailbox. **Connect** tests the login, then **Check now** does
-  the first real read of an inbox.
+- [ ] If you'll sell, connect your inboxes (up to ten). **Connect** tests the login, **Update tracking**
+  does the first real read for orders, and **Fetch orders** looks for new wins to list.
 - [ ] Optional end-to-end test: list one win with a far deadline and check that #marketplace got the
   post. Then press **Take down** and delete the post.
 
@@ -221,7 +221,7 @@ are in its code.
 - [ ] **Member guide.** Post `docs/guides/Okie-ACO-Member-Guide.pdf` for members.
 - [ ] **Team guide.** Share `docs/guides/Okie-ACO-Team-Guide.pdf` with the Team and Services roles.
 - [ ] **Team setup.** Each seller and staffer saves their payment info, and each seller connects
-  their order mailbox.
+  the inboxes their wins and order emails land in.
 
 ---
 

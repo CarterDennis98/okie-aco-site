@@ -34,8 +34,14 @@ export const metadata: Metadata = {
  *                         api/marketplace/export: both `where` the seller's own id, admins included
  *   "erased"              progress.ts (ordered), cancelClaim (cancelled), api/bot/tick (14 days)
  *   "read-only, unread"   lib/marketplace/imap-read.ts: EXAMINE and BODY.PEEK, retailer senders
- *                         only, since the oldest open claim and 45 days at most (tracking.ts)
+ *                         only, since the oldest open claim and 45 days at most (tracking.ts), or
+ *                         the last WIN_LOOKBACK_DAYS for Fetch orders (win-finder.ts)
+ *   "up to ten"           MAX_SELLER_MAILBOXES (lib/marketplace/tracking.ts)
  *   "what it keeps"       market_claims order fields + market_claim_events; never the email
+ *   "only then"           fetchSellerWins (lib/marketplace/win-actions.ts) is the only caller of
+ *                         findSellerWins, and returns what it found without writing it anywhere
+ *   "a fingerprint"       market_listings.win_email_key: winEmailKey (win-finder.ts), a hash of
+ *                         the email's Message-ID, written only by listFoundWins
  *   "DMs kept"            discord_dms, written by sendRecordedDm (lib/discord/dm.ts)
  *
  * The vault section below replaced a flat "we never store card numbers", which stopped
@@ -171,7 +177,8 @@ export default function PrivacyPage() {
       <h2>The Marketplace</h2>
       <p>
         Sellers — the Okie team, and members we&rsquo;ve given the Marketplace Seller role — list
-        raffle wins and Pokémon Center invitations from their own accounts for members to claim.
+        raffle wins, Pokémon Center invitations and Premium Bandai lottery wins from their own
+        accounts for members to claim.
         Every member can see a listing, its seller, and how that seller takes payment, and
         #marketplace announces each new listing and each claim — a claim by the buyer&rsquo;s name,
         the product, and the seller.
@@ -194,20 +201,32 @@ export default function PrivacyPage() {
         entry it came from is not touched.
       </p>
       <p>
-        <strong>Following your order.</strong> A seller can connect the mailbox their winning
-        accounts&rsquo; order emails arrive in, with an app password (or, for a mailbox on the
-        seller&rsquo;s own mail server, that mailbox&rsquo;s password) that is encrypted like yours and
-        never shown again. About once an hour, or when you press Check for updates on your claim,
-        the site reads that mailbox read-only: it asks the mail server only for mail from Target and
-        Pokémon Center since the seller&rsquo;s oldest open claim (45 days back at most), opens only
-        the ones that look like order emails, and leaves them all unread.
+        <strong>Following your order.</strong> A seller can connect the mailboxes their winning
+        accounts&rsquo; emails arrive in — up to ten — each with an app password (or, for a mailbox
+        on the seller&rsquo;s own mail server, that mailbox&rsquo;s password) that is encrypted like
+        yours and never shown again. About once an hour, when the seller presses Update tracking, or
+        when you press Check for updates on your claim, the site reads those mailboxes read-only: it
+        asks each mail server only for mail from Target and Pokémon Center since the seller&rsquo;s
+        oldest open claim (45 days back at most), opens only the ones that look like order emails,
+        and leaves them all unread.
         To tell which claim an email is
         about, it compares it with the claim&rsquo;s order and tracking numbers, the winning account,
         and the ship-to last name, house number, and ZIP code. From each email it keeps the order
         number, carrier, tracking number and link, the subject line, the date, how far the order has
         got, when it&rsquo;s due (&ldquo;Arrives Thu, Nov 12&rdquo;), and whether Target called it a
         preorder — never the email itself. To pick up where it left off, it also keeps how far into
-        the mailbox it has read. That history is visible to you, the seller, and Okie admins.
+        each mailbox it has read. That history is visible to you, the seller, and Okie admins.
+        Premium Bandai&rsquo;s order emails aren&rsquo;t read: its seller updates those claims by hand.
+      </p>
+      <p>
+        <strong>Finding wins to list.</strong> When a seller presses Fetch orders — and only then —
+        the site reads the same mailboxes the same read-only way, for mail from Target, Pokémon
+        Center and Premium Bandai from the last 10 days, opens only the emails whose subject looks
+        like a win, and leaves them all unread. What it finds — the retailer, the winning account,
+        the product, how many, when it has to be bought by, and the subject line — is shown to that
+        seller alone, and isn&rsquo;t kept. Only a win the seller then lists is: as its listing, with
+        the winning account just as if they&rsquo;d typed it in, and a fingerprint of the email so the
+        same win can&rsquo;t be listed twice.
       </p>
 
       <h2>Messages from the Okie bot</h2>
