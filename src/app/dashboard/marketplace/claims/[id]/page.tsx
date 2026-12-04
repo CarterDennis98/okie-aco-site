@@ -103,6 +103,24 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
     tracked ? getSellerMailboxes(batch.sellerId).then(mailboxStatus) : Promise.resolve(null),
   ]);
 
+  // Where the orders' status comes from, said above them; "Check for updates" sits beside it.
+  const statusSource = (
+    <p className="text-xs text-[var(--color-muted)]">
+      {!tracked
+        ? `${isSeller ? "You update" : `${batch.sellerName} updates`} this by hand: ${marketSiteLabel(first.listing.siteKey)}'s order emails aren't read.`
+        : mailbox
+          ? `Order status comes from ${isSeller ? "your" : `${batch.sellerName}'s`} emails${
+              mailbox.lastCheckedAt ? ` — last read ${relativeTime(mailbox.lastCheckedAt)}` : ""
+            }.`
+          : isSeller
+            ? "Connect your order emails on the Selling tab and this follows the order by itself."
+            : `${batch.sellerName} updates this by hand.`}
+      {isSeller && mailbox?.failing && (
+        <span className="text-[var(--color-warn)]"> The last read failed — check the Selling tab.</span>
+      )}
+    </p>
+  );
+
   return (
     <>
       <SiteHeader signedIn />
@@ -115,16 +133,26 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
           ← {isBuyer ? "My claims" : "Your listings"}
         </Link>
 
-        <header className="mt-5">
-          <h1 className={PAGE_TITLE}>
-            {batch.claims.length > 1 ? `${batch.claims.length} wins of ` : ""}
-            {first.listing.qty > 1 ? `${first.listing.qty} × ` : ""}
-            {productTitle(first.listing)}
-          </h1>
-          <p className="mt-2 text-sm text-[var(--color-muted)]">
-            {marketSiteLabel(first.listing.siteKey)} ·{" "}
-            {isBuyer ? `from ${batch.sellerName}` : `claimed by ${batch.buyerName}`} · {when(first.createdAt)}
-          </p>
+        <header className="mt-5 flex items-center gap-4 sm:gap-5">
+          {/* The listing's picture, on white like the Marketplace card's. */}
+          {first.listing.imageUrl && (
+            <div className="size-20 shrink-0 overflow-hidden rounded-panel border border-[var(--color-edge)] bg-white sm:size-28">
+              {/* A plain <img>, as on the Marketplace: retailer hosts aren't set up for next/image. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={first.listing.imageUrl} alt="" className="size-full object-contain p-2" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <h1 className={PAGE_TITLE}>
+              {batch.claims.length > 1 ? `${batch.claims.length} wins of ` : ""}
+              {first.listing.qty > 1 ? `${first.listing.qty} × ` : ""}
+              {productTitle(first.listing)}
+            </h1>
+            <p className="mt-2 text-sm text-[var(--color-muted)]">
+              {marketSiteLabel(first.listing.siteKey)} ·{" "}
+              {isBuyer ? `from ${batch.sellerName}` : `claimed by ${batch.buyerName}`} · {when(first.createdAt)}
+            </p>
+          </div>
         </header>
 
         {/* The fee: owed from the moment of claiming, and due by the listing's deadline. */}
@@ -148,22 +176,8 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
             {batch.claims.length > 1 ? "Orders" : "Order"}
           </h2>
           {moving && (
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <p className="text-xs text-[var(--color-muted)]">
-                {!tracked
-                  ? `${isSeller ? "You update" : `${batch.sellerName} updates`} this by hand: ${marketSiteLabel(first.listing.siteKey)}'s order emails aren't read.`
-                  : mailbox
-                    ? `Follows ${isSeller ? "your" : `${batch.sellerName}'s`} Target and Pokémon Center emails${
-                        mailbox.lastCheckedAt ? ` — last read ${relativeTime(mailbox.lastCheckedAt)}` : ""
-                      }.`
-                    : isSeller
-                      ? "Connect your order emails on the Selling tab and this follows the order by itself."
-                      : `${batch.sellerName} updates this by hand.`}
-                {isSeller && mailbox?.failing && (
-                  <span className="text-[var(--color-warn)]"> The last read failed — check the Selling tab.</span>
-                )}
-              </p>
-              {mailbox && <RefreshTracking claimBatchId={batch.batchId} />}
+            <div className="mb-3">
+              {mailbox ? <RefreshTracking claimBatchId={batch.batchId}>{statusSource}</RefreshTracking> : statusSource}
             </div>
           )}
           <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>

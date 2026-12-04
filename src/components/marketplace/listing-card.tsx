@@ -3,18 +3,20 @@ import { PANEL } from "@/components/ui/styles";
 import type { CheckoutChoice, ListingGroup } from "@/db/queries/marketplace";
 import type { ShipTo } from "@/lib/marketplace/address-limit";
 import { timeUntil } from "@/lib/marketplace/deadline";
-import { marketSiteLabel, productTitle, unitsPerCheckout } from "@/lib/marketplace/listing-input";
+import { marketSiteLabel, productTitle, unitCount } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 
 /**
- * One card on the Marketplace: identical wins from one seller, "4 available", with Claim.
+ * One card on the Marketplace: identical wins from one seller, "4 available", with Claim -- the
+ * product's picture across the top, the fee and Claim along the bottom. The page lays them out
+ * in a grid (LISTING_GRID).
  *
  * No "use client"; the claim dialog is the interactive part.
  */
 
 function closesIn(deadline: Date, now: Date): string {
-  return `closes ${timeUntil(deadline, now) ?? "now"}`;
+  return `Closes ${timeUntil(deadline, now) ?? "now"}`;
 }
 
 export function ListingCard({
@@ -38,20 +40,22 @@ export function ListingCard({
   const own = group.sellerId === viewerId;
   const soon = !archived && group.deadline.getTime() - now.getTime() < 3_600_000;
   return (
-    <li className={`${PANEL} flex gap-4 px-4 py-4`}>
-      <div className="size-16 shrink-0 overflow-hidden rounded-control bg-[var(--color-ink)]">
+    <li className={`${PANEL} flex flex-col overflow-hidden`}>
+      {/* The product's picture across the top. White behind it: retailer pictures are shot on
+          white, so a padded one sits flush instead of floating in a dark frame. */}
+      <div className={`aspect-[4/3] border-b border-[var(--color-edge)] ${group.imageUrl ? "bg-white" : "bg-[var(--color-ink)]"}`}>
         {group.imageUrl ? (
           // A plain <img>, as on the products page: retailer pictures come from hosts next/image
           // isn't set up for.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={group.imageUrl} alt="" className="size-full object-contain" loading="lazy" />
+          <img src={group.imageUrl} alt="" className="size-full object-contain p-4" loading="lazy" />
         ) : (
-          <span aria-hidden className="flex size-full items-center justify-center text-xl text-[var(--color-muted)]">
+          <span aria-hidden className="flex size-full items-center justify-center text-4xl text-[var(--color-muted)]">
             🎟️
           </span>
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="flex flex-1 flex-col px-4 pt-3 pb-4">
         <p className="text-sm font-semibold text-white">
           {group.url ? (
             <a href={group.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
@@ -61,59 +65,65 @@ export function ListingCard({
             productTitle(group)
           )}
         </p>
-        <p className="mt-0.5 text-xs text-[var(--color-muted)]">
+        <p className="mt-1 text-xs text-[var(--color-muted)]">
           {marketSiteLabel(group.siteKey)}
-          {group.sku ? ` · SKU ${group.sku}` : ""} · {money(group.priceCents)} retail each · from{" "}
-          <span className="text-[var(--color-fg)]">{group.sellerName}</span>
+          {group.sku ? ` · SKU ${group.sku}` : ""}
         </p>
-        {group.note && <p className="mt-1 text-xs text-[var(--color-fg)]">{group.note}</p>}
+        <p className="text-xs text-[var(--color-muted)]">
+          {money(group.priceCents)} retail each · from <span className="text-[var(--color-fg)]">{group.sellerName}</span>
+        </p>
+        {group.note && <p className="mt-1.5 text-xs text-[var(--color-fg)]">{group.note}</p>}
+        {/* Two lines: at a card's width the countdown never fits beside the date anyway. */}
         <p className="mt-2 text-xs text-[var(--color-muted)]">
           {archived ? "Closed " : "Claim and pay by "}
           {raffleTimeLabel(group.deadline)}
-          {!archived && (
-            <span className={soon ? "text-[var(--color-warn)]" : ""}> · {closesIn(group.deadline, now)}</span>
-          )}
         </p>
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-2 text-right">
+        {!archived && (
+          <p className={`text-xs ${soon ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}`}>{closesIn(group.deadline, now)}</p>
+        )}
         {/* The fee is per win, and a win can be more than one unit: say both, by the price,
             rather than as "2 ×" in front of the product's name. */}
-        <div>
-          <p className="text-base font-bold tabular-nums text-white">
-            {money(group.feeCents)}
-            <span className="text-xs font-medium text-[var(--color-muted)]">/win</span>
-          </p>
-          <p className="max-w-[5.5rem] text-xs text-[var(--color-muted)] tabular-nums sm:max-w-none">
-            {unitsPerCheckout(group.qty)}
-          </p>
+        <div className="mt-auto flex items-end justify-between gap-3 pt-4">
+          <div className="min-w-0">
+            <p className="text-lg font-bold tabular-nums text-white">
+              {money(group.feeCents)}
+              <span className="text-xs font-medium text-[var(--color-muted)]">/win</span>
+            </p>
+            <p className="text-xs tabular-nums text-[var(--color-muted)]">
+              {unitCount(group.qty)} ·{" "}
+              <span className="text-[var(--color-fg)]">
+                {group.count} {archived ? (group.count === 1 ? "win" : "wins") : "available"}
+              </span>
+            </p>
+          </div>
+          {!archived &&
+            (own ? (
+              <span className="text-xs text-[var(--color-muted)]">Yours</span>
+            ) : (
+              <ClaimDialog
+                compact
+                group={{
+                  batchId: group.batchId,
+                  name: group.name,
+                  setName: group.setName,
+                  siteKey: group.siteKey,
+                  qty: group.qty,
+                  priceCents: group.priceCents,
+                  feeCents: group.feeCents,
+                  deadlineIso: group.deadline.toISOString(),
+                  count: group.count,
+                  sellerName: group.sellerName,
+                }}
+                choices={choices}
+                sellerPayment={sellerPayment}
+                earlier={earlier}
+              />
+            ))}
         </div>
-        <p className="text-xs text-[var(--color-fg)] tabular-nums">
-          {group.count} {archived ? (group.count === 1 ? "win" : "wins") : "available"}
-        </p>
-        {!archived &&
-          (own ? (
-            <span className="text-xs text-[var(--color-muted)]">Yours</span>
-          ) : (
-            <ClaimDialog
-              compact
-              group={{
-                batchId: group.batchId,
-                name: group.name,
-                setName: group.setName,
-                siteKey: group.siteKey,
-                qty: group.qty,
-                priceCents: group.priceCents,
-                feeCents: group.feeCents,
-                deadlineIso: group.deadline.toISOString(),
-                count: group.count,
-                sellerName: group.sellerName,
-              }}
-              choices={choices}
-              sellerPayment={sellerPayment}
-              earlier={earlier}
-            />
-          ))}
       </div>
     </li>
   );
 }
+
+/** The Marketplace's cards: one column on a phone, two from `sm`, three from `lg`. */
+export const LISTING_GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";

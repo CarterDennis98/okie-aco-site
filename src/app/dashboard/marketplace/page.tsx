@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AllClaims } from "@/components/marketplace/all-claims";
 import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
 import { FetchOrders } from "@/components/marketplace/fetch-orders";
-import { ListingCard } from "@/components/marketplace/listing-card";
+import { LISTING_GRID, ListingCard } from "@/components/marketplace/listing-card";
 import { ListingForm } from "@/components/marketplace/listing-form";
 import { SellerBatches } from "@/components/marketplace/seller-batches";
 import { SELLER_FEE_FILTERS, SellerFees } from "@/components/marketplace/seller-fees";
@@ -269,7 +269,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
               </p>
             ) : (
               <>
-                {rest.length > 0 && <ul className="mt-4 space-y-3">{rest.map(card)}</ul>}
+                {rest.length > 0 && <ul className={`${LISTING_GRID} mt-4`}>{rest.map(card)}</ul>}
                 {bandai.length > 0 && (
                   <section aria-labelledby="market-bandai" className={rest.length > 0 ? "mt-10" : "mt-6"}>
                     <h2 id="market-bandai" className={SECTION_TITLE}>
@@ -280,7 +280,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
                       Lottery wins on Premium Bandai. Claim and pay the same way — the seller orders it for you
                       and moves the order along here by hand.
                     </p>
-                    <ul className="mt-3 space-y-3">{bandai.map(card)}</ul>
+                    <ul className={`${LISTING_GRID} mt-3`}>{bandai.map(card)}</ul>
                   </section>
                 )}
               </>

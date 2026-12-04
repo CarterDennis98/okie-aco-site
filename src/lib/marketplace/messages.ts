@@ -1,7 +1,7 @@
 import type { WebhookEmbed } from "@/lib/discord/webhook";
 import { money } from "@/lib/money";
 import { WINS_PER_ADDRESS } from "@/lib/marketplace/address-limit";
-import { marketSiteLabel, productTitle, unitsPerCheckout } from "@/lib/marketplace/listing-input";
+import { marketSiteLabel, productTitle, unitCount } from "@/lib/marketplace/listing-input";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 import { plain } from "@/lib/services/messages";
 
@@ -45,7 +45,7 @@ function deadlineText(deadline: Date): string {
 function termFields(terms: { qty: number; feeCents: number; deadline: Date; priceCents?: number }) {
   return [
     { name: "Fee", value: `${money(terms.feeCents)} per win`, inline: true },
-    { name: "Units per checkout", value: String(terms.qty), inline: true },
+    { name: "Units", value: String(terms.qty), inline: true },
     ...(terms.priceCents === undefined ? [] : [{ name: "Retail", value: `${money(terms.priceCents)} each`, inline: true }]),
     { name: "Claim and pay by", value: deadlineText(terms.deadline) },
   ];
@@ -93,7 +93,7 @@ export function claimedEmbed(post: {
       `🛒 **${plain(post.buyerName)}** claimed ${post.count > 1 ? `${wins(post.count)} of ` : ""}` +
       `**${plain(productTitle(post.product))}** from **${plain(post.sellerName)}**`,
     // A footer is plain text: no escaping, and nothing in it is typed by anyone.
-    footer: { text: `${unitsPerCheckout(post.product.qty)} · ${post.left > 0 ? `${post.left} left` : "all claimed"}` },
+    footer: { text: `${unitCount(post.product.qty)} · ${post.left > 0 ? `${post.left} left` : "all claimed"}` },
   };
 }
 

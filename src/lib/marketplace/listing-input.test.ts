@@ -6,7 +6,7 @@ import {
   parseListingTerms,
   productTitle,
   tracksOrderEmails,
-  unitsPerCheckout,
+  unitCount,
   type ListingFields,
 } from "@/lib/marketplace/listing-input";
 import { toZonedInput } from "@/lib/raffles/time";
@@ -161,10 +161,10 @@ describe("parseListingInput", () => {
   });
 });
 
-describe("unitsPerCheckout", () => {
+describe("unitCount", () => {
   it("says what one win buys", () => {
-    expect(unitsPerCheckout(1)).toBe("1 unit per checkout");
-    expect(unitsPerCheckout(2)).toBe("2 units per checkout");
+    expect(unitCount(1)).toBe("1 unit");
+    expect(unitCount(2)).toBe("2 units");
   });
 });
 

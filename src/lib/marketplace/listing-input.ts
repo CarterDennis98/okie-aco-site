@@ -64,11 +64,12 @@ export function productTitle(product: { name: string; setName?: string | null })
 }
 
 /**
- * "1 unit per checkout", "2 units per checkout": what one win buys. Said beside the fee, never as
- * "2 ×" in front of the product's name, where it read as part of the name.
+ * "1 unit", "2 units": what one win buys, said by the fee's "/win" on the Marketplace card and in
+ * the #marketplace posts. Never "2 ×" in front of the product's name, where it read as part of
+ * the name.
  */
-export function unitsPerCheckout(qty: number): string {
-  return `${qty} unit${qty === 1 ? "" : "s"} per checkout`;
+export function unitCount(qty: number): string {
+  return `${qty} unit${qty === 1 ? "" : "s"}`;
 }
 
 /** Wins posted in one go: more than a big raffle's worth, short of a runaway paste. */

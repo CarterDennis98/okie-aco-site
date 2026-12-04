@@ -335,13 +335,29 @@ function MailboxForm({
   );
 }
 
-/** "Check for updates" on a claim: reads its seller's order emails now. */
-export function RefreshTracking({ claimBatchId }: { claimBatchId: string }) {
+/**
+ * "Check for updates" on a claim: reads its seller's order emails now. Takes the line saying
+ * where the order's status comes from, and keeps the button on its right: the answer ("nothing
+ * new") goes under that line, so pressing it doesn't push the button down onto a row of its own.
+ */
+export function RefreshTracking({ claimBatchId, children }: { claimBatchId: string; children: ReactNode }) {
   const router = useRouter();
   const [message, setMessage] = useState<Message>(null);
   const [busy, start] = useTransition();
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      {/* A 14rem floor, so on a phone the line wraps above the button rather than to one word a row. */}
+      <div className="min-w-56 flex-1">
+        {children}
+        {message && (
+          <p
+            role={message.tone === "error" ? "alert" : "status"}
+            className={`mt-1 text-xs ${message.tone === "error" ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}`}
+          >
+            {message.text}
+          </p>
+        )}
+      </div>
       <button
         type="button"
         disabled={busy}
@@ -353,18 +369,10 @@ export function RefreshTracking({ claimBatchId }: { claimBatchId: string }) {
             if (result.ok) router.refresh();
           });
         }}
-        className={BUTTON_OUTLINE_SM}
+        className={`${BUTTON_OUTLINE_SM} shrink-0`}
       >
         {busy ? "Reading…" : "Check for updates"}
       </button>
-      {message && (
-        <span
-          role={message.tone === "error" ? "alert" : "status"}
-          className={`text-xs ${message.tone === "error" ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}`}
-        >
-          {message.text}
-        </span>
-      )}
     </div>
   );
 }

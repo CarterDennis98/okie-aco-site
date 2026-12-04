@@ -43,7 +43,7 @@ describe("Marketplace messages", () => {
     });
     expect(embed.fields).toEqual([
       { name: "Fee", value: "$25 per win", inline: true },
-      { name: "Units per checkout", value: "2", inline: true },
+      { name: "Units", value: "2", inline: true },
       { name: "Retail", value: "$49.99 each", inline: true },
       { name: "Claim and pay by", value: "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)" },
       { name: "Note", value: "Ships \\*fast\\*" },
@@ -58,17 +58,17 @@ describe("Marketplace messages", () => {
     expect(embed.url).toBe(market);
     expect(embed.thumbnail).toBeUndefined();
     expect(embed.description).toBe(`**chess** listed a win · [Claim on the Marketplace](${market})`);
-    expect(embed.fields?.map((field) => field.name)).toEqual(["Fee", "Units per checkout", "Retail", "Claim and pay by"]);
+    expect(embed.fields?.map((field) => field.name)).toEqual(["Fee", "Units", "Retail", "Claim and pay by"]);
   });
 
   it("posts a claim as one line, with what a win buys and how many are left", () => {
     expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product, count: 3, left: 7 })).toEqual({
       color: POST_COLORS.claimed,
       description: "🛒 **carter** claimed 3 wins of **Prismatic \\*ETB\\*** from **chess**",
-      footer: { text: "2 units per checkout · 7 left" },
+      footer: { text: "2 units · 7 left" },
     });
     expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product, count: 1, left: 0 }).footer).toEqual({
-      text: "2 units per checkout · all claimed",
+      text: "2 units · all claimed",
     });
   });
 
@@ -76,7 +76,7 @@ describe("Marketplace messages", () => {
     const etb = { name: "ETB", setName: "30th *Celebration*", siteKey: "target", qty: 1 };
     expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product: etb, count: 1, left: 2 })).toMatchObject({
       description: "🛒 **carter** claimed **30th \\*Celebration\\* ETB** from **chess**",
-      footer: { text: "1 unit per checkout · 2 left" },
+      footer: { text: "1 unit · 2 left" },
     });
   });
 
@@ -91,7 +91,7 @@ describe("Marketplace messages", () => {
     });
     expect(embed.fields).toEqual([
       { name: "Fee", value: "$10 per win", inline: true },
-      { name: "Units per checkout", value: "2", inline: true },
+      { name: "Units", value: "2", inline: true },
       { name: "Claim and pay by", value: "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)" },
     ]);
     // Three kinds of post, three colours.
