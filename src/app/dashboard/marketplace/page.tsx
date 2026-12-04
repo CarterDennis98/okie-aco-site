@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AllClaims } from "@/components/marketplace/all-claims";
 import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
 import { FetchOrders } from "@/components/marketplace/fetch-orders";
 import { ListingCard } from "@/components/marketplace/listing-card";
@@ -24,12 +25,14 @@ import {
 } from "@/components/ui/styles";
 import { getSellerFees, type FeeFilter } from "@/db/queries/fees";
 import {
+  getAllClaims,
   getArchive,
   getBuyerClaims,
   getBuyerShipments,
   getCheckoutChoices,
   getMarket,
   getMarketSellers,
+  getOverdueClaimCount,
   getProductChoices,
   getSellerBatches,
   getSellerMailboxes,
@@ -39,10 +42,12 @@ import {
   type ListingGroup,
 } from "@/db/queries/marketplace";
 import { getStaffPayment, getStaffPayments } from "@/db/queries/staff";
+import { operatorId } from "@/lib/auth/admin-scope";
 import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
 import { SAME_RAFFLE_MS, sameRaffle } from "@/lib/marketplace/address-limit";
 import { MARKET_SITES, isMarketSite, marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { CLAIM_STATES, type ClaimState } from "@/lib/marketplace/oversight";
 import { MAX_SELLER_MAILBOXES } from "@/lib/marketplace/tracking";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
@@ -52,7 +57,7 @@ import { EMAIL_PROVIDERS, isKnownImapHost } from "@/lib/vault/email-providers";
 // Members' claims and checkout choices. Never cached.
 export const dynamic = "force-dynamic";
 
-const TABS = ["market", "claims", "selling", "archive"] as const;
+const TABS = ["market", "claims", "selling", "archive", "all"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Premium Bandai: lottery wins, listed mostly by peacemaker, and shown apart from the raffle wins. */
@@ -68,13 +73,19 @@ const BANDAI = "premium-bandai";
  *   Selling    -- the Team or Marketplace Seller role: post wins (by hand, or found in their
  *                 inboxes by Fetch orders), manage their own, and see the fees buyers owe them
  *   Archive    -- wins that closed unclaimed, or were taken down
+ *   All claims -- the operator (Logic) alone: every claim, and how quickly each seller confirms
+ *                 fees and orders
  */
 export default async function MarketplacePage({ searchParams }: PageProps<"/dashboard/marketplace">) {
   const viewer = await requireMember();
   const params = await searchParams;
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
   const requested = one(params.tab) as Tab;
-  const tab: Tab = TABS.includes(requested) && (requested !== "selling" || viewer.isSeller) ? requested : "market";
+  // Everyone's claims: the operator's alone, like the rest of the operator's own pages.
+  const isOperator = viewer.isAdmin && viewer.discordUserId === operatorId();
+  const allowed = (t: Tab) => (t !== "selling" || viewer.isSeller) && (t !== "all" || isOperator);
+  const tab: Tab = TABS.includes(requested) && allowed(requested) ? requested : "market";
+  const state: ClaimState = CLAIM_STATES.find((s) => s.key === one(params.state))?.key ?? "all";
   const site = isMarketSite(one(params.site)) ? one(params.site) : "";
   const q = one(params.q).slice(0, 80);
   const seller = /^\d{5,25}$/.test(one(params.seller)) ? one(params.seller) : "";
@@ -83,11 +94,13 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
   const now = new Date();
 
   const filter = { siteKey: site || undefined, q: q || undefined, sellerId: seller || undefined };
-  const [market, claims, sellers, todo] = await Promise.all([
+  const [market, claims, sellers, todo, allClaims, overdue] = await Promise.all([
     tab === "market" ? getMarket(filter, now) : tab === "archive" ? getArchive(filter, now) : Promise.resolve([]),
     getBuyerClaims(viewer.discordUserId),
     getMarketSellers(now),
     viewer.isSeller ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
+    tab === "all" ? getAllClaims() : Promise.resolve([]),
+    isOperator ? getOverdueClaimCount(now) : Promise.resolve(0),
   ]);
   const [choices, payments, shipments] = await Promise.all([
     tab === "market" ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
@@ -126,8 +139,8 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
     );
   };
 
-  const href = (next: Partial<{ tab: Tab; site: string; q: string; seller: string; fees: FeeFilter }>) => {
-    const merged = { tab, site, q, seller, fees: feeFilter, ...next };
+  const href = (next: Partial<{ tab: Tab; site: string; q: string; seller: string; fees: FeeFilter; state: ClaimState }>) => {
+    const merged = { tab, site, q, seller, fees: feeFilter, state, ...next };
     const query = new URLSearchParams();
     if (merged.tab !== "market") query.set("tab", merged.tab);
     if (merged.site) query.set("site", merged.site);
@@ -135,6 +148,8 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
     if (merged.seller) query.set("seller", merged.seller);
     // Only the Selling tab has a fee list, and Owed is its default.
     if (merged.tab === "selling" && merged.fees !== "unpaid") query.set("fees", merged.fees);
+    // And only All claims has the claim filter, All by default.
+    if (merged.tab === "all" && merged.state !== "all") query.set("state", merged.state);
     const text = query.toString();
     return `/dashboard/marketplace${text ? `?${text}` : ""}`;
   };
@@ -182,6 +197,19 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
           <Link href={href({ tab: "archive" })} aria-current={tab === "archive" ? "page" : undefined} className={`${FILTER} ${tab === "archive" ? FILTER_ON : FILTER_OFF}`}>
             Archive
           </Link>
+          {isOperator && (
+            <Link href={href({ tab: "all" })} aria-current={tab === "all" ? "page" : undefined} className={`${FILTER} ${tab === "all" ? FILTER_ON : FILTER_OFF}`}>
+              All claims
+              {overdue > 0 && (
+                <>
+                  <span aria-hidden className={COUNT_WARN}>
+                    {overdue}
+                  </span>
+                  <span className="sr-only">, {overdue} past their deadline unordered</span>
+                </>
+              )}
+            </Link>
+          )}
         </nav>
 
         {(tab === "market" || tab === "archive") && (
@@ -264,6 +292,10 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
           <section className="mt-6">
             <ClaimList claims={claims} />
           </section>
+        )}
+
+        {tab === "all" && isOperator && (
+          <AllClaims claims={allClaims} state={state} seller={seller} now={now} hrefFor={(next) => href(next)} />
         )}
 
         {tab === "selling" && viewer.isSeller && (

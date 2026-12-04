@@ -512,6 +512,69 @@ export async function getBuyerClaims(buyerId: string): Promise<ClaimRow[]> {
   return rows.map((row) => toClaimRow(row, names, buyerId, false));
 }
 
+/** A claim as the operator's All claims tab lists it: who, what, and when -- no checkout details. */
+export type OverseenClaimRow = {
+  id: string;
+  batchId: string;
+  buyerId: string;
+  buyerName: string;
+  sellerId: string;
+  sellerName: string;
+  status: ClaimStatus;
+  feeCents: number;
+  createdAt: Date;
+  buyerPaidAt: Date | null;
+  feePaidAt: Date | null;
+  orderedAt: Date | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+  deadline: Date;
+  listing: { siteKey: string; name: string; setName: string | null; qty: number };
+};
+
+/**
+ * Everyone's claims, newest first, for the operator's All claims tab (the page checks who's
+ * asking). Never the card, address or account: only enough to follow how each one is going.
+ */
+export async function getAllClaims(take = 1000): Promise<OverseenClaimRow[]> {
+  const rows = await prisma.marketClaim.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    take,
+    select: {
+      id: true,
+      batchId: true,
+      buyerId: true,
+      status: true,
+      feeCents: true,
+      createdAt: true,
+      buyerPaidAt: true,
+      feePaidAt: true,
+      orderedAt: true,
+      shippedAt: true,
+      deliveredAt: true,
+      cancelledAt: true,
+      cancelReason: true,
+      listing: { select: { sellerId: true, siteKey: true, name: true, setName: true, qty: true, deadline: true } },
+    },
+  });
+  const names = await namesOf(rows.flatMap((row) => [row.buyerId, row.listing.sellerId]));
+  return rows.map(({ listing, ...row }) => ({
+    ...row,
+    buyerName: names.get(row.buyerId) ?? row.buyerId,
+    sellerId: listing.sellerId,
+    sellerName: names.get(listing.sellerId) ?? listing.sellerId,
+    deadline: listing.deadline,
+    listing: { siteKey: listing.siteKey, name: listing.name, setName: listing.setName, qty: listing.qty },
+  }));
+}
+
+/** Claims still waiting on the seller's order with their raffle's deadline gone, for the operator's tab. */
+export async function getOverdueClaimCount(now: Date): Promise<number> {
+  return prisma.marketClaim.count({ where: { status: "CLAIMED", listing: { deadline: { lte: now } } } });
+}
+
 /** How many of a seller's claims still need them: unpaid fees, or paid and not yet ordered. */
 export async function getSellerTodoCount(sellerId: string): Promise<number> {
   return prisma.marketClaim.count({

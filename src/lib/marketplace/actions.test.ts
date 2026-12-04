@@ -20,7 +20,7 @@ import type { WebhookPayload } from "@/lib/discord/webhook";
 import { GET as exportClaims } from "@/app/api/marketplace/export/route";
 import { prisma } from "@/db/client";
 import { getAdminFees, getMemberFees, getSellerFees } from "@/db/queries/fees";
-import { getArchive, getClaimBatchFor, getMarket } from "@/db/queries/marketplace";
+import { getAllClaims, getArchive, getClaimBatchFor, getMarket, getOverdueClaimCount } from "@/db/queries/marketplace";
 import { changeClaimCheckout, claimListings, markClaimPaid } from "@/lib/marketplace/actions";
 import { ADDRESS_LIMIT_RISK } from "@/lib/marketplace/address-limit";
 import {
@@ -454,6 +454,25 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect(await prisma.vaultReveal.count({ where: { actorDiscordId: SELLER, entityId: claim.id } })).toBe(1);
     // Win 2 has its own card.
     expect(await revealClaimCard({ claimId: win2.id })).toEqual({ ok: true, number: PAN4, cvv: "321" });
+  });
+
+  it("lists everyone's claims for the operator's tab, without the checkout details", async () => {
+    const rows = (await getAllClaims()).filter((row) => row.batchId === claimBatchId);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      buyerId: BUYER,
+      buyerName: `${PREFIX}303`,
+      sellerId: SELLER,
+      sellerName: `${PREFIX}301`,
+      status: "CLAIMED",
+      feeCents: 2500,
+      listing: { siteKey: "target", name: `${PREFIX}Prismatic ETB`, qty: 2 },
+    });
+    const text = JSON.stringify(rows);
+    for (const secret of ["Tulsa", "Moore", "4242", "Bea", "cardNumberEnc", "icloud.com"]) expect(text).not.toContain(secret);
+    // Nothing of theirs is past its deadline yet.
+    const overdue = await getOverdueClaimCount(new Date());
+    expect(await getOverdueClaimCount(new Date(Date.now() + 30 * 86_400_000))).toBeGreaterThanOrEqual(overdue + 2);
   });
 
   it("exports the batch to its seller as AYCD, logged first", async () => {
