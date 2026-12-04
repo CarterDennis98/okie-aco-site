@@ -1,8 +1,8 @@
 import { ClaimDialog } from "@/components/marketplace/claim-dialog";
+import { DeadlineCountdown } from "@/components/marketplace/deadline-countdown";
 import { PANEL } from "@/components/ui/styles";
 import type { CheckoutChoice, ListingGroup } from "@/db/queries/marketplace";
 import type { ShipTo } from "@/lib/marketplace/address-limit";
-import { timeUntil } from "@/lib/marketplace/deadline";
 import { marketSiteLabel, productTitle, unitCount } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
@@ -12,12 +12,8 @@ import { raffleTimeLabel } from "@/lib/raffles/time";
  * product's picture across the top, the fee and Claim along the bottom. The page lays them out
  * in a grid (LISTING_GRID).
  *
- * No "use client"; the claim dialog is the interactive part.
+ * No "use client"; the claim dialog and the deadline countdown are the interactive parts.
  */
-
-function closesIn(deadline: Date, now: Date): string {
-  return `Closes ${timeUntil(deadline, now) ?? "now"}`;
-}
 
 export function ListingCard({
   group,
@@ -38,17 +34,18 @@ export function ListingCard({
   archived?: boolean;
 }) {
   const own = group.sellerId === viewerId;
-  const soon = !archived && group.deadline.getTime() - now.getTime() < 3_600_000;
   return (
     <li className={`${PANEL} flex flex-col overflow-hidden`}>
       {/* The product's picture across the top. White behind it: retailer pictures are shot on
-          white, so a padded one sits flush instead of floating in a dark frame. */}
-      <div className={`aspect-[4/3] border-b border-[var(--color-edge)] ${group.imageUrl ? "bg-white" : "bg-[var(--color-ink)]"}`}>
+          white, so a padded one sits flush instead of floating in a dark frame. The picture is
+          pinned inside (absolute): left in the flow, its own height stretched the 4:3 frame, so
+          cards with differently shaped pictures came out with frames of different heights. */}
+      <div className={`relative aspect-[4/3] border-b border-[var(--color-edge)] ${group.imageUrl ? "bg-white" : "bg-[var(--color-ink)]"}`}>
         {group.imageUrl ? (
           // A plain <img>, as on the products page: retailer pictures come from hosts next/image
           // isn't set up for.
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={group.imageUrl} alt="" className="size-full object-contain p-4" loading="lazy" />
+          <img src={group.imageUrl} alt="" className="absolute inset-0 size-full object-contain p-4" loading="lazy" />
         ) : (
           <span aria-hidden className="flex size-full items-center justify-center text-4xl text-[var(--color-muted)]">
             🎟️
@@ -73,14 +70,19 @@ export function ListingCard({
           {money(group.priceCents)} retail each · from <span className="text-[var(--color-fg)]">{group.sellerName}</span>
         </p>
         {group.note && <p className="mt-1.5 text-xs text-[var(--color-fg)]">{group.note}</p>}
-        {/* Two lines: at a card's width the countdown never fits beside the date anyway. */}
-        <p className="mt-2 text-xs text-[var(--color-muted)]">
-          {archived ? "Closed " : "Claim and pay by "}
-          {raffleTimeLabel(group.deadline)}
-        </p>
-        {!archived && (
-          <p className={`text-xs ${soon ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}`}>{closesIn(group.deadline, now)}</p>
-        )}
+        {/* One line for the deadline: a live countdown while it's open (the date is its
+            tooltip), the date itself once it's closed. */}
+        <div className="mt-2">
+          {archived ? (
+            <p className="text-xs text-[var(--color-muted)]">Closed {raffleTimeLabel(group.deadline)}</p>
+          ) : (
+            <DeadlineCountdown
+              deadlineIso={group.deadline.toISOString()}
+              nowIso={now.toISOString()}
+              label={raffleTimeLabel(group.deadline)}
+            />
+          )}
+        </div>
         {/* The fee is per win, and a win can be more than one unit: say both, by the price,
             rather than as "2 ×" in front of the product's name. */}
         <div className="mt-auto flex items-end justify-between gap-3 pt-4">
