@@ -73,6 +73,7 @@ async function lastCall(now: Date): Promise<number> {
             },
             left,
             feeCents: row.feeCents,
+            priceCents: row.priceCents,
             deadline: row.deadline,
             url: siteUrl("/dashboard/marketplace"),
           }),

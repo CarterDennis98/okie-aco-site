@@ -323,7 +323,7 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     const rows = await prisma.marketListing.findMany({ where: { batchId }, orderBy: { accountEmail: "asc" } });
     expect(rows.map((r) => r.accountEmail)).toEqual(["w1@icloud.com", "w2@icloud.com", "w3@icloud.com", "w4@icloud.com"]);
     expect(rows.every((r) => r.status === "ACTIVE" && r.sku === "99800001" && r.feeCents === 2500)).toBe(true);
-    expect(posts.sent[0]).toContain("listed 4 wins ·");
+    expect(posts.sent[0]).toContain("Wins listed\n**4**");
 
     // The market shows them as one card, and never the accounts.
     const group = await groupOf(batchId);
@@ -384,7 +384,7 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     const claimedEvents = await prisma.marketClaimEvent.findMany({ where: { claimId: { in: claims.map((c) => c.id) }, kind: "claimed" } });
     expect(claimedEvents.map((e) => e.detail).sort()).toEqual([`Target · ${PREFIX}buyer - 1`, `Target · ${PREFIX}buyer - 2`]);
     expect(await prisma.marketListing.count({ where: { batchId, status: "CLAIMED" } })).toBe(2);
-    expect(posts.sent.at(-1)).toContain("2 left");
+    expect(posts.sent.at(-1)).toContain("**2 wins left** at **$25** per win");
     const dms = await prisma.discordDm.findMany({ where: { entityId: claimBatchId } });
     expect(dms.map((d) => `${d.kind}:${d.recipientId}`).sort()).toEqual([
       `market_claimed_buyer:${BUYER}`,

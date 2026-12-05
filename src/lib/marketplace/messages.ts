@@ -41,14 +41,25 @@ function deadlineText(deadline: Date): string {
   return `${raffleTimeLabel(deadline)} (<t:${Math.floor(deadline.getTime() / 1000)}:R>)`;
 }
 
-/** What a listing and its last call both show: the fee, what a win buys, and its deadline. */
-function termFields(terms: { qty: number; feeCents: number; deadline: Date; priceCents?: number }) {
+/**
+ * What a listing and its last call lead with -- how many wins there are and the fee for each, in
+ * bold, side by side -- then the deadline. What a win buys and the retail price are second: they
+ * go in the footer (`termsFooter`).
+ */
+function termFields(terms: { winsLabel: string; count: number; feeCents: number; deadline: Date }) {
   return [
-    { name: "Fee", value: `${money(terms.feeCents)} per win`, inline: true },
-    { name: "Units", value: String(terms.qty), inline: true },
-    ...(terms.priceCents === undefined ? [] : [{ name: "Retail", value: `${money(terms.priceCents)} each`, inline: true }]),
+    { name: terms.winsLabel, value: `**${terms.count}**`, inline: true },
+    { name: "Fee", value: `**${money(terms.feeCents)}** per win`, inline: true },
     { name: "Claim and pay by", value: deadlineText(terms.deadline) },
   ];
+}
+
+/**
+ * "2 units per win · $49.99 retail each": the secondary terms, small and grey under every post.
+ * A footer is plain text: no escaping, and nothing in it is typed by anyone.
+ */
+function termsFooter(terms: { qty: number; priceCents: number }) {
+  return { text: `${unitCount(terms.qty)} per win · ${money(terms.priceCents)} retail each` };
 }
 
 /** The post when wins are listed. `url` is the Marketplace, where they're claimed. */
@@ -68,41 +79,49 @@ export function listingEmbed(post: {
     author: { name: `🆕 New listing · ${marketSiteLabel(product.siteKey)}` },
     title: plain(productTitle(product)),
     url: product.url || post.url,
-    description:
-      `**${plain(post.sellerName)}** listed ${post.count > 1 ? wins(post.count) : "a win"} · ` +
-      `[Claim on the Marketplace](${post.url})`,
+    description: `From **${plain(post.sellerName)}** · [Claim on the Marketplace](${post.url})`,
     fields: [
-      ...termFields({ qty: product.qty, feeCents: post.feeCents, deadline: post.deadline, priceCents: post.priceCents }),
+      ...termFields({ winsLabel: "Wins listed", count: post.count, feeCents: post.feeCents, deadline: post.deadline }),
       ...(post.note ? [{ name: "Note", value: plain(post.note) }] : []),
     ],
+    footer: termsFooter({ qty: product.qty, priceCents: post.priceCents }),
     thumbnail: product.imageUrl ? { url: product.imageUrl } : undefined,
   };
 }
 
-/** The post when someone claims: one line, and how many are left. */
+/**
+ * The post when someone claims: who claimed what, then -- bold, like a listing's -- how many are
+ * left and the fee, with the same footer.
+ */
 export function claimedEmbed(post: {
   buyerName: string;
   sellerName: string;
   product: Product;
   count: number;
   left: number;
+  feeCents: number;
+  priceCents: number;
+  url: string;
 }): WebhookEmbed {
   return {
     color: POST_COLORS.claimed,
     description:
       `🛒 **${plain(post.buyerName)}** claimed ${post.count > 1 ? `${wins(post.count)} of ` : ""}` +
-      `**${plain(productTitle(post.product))}** from **${plain(post.sellerName)}**`,
-    // A footer is plain text: no escaping, and nothing in it is typed by anyone.
-    footer: { text: `${unitCount(post.product.qty)} · ${post.left > 0 ? `${post.left} left` : "all claimed"}` },
+      `**${plain(productTitle(post.product))}** from **${plain(post.sellerName)}**\n` +
+      (post.left > 0
+        ? `**${wins(post.left)} left** at **${money(post.feeCents)}** per win · [Claim on the Marketplace](${post.url})`
+        : "**All claimed**"),
+    footer: termsFooter({ qty: post.product.qty, priceCents: post.priceCents }),
   };
 }
 
-/** The post an hour before unclaimed wins close. */
+/** The post an hour before unclaimed wins close: laid out as the listing was, with what's left. */
 export function lastCallEmbed(post: {
   sellerName: string;
   product: ListedProduct;
   left: number;
   feeCents: number;
+  priceCents: number;
   deadline: Date;
   url: string;
 }): WebhookEmbed {
@@ -112,8 +131,9 @@ export function lastCallEmbed(post: {
     author: { name: `⏰ Last call · ${marketSiteLabel(product.siteKey)}` },
     title: plain(productTitle(product)),
     url: product.url || post.url,
-    description: `**${plain(post.sellerName)}** has ${wins(post.left)} left · [Claim on the Marketplace](${post.url})`,
-    fields: termFields({ qty: product.qty, feeCents: post.feeCents, deadline: post.deadline }),
+    description: `From **${plain(post.sellerName)}** · [Claim on the Marketplace](${post.url})`,
+    fields: termFields({ winsLabel: "Wins left", count: post.left, feeCents: post.feeCents, deadline: post.deadline }),
+    footer: termsFooter({ qty: product.qty, priceCents: post.priceCents }),
     thumbnail: product.imageUrl ? { url: product.imageUrl } : undefined,
   };
 }

@@ -668,7 +668,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(swept.lastCall).toBeGreaterThanOrEqual(1);
     expect(swept.cardsErased).toBeGreaterThanOrEqual(1);
     expect(posts.sent.filter(ours)).toHaveLength(1);
-    expect(posts.sent.find(ours)).toContain("has 2 wins left");
+    expect(posts.sent.find(ours)).toContain("Wins left\n**2**");
 
     const erased = await prisma.marketClaim.findUniqueOrThrow({ where: { id: stale } });
     expect(erased).toMatchObject({ status: "CLAIMED", cardNumberEnc: null, cardCvvEnc: null });

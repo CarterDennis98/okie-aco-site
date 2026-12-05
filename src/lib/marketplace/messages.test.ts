@@ -30,21 +30,21 @@ describe("Marketplace messages", () => {
     url: market,
   };
 
-  it("posts a listing as one embed: the product's title linking to its page, its terms as fields", () => {
+  it("posts a listing as one embed: wins and fee first, units and retail in the footer", () => {
     const embed = listingEmbed(listing);
     expect(embed).toMatchObject({
       color: POST_COLORS.listed,
       author: { name: "🆕 New listing · Target" },
-      // The units are their own field, not "2 ×" in front of the name.
+      // The units are in the footer, not "2 ×" in front of the name.
       title: "Prismatic \\*ETB\\*",
       url: page,
-      description: `**chess** listed 10 wins · [Claim on the Marketplace](${market})`,
+      description: `From **chess** · [Claim on the Marketplace](${market})`,
+      footer: { text: "2 units per win · $49.99 retail each" },
       thumbnail: { url: "https://target.scene7.com/is/image/Target/GUEST_1" },
     });
     expect(embed.fields).toEqual([
-      { name: "Fee", value: "$25 per win", inline: true },
-      { name: "Units", value: "2", inline: true },
-      { name: "Retail", value: "$49.99 each", inline: true },
+      { name: "Wins listed", value: "**10**", inline: true },
+      { name: "Fee", value: "**$25** per win", inline: true },
       { name: "Claim and pay by", value: "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)" },
       { name: "Note", value: "Ships \\*fast\\*" },
     ]);
@@ -54,44 +54,54 @@ describe("Marketplace messages", () => {
   });
 
   it("links a listing with no page of its own to the Marketplace", () => {
-    const embed = listingEmbed({ ...listing, product, count: 1, note: null });
+    const embed = listingEmbed({ ...listing, product: { ...product, qty: 1 }, count: 1, note: null });
     expect(embed.url).toBe(market);
     expect(embed.thumbnail).toBeUndefined();
-    expect(embed.description).toBe(`**chess** listed a win · [Claim on the Marketplace](${market})`);
-    expect(embed.fields?.map((field) => field.name)).toEqual(["Fee", "Units", "Retail", "Claim and pay by"]);
+    expect(embed.fields?.map((field) => [field.name, field.value])).toEqual([
+      ["Wins listed", "**1**"],
+      ["Fee", "**$25** per win"],
+      ["Claim and pay by", "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)"],
+    ]);
+    expect(embed.footer).toEqual({ text: "1 unit per win · $49.99 retail each" });
   });
 
-  it("posts a claim as one line, with what a win buys and how many are left", () => {
-    expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product, count: 3, left: 7 })).toEqual({
+  const claim = { buyerName: "carter", sellerName: "chess", product, feeCents: 2500, priceCents: 4999, url: market };
+
+  it("posts a claim as who claimed what, then what's left and the fee, with the listing's footer", () => {
+    expect(claimedEmbed({ ...claim, count: 3, left: 7 })).toEqual({
       color: POST_COLORS.claimed,
-      description: "🛒 **carter** claimed 3 wins of **Prismatic \\*ETB\\*** from **chess**",
-      footer: { text: "2 units · 7 left" },
+      description:
+        "🛒 **carter** claimed 3 wins of **Prismatic \\*ETB\\*** from **chess**\n" +
+        `**7 wins left** at **$25** per win · [Claim on the Marketplace](${market})`,
+      footer: { text: "2 units per win · $49.99 retail each" },
     });
-    expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product, count: 1, left: 0 }).footer).toEqual({
-      text: "2 units · all claimed",
-    });
+    expect(claimedEmbed({ ...claim, count: 1, left: 1 }).description).toContain("**1 win left** at **$25** per win");
+    expect(claimedEmbed({ ...claim, count: 1, left: 0 }).description).toBe(
+      "🛒 **carter** claimed **Prismatic \\*ETB\\*** from **chess**\n**All claimed**",
+    );
   });
 
   it("names the set before the product, escaped like the rest", () => {
     const etb = { name: "ETB", setName: "30th *Celebration*", siteKey: "target", qty: 1 };
-    expect(claimedEmbed({ buyerName: "carter", sellerName: "chess", product: etb, count: 1, left: 2 })).toMatchObject({
-      description: "🛒 **carter** claimed **30th \\*Celebration\\* ETB** from **chess**",
-      footer: { text: "1 unit · 2 left" },
+    expect(claimedEmbed({ ...claim, product: etb, count: 1, left: 2 })).toMatchObject({
+      description: expect.stringContaining("🛒 **carter** claimed **30th \\*Celebration\\* ETB** from **chess**\n"),
+      footer: { text: "1 unit per win · $49.99 retail each" },
     });
   });
 
-  it("posts a last call with what's left, the fee and the countdown", () => {
-    const embed = lastCallEmbed({ sellerName: "chess", product, left: 3, feeCents: 1000, deadline: listing.deadline, url: market });
+  it("posts a last call laid out like the listing, with what's left", () => {
+    const embed = lastCallEmbed({ sellerName: "chess", product, left: 3, feeCents: 1000, priceCents: 4999, deadline: listing.deadline, url: market });
     expect(embed).toMatchObject({
       color: POST_COLORS.lastCall,
       author: { name: "⏰ Last call · Target" },
       title: "Prismatic \\*ETB\\*",
       url: market,
-      description: `**chess** has 3 wins left · [Claim on the Marketplace](${market})`,
+      description: `From **chess** · [Claim on the Marketplace](${market})`,
+      footer: { text: "2 units per win · $49.99 retail each" },
     });
     expect(embed.fields).toEqual([
-      { name: "Fee", value: "$10 per win", inline: true },
-      { name: "Units", value: "2", inline: true },
+      { name: "Wins left", value: "**3**", inline: true },
+      { name: "Fee", value: "**$10** per win", inline: true },
       { name: "Claim and pay by", value: "Fri, Dec 4, 11:59 PM CT (<t:1796450340:R>)" },
     ]);
     // Three kinds of post, three colours.

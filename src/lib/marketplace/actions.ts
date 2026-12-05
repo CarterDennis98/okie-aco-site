@@ -314,7 +314,20 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
   });
   await postWebhook(
     process.env.DISCORD_MARKETPLACE_WEBHOOK_URL,
-    { embeds: [claimedEmbed({ buyerName: viewer.displayName, sellerName, product, count, left })] },
+    {
+      embeds: [
+        claimedEmbed({
+          buyerName: viewer.displayName,
+          sellerName,
+          product,
+          count,
+          left,
+          feeCents: terms.feeCents,
+          priceCents: terms.priceCents,
+          url: siteUrl(MARKET_PATH),
+        }),
+      ],
+    },
     "marketplace: claimed",
   );
 
