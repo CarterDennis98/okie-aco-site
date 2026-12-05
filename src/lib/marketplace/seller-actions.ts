@@ -9,7 +9,7 @@ import { VaultEntity } from "@/generated/prisma/enums";
 import { requireSeller } from "@/lib/auth/guard";
 import { outcomeSentence, sendRecordedDm } from "@/lib/discord/dm";
 import { siteUrl } from "@/lib/discord/webhook";
-import { parseListingInput, parseListingTerms } from "@/lib/marketplace/listing-input";
+import { MIN_DEADLINE_LEAD_MS, parseListingInput, parseListingTerms } from "@/lib/marketplace/listing-input";
 import { announceListing, listingFieldsInput } from "@/lib/marketplace/listing-post";
 import { progressClaim } from "@/lib/marketplace/progress";
 import { claimCancelledDm, orderedDm } from "@/lib/marketplace/messages";
@@ -116,7 +116,10 @@ export async function updateListings(raw: unknown): Promise<SellerResult> {
 
 const idsInput = z.object({ ids: z.array(z.uuid()).min(1).max(200) }).strict();
 
-/** Taking unclaimed wins down. They go to the archive, where they can be relisted. */
+/**
+ * Taking unclaimed wins down: every open one in a batch, or one at a time from its Wins list.
+ * They go to the archive, where they can be relisted, or put back (relistListings).
+ */
 export async function withdrawListings(raw: unknown): Promise<SellerResult> {
   const viewer = await requireSeller();
   const parsed = idsInput.safeParse(raw);
@@ -131,15 +134,38 @@ export async function withdrawListings(raw: unknown): Promise<SellerResult> {
   return { ok: true, message: `Took down ${count} win${count === 1 ? "" : "s"}.` };
 }
 
-const relistInput = z.object({ ids: z.array(z.uuid()).min(1).max(200), deadline: z.string().max(40) }).strict();
+const relistInput = z
+  .object({ ids: z.array(z.uuid()).min(1).max(200), deadline: z.string().max(40).optional() })
+  .strict();
 
-/** Back on the market with a new deadline: wins taken down, or that closed unclaimed. */
+/**
+ * Back on the market with a new deadline: wins taken down, or that closed unclaimed.
+ *
+ * Without a deadline it's "Put back": a win taken down by mistake returns as it was, its own
+ * deadline unchanged, so it rejoins its card on the Marketplace (a card groups wins by exact
+ * deadline) -- while that deadline still leaves members time to claim it.
+ */
 export async function relistListings(raw: unknown): Promise<SellerResult> {
   const viewer = await requireSeller();
   const parsed = relistInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
 
   const now = new Date();
+  if (parsed.data.deadline === undefined) {
+    const { count } = await prisma.marketListing.updateMany({
+      where: {
+        id: { in: parsed.data.ids },
+        sellerId: viewer.discordUserId,
+        status: "WITHDRAWN",
+        deadline: { gte: new Date(now.getTime() + MIN_DEADLINE_LEAD_MS) },
+      },
+      data: { status: "ACTIVE" },
+    });
+    if (count === 0) return { ok: false, error: "Its deadline is too close to put it back — relist it with a new one." };
+    refresh();
+    return { ok: true, message: `Put back ${count} win${count === 1 ? "" : "s"}.` };
+  }
+
   const deadline = fromZonedInput(parsed.data.deadline);
   if (!deadline || deadline.getTime() < now.getTime() + 10 * 60_000) {
     return { ok: false, error: "Pick a new deadline at least 10 minutes away." };

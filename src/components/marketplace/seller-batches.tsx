@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/styles";
 import type { ClaimStatus } from "@/generated/prisma/enums";
 import type { ProductChoice, SellerBatch } from "@/db/queries/marketplace";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { MIN_DEADLINE_LEAD_MS, marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
 import { relistListings, withdrawListings, type SellerResult } from "@/lib/marketplace/seller-actions";
 import { money } from "@/lib/money";
 import { raffleTimeLabel, toZonedInput } from "@/lib/raffles/time";
@@ -184,31 +184,59 @@ function BatchRow({ batch, products, now }: { batch: SellerBatch; products: Prod
 
       <details className="mt-3">
         <summary className={`${BUTTON_QUIET} cursor-pointer text-xs`}>
-          Wins
+          Wins ({batch.listings.length})
         </summary>
+        {/* Each open win can be taken down on its own -- one account got used elsewhere, say --
+            and one taken down can be put back while its deadline's still ahead. */}
         <ul className="mt-2 divide-y divide-[var(--color-edge)] text-sm">
-          {batch.listings.map((listing, index) => (
-            <li key={listing.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-              <span className="min-w-0 flex-1 truncate text-[var(--color-fg)]">
-                {listing.accountEmail ?? `Win ${index + 1}`}
-              </span>
-              {listing.claim ? (
-                <Link
-                  href={`/dashboard/marketplace/claims/${listing.claim.batchId}`}
-                  className="text-xs text-[var(--color-fg)] underline underline-offset-2 hover:text-white"
-                >
-                  {listing.claim.buyerName} · {CLAIM_WORDS[listing.claim.status]} ·{" "}
-                  {listing.claim.feePaid ? "fee paid" : listing.claim.buyerPaid ? "fee sent" : "fee unpaid"}
-                </Link>
-              ) : listing.status === "WITHDRAWN" ? (
-                <Status tone="neutral">Taken down</Status>
-              ) : listing.deadline <= now ? (
-                <Status tone="neutral">Closed unclaimed</Status>
-              ) : (
-                <Status tone="brand">Open</Status>
-              )}
-            </li>
-          ))}
+          {batch.listings.map((listing, index) => {
+            const label = listing.accountEmail ?? `Win ${index + 1}`;
+            const isOpen = !listing.claim && listing.status === "ACTIVE" && listing.deadline > now;
+            const canPutBack =
+              listing.status === "WITHDRAWN" && listing.deadline.getTime() >= now.getTime() + MIN_DEADLINE_LEAD_MS;
+            return (
+              <li key={listing.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+                <span className="min-w-0 flex-1 truncate text-[var(--color-fg)]">{label}</span>
+                {listing.claim ? (
+                  <Link
+                    href={`/dashboard/marketplace/claims/${listing.claim.batchId}`}
+                    className="text-xs text-[var(--color-fg)] underline underline-offset-2 hover:text-white"
+                  >
+                    {listing.claim.buyerName} · {CLAIM_WORDS[listing.claim.status]} ·{" "}
+                    {listing.claim.feePaid ? "fee paid" : listing.claim.buyerPaid ? "fee sent" : "fee unpaid"}
+                  </Link>
+                ) : listing.status === "WITHDRAWN" ? (
+                  <Status tone="neutral">Taken down</Status>
+                ) : listing.deadline <= now ? (
+                  <Status tone="neutral">Closed unclaimed</Status>
+                ) : (
+                  <Status tone="brand">Open</Status>
+                )}
+                {isOpen && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => run(() => withdrawListings({ ids: [listing.id] }))}
+                    aria-label={`Take down ${label}`}
+                    className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 sm:min-h-0`}
+                  >
+                    Take down
+                  </button>
+                )}
+                {canPutBack && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => run(() => relistListings({ ids: [listing.id] }))}
+                    aria-label={`Put back ${label}`}
+                    className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-1 sm:min-h-0`}
+                  >
+                    Put back
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </details>
     </li>

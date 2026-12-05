@@ -649,6 +649,56 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect(events.map((e) => e.kind)).toEqual(["claimed", "card_changed", "buyer_paid", "fee_paid", "ordered", "shipped"]);
   });
 
+  it("lets a seller take down one win and put it back as it was", async () => {
+    // A batch of its own, so the wins the other tests claim and cancel stay out of it.
+    as(SELLER);
+    const made = await createListings({ fields: listingFields({ name: `${PREFIX}Take-down Tin`, count: "3" }) });
+    expect(made).toMatchObject({ ok: true, count: 3 });
+    if (!made.ok) return;
+    const open = await prisma.marketListing.findMany({
+      where: { batchId: made.batchId },
+      select: { id: true, deadline: true },
+      orderBy: { id: "asc" },
+    });
+    const [one, ...rest] = open;
+
+    as(NO_PAY);
+    expect(await withdrawListings({ ids: [one.id] })).toMatchObject({ ok: false });
+    as(SELLER);
+    expect(await withdrawListings({ ids: [one.id] })).toMatchObject({ ok: true, message: "Took down 1 win." });
+    const statuses = async () =>
+      new Map(
+        (await prisma.marketListing.findMany({ where: { batchId: made.batchId }, select: { id: true, status: true } })).map(
+          (r) => [r.id, r.status],
+        ),
+      );
+    let byId = await statuses();
+    expect(byId.get(one.id)).toBe("WITHDRAWN");
+    expect(rest.map((r) => byId.get(r.id))).toEqual(["ACTIVE", "ACTIVE"]);
+    expect((await groupOf(made.batchId)).count).toBe(2);
+
+    // Put back: no new deadline, so it rejoins its card. Only its seller can.
+    as(NO_PAY);
+    expect(await relistListings({ ids: [one.id] })).toMatchObject({ ok: false });
+    as(SELLER);
+    expect(await relistListings({ ids: [one.id] })).toMatchObject({ ok: true, message: "Put back 1 win." });
+    const back = await prisma.marketListing.findUniqueOrThrow({ where: { id: one.id } });
+    expect(back.status).toBe("ACTIVE");
+    expect(back.deadline.toISOString()).toBe(one.deadline.toISOString());
+    expect((await groupOf(made.batchId)).count).toBe(3);
+    // An open win isn't taken down, so there's nothing to put back.
+    expect(await relistListings({ ids: [one.id] })).toMatchObject({ ok: false });
+
+    // Nor once its deadline is too close for anyone to claim it: that's a relist, with a new one.
+    expect(await withdrawListings({ ids: [one.id] })).toMatchObject({ ok: true });
+    await prisma.marketListing.update({ where: { id: one.id }, data: { deadline: new Date(Date.now() + 5 * 60_000) } });
+    expect(await relistListings({ ids: [one.id] })).toMatchObject({ ok: false });
+    byId = await statuses();
+    expect(byId.get(one.id)).toBe("WITHDRAWN");
+
+    await withdrawListings({ ids: rest.map((r) => r.id) });
+  });
+
   it("lets a seller take down and relist only their own wins", async () => {
     const open = await prisma.marketListing.findMany({ where: { batchId, status: "ACTIVE" }, select: { id: true } });
     const ids = open.map((r) => r.id);
