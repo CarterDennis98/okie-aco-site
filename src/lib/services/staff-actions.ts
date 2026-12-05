@@ -535,8 +535,10 @@ export async function deleteGenSpecial(raw: unknown): Promise<StaffResult> {
 /**
  * The requester's IMAP app password, for whoever is working their request -- the codes for the
  * accounts being made land in that inbox. Only the claimer (or a full admin), only while it's
- * claimed or paid, and only the requester's own mailboxes. `requestId` is bound by the page; the
- * address arrives from the reveal control. Logged in vault_reveals before it's decrypted.
+ * claimed or paid, and only the requester's own mailboxes -- just the one they picked for this
+ * request, where it has one (requests from before the form asked have none, and keep every
+ * inbox). `requestId` is bound by the page; the address arrives from the reveal control. Logged
+ * in vault_reveals before it's decrypted.
  */
 export async function revealGenMailboxPassword(requestId: string, form: FormData): Promise<RevealResult> {
   const viewer = await requireServices();
@@ -547,7 +549,7 @@ export async function revealGenMailboxPassword(requestId: string, form: FormData
 
   const request = await prisma.genRequest.findFirst({
     where: { ...workerWhere(viewer, requestId), status: { in: ["CLAIMED", "PAID"] } },
-    select: { discordUserId: true },
+    select: { discordUserId: true, mailboxEmail: true },
   });
   if (!request) return { ok: false, error: "Only whoever is working this request can see its passwords." };
 
@@ -555,5 +557,9 @@ export async function revealGenMailboxPassword(requestId: string, form: FormData
     where: { discordUserId: request.discordUserId, OR: [{ email }, { aliases: { some: { email } } }] },
     select: { id: true, email: true, appPasswordEnc: true, discordUserId: true },
   });
+  // Compared once resolved, so an address forwarding into the picked inbox opens it too.
+  if (credential && request.mailboxEmail && credential.email !== request.mailboxEmail) {
+    return { ok: false, error: "That isn't the inbox picked for this request." };
+  }
   return revealCredential(credential, viewer.discordUserId);
 }

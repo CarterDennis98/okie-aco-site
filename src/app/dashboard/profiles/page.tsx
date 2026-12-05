@@ -172,6 +172,10 @@ export default async function ProfilesPage() {
           prices={genPrices}
           specials={genSpecials}
           requests={genRequests}
+          mailboxes={credentials.map((c) => ({
+            email: c.email,
+            state: c.lastError ? "failing" : c.verifiedAt ? "working" : "unchecked",
+          }))}
           staff={viewer.isServices ? { open: genOpen, mine: genMine } : null}
         />
       </main>

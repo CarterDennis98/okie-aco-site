@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
+import { Status } from "@/components/ui/status";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, FIELD, LABEL, PANEL } from "@/components/ui/styles";
+import { PasswordInput } from "@/components/vault/password-input";
 import { money } from "@/lib/money";
 import { submitGenRequest } from "@/lib/services/actions";
 import {
@@ -14,24 +16,39 @@ import {
   type GenSpecialRule,
 } from "@/lib/services/pricing";
 import { MAX_NOTE_LENGTH, parseEmailList } from "@/lib/services/request-input";
+import { EMAIL_PROVIDERS } from "@/lib/vault/email-providers";
 
 /**
- * The member's request form: where the emails come from, what to do with them, and the
- * running total.
+ * The member's request form: where the emails come from, what to do with them, the inbox the
+ * codes arrive in, and the running total.
  *
  * The total is worked out with the same `quote()` the action uses, from the prices and
  * specials the page was rendered with. The action works it out again from the database and
  * refuses if the two differ, so a price changed mid-visit is shown, never charged blind.
+ *
+ * The inbox is required: where the verification codes for the new accounts arrive -- their
+ * iCloud mail, which HMEs forward to, or wherever their own list's mail lands. One of their
+ * saved app passwords, or a new one, which the action saves to their Email app passwords.
  */
 
 type Sent = { id: string; number: number };
 
+/** One of the member's saved app passwords, as the form offers it. */
+export type GenMailboxChoice = { email: string; state: "working" | "failing" | "unchecked" };
+
+/** The "Add a new one" choice. No saved address can be this: it has no @. */
+const NEW_MAILBOX = "new";
+const LOOKS_LIKE_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const ICLOUD_SETUP = EMAIL_PROVIDERS.find((provider) => provider.key === "icloud")?.setupUrl ?? null;
+
 export function GenRequestForm({
   prices,
   specials,
+  mailboxes,
 }: {
   prices: GenPrices;
   specials: GenSpecialRule[];
+  mailboxes: GenMailboxChoice[];
 }) {
   const router = useRouter();
   const [source, setSource] = useState<GenSource>("HME");
@@ -40,6 +57,11 @@ export function GenRequestForm({
   const [target, setTarget] = useState(false);
   const [pkc, setPkc] = useState(false);
   const [note, setNote] = useState("");
+  // Nothing picked to start with, so the inbox is a choice made rather than one slipped past --
+  // unless there's nothing saved to pick, when adding one is the only way.
+  const [mailbox, setMailbox] = useState<string | null>(mailboxes.length ? null : NEW_MAILBOX);
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
   const [sending, startSending] = useTransition();
@@ -57,6 +79,10 @@ export function GenRequestForm({
     (source === "HME" && typedCount > prices.maxEmails) ||
     (source === "OWN" && (ownList?.emails.length ?? 0) > prices.maxEmails);
   const needsService = source === "OWN" && !target && !pkc;
+  const addingMailbox = mailbox === NEW_MAILBOX;
+  const mailboxReady = addingMailbox
+    ? LOOKS_LIKE_EMAIL.test(newEmail.trim()) && newPassword.trim() !== ""
+    : mailboxes.some((box) => box.email === mailbox);
 
   function reset() {
     setCount("");
@@ -64,6 +90,9 @@ export function GenRequestForm({
     setTarget(false);
     setPkc(false);
     setNote("");
+    setMailbox(mailboxes.length ? null : NEW_MAILBOX);
+    setNewEmail("");
+    setNewPassword("");
     setError(null);
     setSent(null);
   }
@@ -80,8 +109,13 @@ export function GenRequestForm({
         pkc,
         note,
         expectedTotalCents: priced.totalCents,
+        mailbox: addingMailbox
+          ? { kind: "new", email: newEmail.trim(), appPassword: newPassword }
+          : { kind: "saved", email: mailbox ?? "" },
       });
       if (result.ok) {
+        // Saved now, on their Email app passwords; the form needn't keep it.
+        setNewPassword("");
         setSent({ id: result.id, number: result.number });
         router.refresh();
         return;
@@ -220,6 +254,93 @@ export function GenRequestForm({
         )}
       </fieldset>
 
+      <fieldset className="mt-6">
+        <legend className="text-sm font-semibold text-white">
+          {source === "HME" ? "Your iCloud inbox" : "The inbox your emails land in"}
+        </legend>
+        <p className="mt-1 max-w-xl text-xs text-[var(--color-muted)]">
+          {source === "HME"
+            ? "Your HMEs forward to your iCloud mail, so that's where the verification codes arrive. "
+            : "Where mail to your list arrives — the inbox itself, or the one it forwards to. "}
+          Whoever works your request reads the codes there with an app password
+          {source === "HME" ? " — never your Apple ID password." : "."}
+        </p>
+        <div className="mt-2 space-y-2">
+          {mailboxes.map((box) => (
+            <MailboxOption
+              key={box.email}
+              checked={mailbox === box.email}
+              onSelect={() => setMailbox(box.email)}
+              title={box.email}
+              status={box.state}
+            />
+          ))}
+          <MailboxOption
+            checked={addingMailbox}
+            onSelect={() => setMailbox(NEW_MAILBOX)}
+            title={mailboxes.length ? "Add a new one" : "Add the inbox"}
+            detail="Its address and an app password"
+          />
+        </div>
+        {addingMailbox && (
+          <div className="mt-3 motion-safe:animate-reveal">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="gen-mailbox-email" className={LABEL}>
+                  Inbox address
+                </label>
+                <input
+                  id="gen-mailbox-email"
+                  type="email"
+                  autoComplete="off"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder={source === "HME" ? "you@icloud.com" : "inbox@example.com"}
+                  className={`${FIELD} w-full`}
+                />
+              </div>
+              <div>
+                <label htmlFor="gen-mailbox-password" className={LABEL}>
+                  App password
+                </label>
+                <PasswordInput
+                  id="gen-mailbox-password"
+                  noun="app password"
+                  autoComplete="off"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="xxxx-xxxx-xxxx-xxxx"
+                  className={`${FIELD} w-full`}
+                />
+              </div>
+            </div>
+            <p className="mt-2 max-w-xl text-xs text-[var(--color-muted)]">
+              It&rsquo;s saved to your{" "}
+              <a
+                href="#email-app-passwords"
+                className="text-[var(--color-fg)] underline underline-offset-2 hover:text-white"
+              >
+                Email app passwords
+              </a>{" "}
+              too, where you can change or remove it.
+              {source === "HME" && ICLOUD_SETUP && (
+                <>
+                  {" "}
+                  <a
+                    href={ICLOUD_SETUP}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[var(--color-fg)] underline underline-offset-2 hover:text-white"
+                  >
+                    How to make an iCloud app password ↗
+                  </a>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+      </fieldset>
+
       <div className="mt-6">
         <label htmlFor="gen-note" className={LABEL}>
           Anything the team should know? (optional)
@@ -293,6 +414,13 @@ export function GenRequestForm({
         </div>
       )}
 
+      {!mailboxReady && priced.lines.length > 0 && !overCap && !needsService && (
+        <p className="mt-4 text-sm text-[var(--color-muted)]">
+          {addingMailbox
+            ? "Enter the inbox's address and app password to send it."
+            : "Pick the inbox the codes arrive in to send it."}
+        </p>
+      )}
       {overCap && (
         <p className="mt-4 text-sm text-[var(--color-warn)]">
           One request takes at most {prices.maxEmails} emails.
@@ -311,7 +439,7 @@ export function GenRequestForm({
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
         <button
           type="submit"
-          disabled={sending || priced.lines.length === 0 || overCap || needsService}
+          disabled={sending || priced.lines.length === 0 || overCap || needsService || !mailboxReady}
           className={BUTTON_PRIMARY}
         >
           {sending ? "Sending…" : priced.lines.length ? `Send request · ${money(priced.totalCents)}` : "Send request"}
@@ -353,6 +481,40 @@ function SourceChoice({
       <span>
         <span className="block text-sm font-semibold text-white">{title}</span>
         <span className="block text-xs text-[var(--color-muted)]">{detail}</span>
+      </span>
+    </label>
+  );
+}
+
+/** A saved inbox, with whether its app password last worked; or "Add a new one". */
+function MailboxOption({
+  checked,
+  onSelect,
+  title,
+  status,
+  detail,
+}: {
+  checked: boolean;
+  onSelect: () => void;
+  title: string;
+  status?: GenMailboxChoice["state"];
+  detail?: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3">
+      <input
+        type="radio"
+        name="gen-mailbox"
+        checked={checked}
+        onChange={onSelect}
+        className="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]"
+      />
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+        <span className="text-sm font-medium break-all text-[var(--color-fg)]">{title}</span>
+        {status === "working" && <Status tone="good">Working</Status>}
+        {status === "failing" && <Status tone="warn">Last check failed</Status>}
+        {status === "unchecked" && <Status tone="neutral">Not checked yet</Status>}
+        {detail && <span className="block w-full text-xs text-[var(--color-muted)]">{detail}</span>}
       </span>
     </label>
   );

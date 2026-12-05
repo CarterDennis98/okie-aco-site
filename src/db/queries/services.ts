@@ -192,6 +192,8 @@ export async function getMyActiveGenCount(discordUserId: string): Promise<number
 export type GenRequestDetail = GenRequestRow & {
   ownEmails: string | null;
   note: string | null;
+  /** The inbox the member picked for the codes. Null on requests from before the form asked. */
+  mailboxEmail: string | null;
   hmeUnitCents: number;
   targetUnitCents: number;
   pkcUnitCents: number;
@@ -223,6 +225,7 @@ export async function getGenRequestFor(
       ...ROW_SELECT,
       ownEmails: true,
       note: true,
+      mailboxEmail: true,
       hmeUnitCents: true,
       targetUnitCents: true,
       pkcUnitCents: true,
@@ -260,6 +263,7 @@ export async function getGenRequestFor(
     ...named,
     ownEmails: row.ownEmails,
     note: row.note,
+    mailboxEmail: row.mailboxEmail,
     hmeUnitCents: row.hmeUnitCents,
     targetUnitCents: row.targetUnitCents,
     pkcUnitCents: row.pkcUnitCents,

@@ -225,7 +225,8 @@ export function EmailCredentials({
   );
 
   return (
-    <section className="mt-12">
+    // The id is what the generation request form links to when it saves a new inbox here.
+    <section id="email-app-passwords" className="mt-12 scroll-mt-6">
       <h2 className={`${SECTION_TITLE} mb-2`}>
         <span aria-hidden className={SECTION_BAR} />
         Email app passwords

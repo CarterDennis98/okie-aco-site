@@ -89,6 +89,8 @@ async function cleanup() {
   await prisma.vaultReveal.deleteMany({ where: { actorDiscordId: { in: IDS } } });
   await prisma.emailAlias.deleteMany({ where: { discordUserId: { in: IDS } } });
   await prisma.emailCredential.deleteMany({ where: { discordUserId: { in: IDS } } });
+  // A new inbox added on the form is saved through the vault, which logs the change.
+  await prisma.vaultChange.deleteMany({ where: { ownerDiscordId: { in: IDS } } });
   await prisma.discordMember.deleteMany({ where: { discordUserId: { in: IDS } } });
 }
 
@@ -98,7 +100,22 @@ async function expectedTotal(selection: GenSelection) {
   return quote(selection, prices, specials).totalCents;
 }
 
-async function hmeRequest(count: number, extras: { target?: boolean; pkc?: boolean } = {}) {
+const sealed = (value: string) => encrypt(value, { entity: "email_credential", field: "app_password" });
+
+type MailboxPick = { kind: "saved"; email: string } | { kind: "new"; email: string; appPassword: string };
+
+/** The member's own iCloud inbox, saved once: what a request picks unless a test says otherwise. */
+async function savedInbox(memberId: string): Promise<MailboxPick> {
+  const email = `${PREFIX}${memberId.slice(-4)}@icloud.com`;
+  await prisma.emailCredential.upsert({
+    where: { email },
+    create: { discordUserId: memberId, email, appPasswordEnc: sealed("abcd efgh ijkl mnop") },
+    update: {},
+  });
+  return { kind: "saved", email };
+}
+
+async function hmeRequest(count: number, extras: { target?: boolean; pkc?: boolean } = {}, mailbox?: MailboxPick) {
   const target = Boolean(extras.target);
   const pkc = Boolean(extras.pkc);
   const result = await submitGenRequest({
@@ -109,6 +126,7 @@ async function hmeRequest(count: number, extras: { target?: boolean; pkc?: boole
     pkc,
     note: "",
     expectedTotalCents: await expectedTotal({ source: "HME", emailCount: count, target, pkc }),
+    mailbox: mailbox ?? (await savedInbox(asking.viewer.discordUserId)),
   });
   if (!result.ok) throw new Error(result.error);
   return result.id;
@@ -163,6 +181,7 @@ describe.skipIf(!canRun)("generation requests", () => {
       pkc: false,
       note: "",
       expectedTotalCents: 1,
+      mailbox: await savedInbox(MEMBER),
     });
     expect(wrong).toMatchObject({ ok: false });
     if (!wrong.ok) expect(wrong.totalCents).toBe(await expectedTotal({ source: "HME", emailCount: 10, target: true, pkc: false }));
@@ -170,7 +189,14 @@ describe.skipIf(!canRun)("generation requests", () => {
     posts.sent = [];
     const id = await hmeRequest(10, { target: true });
     const row = await prisma.genRequest.findUniqueOrThrow({ where: { id } });
-    expect(row).toMatchObject({ status: "OPEN", emailSource: "HME", emailCount: 10, wantsTarget: true, wantsPkc: false });
+    expect(row).toMatchObject({
+      status: "OPEN",
+      emailSource: "HME",
+      emailCount: 10,
+      wantsTarget: true,
+      wantsPkc: false,
+      mailboxEmail: `${PREFIX}${MEMBER.slice(-4)}@icloud.com`,
+    });
     expect(row.subtotalCents).toBe(10 * row.hmeUnitCents + 10 * row.targetUnitCents);
     expect(posts.sent).toHaveLength(1);
     expect(posts.sent[0].content).toContain(`#${row.number}`);
@@ -187,6 +213,7 @@ describe.skipIf(!canRun)("generation requests", () => {
       pkc: false,
       note: "",
       expectedTotalCents: 0,
+      mailbox: await savedInbox(MEMBER),
     });
     expect(none).toMatchObject({ ok: false });
 
@@ -199,12 +226,65 @@ describe.skipIf(!canRun)("generation requests", () => {
       pkc: true,
       note: "",
       expectedTotalCents: await expectedTotal({ source: "OWN", emailCount: 3, target: false, pkc: true }),
+      mailbox: await savedInbox(MEMBER),
     });
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
     const row = await prisma.genRequest.findUniqueOrThrow({ where: { id: result.id } });
     expect(row.emailCount).toBe(3);
     expect(row.ownEmails).toBe("a@example.com\nb@example.com\nc@example.com");
+  });
+
+  it("needs the inbox the codes arrive in: one of the member's own saved ones, or a new one it saves", async () => {
+    as(MEMBER);
+    const selection = { source: "HME" as const, emailCount: 2, target: true, pkc: false };
+    const ask = async (mailbox: MailboxPick | undefined, expectedTotalCents?: number) =>
+      submitGenRequest({
+        source: "HME",
+        count: "2",
+        ownEmails: "",
+        target: true,
+        pkc: false,
+        note: "",
+        expectedTotalCents: expectedTotalCents ?? (await expectedTotal(selection)),
+        ...(mailbox ? { mailbox } : {}),
+      });
+    const sent = async () => prisma.genRequest.count({ where: { discordUserId: MEMBER } });
+    const before = await sent();
+
+    // None, someone else's, or one that isn't saved: refused, and nothing sent.
+    expect(await ask(undefined)).toMatchObject({ ok: false, error: expect.stringContaining("Pick the inbox") });
+    const theirs = await savedInbox(OTHER);
+    expect(await ask(theirs)).toMatchObject({ ok: false });
+    expect(await ask({ kind: "saved", email: `${PREFIX}nobody@icloud.com` })).toMatchObject({ ok: false });
+    // Nor can a new one claim someone else's address.
+    expect(await ask({ kind: "new", email: theirs.email, appPassword: "wxyz wxyz wxyz wxyz" })).toMatchObject({
+      ok: false,
+      error: "That address can't be added.",
+    });
+    expect(await sent()).toBe(before);
+
+    // A request refused for its price doesn't save the new inbox it brought.
+    const fresh = `${PREFIX}fresh@icloud.com`;
+    expect(await ask({ kind: "new", email: fresh, appPassword: "wxyz wxyz wxyz wxyz" }, 1)).toMatchObject({ ok: false });
+    expect(await prisma.emailCredential.count({ where: { email: fresh } })).toBe(0);
+
+    // A new one: saved to their Email app passwords, sealed, and on the request.
+    const added = await ask({ kind: "new", email: ` ${fresh.toUpperCase()} `, appPassword: "wxyz wxyz wxyz wxyz" });
+    expect(added).toMatchObject({ ok: true });
+    if (!added.ok) return;
+    const credential = await prisma.emailCredential.findUniqueOrThrow({ where: { email: fresh } });
+    expect(credential).toMatchObject({ discordUserId: MEMBER, imapHost: "imap.mail.me.com", imapPort: 993, verifiedAt: null });
+    expect(credential.appPasswordEnc).not.toContain("wxyz");
+    expect((await getGenRequestFor(added.id, people[MEMBER]))?.mailboxEmail).toBe(fresh);
+
+    // And from then on it's one of their saved ones.
+    const again = await ask({ kind: "saved", email: fresh });
+    expect(again).toMatchObject({ ok: true });
+    if (again.ok) expect((await prisma.genRequest.findUniqueOrThrow({ where: { id: again.id } })).mailboxEmail).toBe(fresh);
+
+    // Out of the way of the open-request limit the tests after this one meet.
+    await prisma.genRequest.deleteMany({ where: { id: { in: [added.id, ...(again.ok ? [again.id] : [])] } } });
   });
 
   it("applies the cheapest special, and keeps the quote after prices change", async () => {
@@ -381,7 +461,6 @@ describe.skipIf(!canRun)("generation requests", () => {
   });
 
   it("shows the requester's IMAP settings only to whoever is working it, and logs each password read", async () => {
-    const sealed = (value: string) => encrypt(value, { entity: "email_credential", field: "app_password" });
     const inbox = await prisma.emailCredential.create({
       data: { discordUserId: MEMBER, email: `${PREFIX}inbox@gmail.com`, appPasswordEnc: sealed("abcd efgh ijkl mnop") },
     });
@@ -396,7 +475,9 @@ describe.skipIf(!canRun)("generation requests", () => {
       },
     });
     as(MEMBER);
-    const id = await hmeRequest(5);
+    // Picked for this request, out of the member's inboxes; their iCloud one is saved too.
+    const id = await hmeRequest(5, {}, { kind: "saved", email: inbox.email });
+    const notPicked = (await savedInbox(MEMBER)).email;
     const ask = (email: string) => {
       const form = new FormData();
       form.set("email", email);
@@ -421,21 +502,22 @@ describe.skipIf(!canRun)("generation requests", () => {
     expect(await ask(`${PREFIX}alias@icloud.com`)).toMatchObject({ ok: true, email: inbox.email });
     // Someone else's mailbox isn't part of this request.
     expect(await ask(`${PREFIX}other@catchall.example`)).toMatchObject({ ok: false });
+    // Nor is another of the member's own, once they've picked one for it.
+    expect(await ask(notPicked)).toEqual({ ok: false, error: "That isn't the inbox picked for this request." });
     expect(
       await prisma.vaultReveal.count({ where: { actorDiscordId: CHESS, ownerDiscordId: MEMBER, entityId: inbox.id, onBehalf: true } }),
     ).toBe(2);
     expect(await prisma.vaultReveal.count({ where: { actorDiscordId: NAMI } })).toBe(0);
 
-    expect(await getGenRequestMailboxes(MEMBER)).toEqual([
-      {
-        email: inbox.email,
-        aliases: [`${PREFIX}alias@icloud.com`],
-        imapHost: "imap.gmail.com",
-        imapPort: 993,
-        verifiedAt: null,
-        lastError: null,
-      },
-    ]);
+    expect(await getGenRequestMailboxes(MEMBER)).toContainEqual({
+      email: inbox.email,
+      aliases: [`${PREFIX}alias@icloud.com`],
+      imapHost: "imap.gmail.com",
+      imapPort: 993,
+      verifiedAt: null,
+      lastError: null,
+    });
+    expect((await getGenRequestFor(id, people[CHESS]))?.mailboxEmail).toBe(inbox.email);
 
     // Closed, it's closed to them too.
     expect(await cancelGenRequest({ id, reason: "" })).toMatchObject({ ok: true });

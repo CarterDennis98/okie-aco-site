@@ -11,6 +11,7 @@ import { money } from "@/lib/money";
 import { newRequestPost } from "@/lib/services/messages";
 import { quote } from "@/lib/services/pricing";
 import { parseGenRequest } from "@/lib/services/request-input";
+import { saveEmailCredential } from "@/lib/vault/actions";
 import { decrypt } from "@/lib/vault/crypto";
 
 /**
@@ -41,8 +42,50 @@ const submitInput = z
     note: z.string().max(2_000).default(""),
     /** What the form showed. Must match what the server works out. */
     expectedTotalCents: z.number().int().nonnegative(),
+    /**
+     * Where the new accounts' verification codes arrive: one of the member's saved app
+     * passwords, or a new one to save. Optional here only so a form left open from before it
+     * asked gets told what's missing, rather than "reload the page".
+     */
+    mailbox: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("saved"), email: z.string().max(320) }).strict(),
+        z.object({ kind: z.literal("new"), email: z.string().max(320), appPassword: z.string().max(200) }).strict(),
+      ])
+      .optional(),
   })
   .strict();
+
+type MailboxChoice = z.infer<typeof submitInput>["mailbox"];
+
+/**
+ * The inbox a request's codes are read from, checked: a saved one must be the member's own; a
+ * new one is saved through the vault's own action -- the same check on who serves the mail, the
+ * same encryption and change log -- and is on their Email app passwords from then on.
+ */
+async function requestMailbox(
+  choice: MailboxChoice,
+  memberId: string,
+): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+  if (!choice) {
+    return { ok: false, error: "Pick the inbox the verification codes arrive in, or add a new one." };
+  }
+  const email = choice.email.trim().toLowerCase();
+  if (choice.kind === "saved") {
+    const saved = await prisma.emailCredential.findFirst({
+      where: { email, discordUserId: memberId },
+      select: { email: true },
+    });
+    return saved
+      ? { ok: true, email: saved.email }
+      : { ok: false, error: "That inbox isn't one of your saved ones any more. Pick another, or add it as a new one." };
+  }
+  const form = new FormData();
+  form.set("email", email);
+  form.set("appPassword", choice.appPassword);
+  const saved = await saveEmailCredential(form);
+  return saved.ok ? { ok: true, email } : { ok: false, error: saved.error };
+}
 
 export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
   const viewer = await requireMember();
@@ -78,6 +121,11 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
     };
   }
 
+  // Last of the checks, since adding a new inbox saves it: nothing above can refuse the request
+  // after an app password has already been stored for it.
+  const mailbox = await requestMailbox(parsed.data.mailbox, viewer.discordUserId);
+  if (!mailbox.ok) return { ok: false, error: mailbox.error };
+
   const line = (key: "hme" | "target" | "pkc") => priced.lines.find((l) => l.key === key);
   const request = await prisma.genRequest.create({
     data: {
@@ -88,6 +136,7 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
       wantsTarget: input.target,
       wantsPkc: input.pkc,
       note: input.note,
+      mailboxEmail: mailbox.email,
       // The unit prices quoted, kept even for a service not asked for, so the page can say
       // what each one cost at the time.
       hmeUnitCents: line("hme")?.unitCents ?? prices.hmeCents,

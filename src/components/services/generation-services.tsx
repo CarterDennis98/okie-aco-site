@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { GenRequestForm } from "@/components/services/gen-request-form";
+import { GenRequestForm, type GenMailboxChoice } from "@/components/services/gen-request-form";
 import { GenRequestList } from "@/components/services/gen-request-list";
 import { PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import type { GenRequestRow } from "@/db/queries/services";
@@ -15,11 +15,14 @@ export function GenerationServices({
   prices,
   specials,
   requests,
+  mailboxes,
   staff,
 }: {
   prices: GenPrices;
   specials: GenSpecialRule[];
   requests: GenRequestRow[];
+  /** The member's saved app passwords: a request needs one of them, or a new one. */
+  mailboxes: GenMailboxChoice[];
   /** For the Services team: what's waiting. Null for everyone else. */
   staff: { open: number; mine: number } | null;
 }) {
@@ -58,7 +61,7 @@ export function GenerationServices({
         </div>
       )}
 
-      <GenRequestForm prices={prices} specials={specials} />
+      <GenRequestForm prices={prices} specials={specials} mailboxes={mailboxes} />
 
       {requests.length > 0 && (
         <div className="mt-6">

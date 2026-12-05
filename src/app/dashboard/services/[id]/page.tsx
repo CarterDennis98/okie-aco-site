@@ -167,11 +167,37 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
               <span aria-hidden className={SECTION_BAR} />
               IMAP settings
             </h2>
-            <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
-              {request.memberName}&rsquo;s inboxes, for the verification codes. Revealing a password is
-              logged against your name.
-            </p>
-            <GenMailboxes requestId={request.id} memberName={request.memberName} mailboxes={mailboxes} />
+            {/* The inbox they picked for this request. A request from before the form asked for
+                one has none, and gets every inbox they've saved, as it always did. */}
+            {request.mailboxEmail ? (
+              <>
+                <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
+                  The inbox {request.memberName} picked for this request&rsquo;s verification codes.
+                  Revealing its password is logged against your name.
+                </p>
+                {mailboxes.some((box) => box.email === request.mailboxEmail) ? (
+                  <GenMailboxes
+                    requestId={request.id}
+                    memberName={request.memberName}
+                    mailboxes={mailboxes.filter((box) => box.email === request.mailboxEmail)}
+                  />
+                ) : (
+                  <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-fg)]`}>
+                    {request.memberName} picked <span className="break-all text-white">{request.mailboxEmail}</span>,
+                    but has since removed its app password. Ask them to add it again under Profiles → Email app
+                    passwords.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
+                  {request.memberName}&rsquo;s inboxes, for the verification codes. Revealing a password is
+                  logged against your name.
+                </p>
+                <GenMailboxes requestId={request.id} memberName={request.memberName} mailboxes={mailboxes} />
+              </>
+            )}
           </section>
         )}
 
@@ -225,8 +251,16 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
                 </tr>
               </tbody>
             </table>
+            {request.mailboxEmail && (
+              <p className="mt-4 border-t border-[var(--color-edge)] pt-3 text-sm break-all text-[var(--color-fg)]">
+                <span className="text-xs text-[var(--color-muted)]">Codes read from: </span>
+                {request.mailboxEmail}
+              </p>
+            )}
             {request.note && (
-              <p className="mt-4 border-t border-[var(--color-edge)] pt-3 text-sm text-[var(--color-fg)]">
+              <p
+                className={`${request.mailboxEmail ? "mt-2" : "mt-4 border-t border-[var(--color-edge)] pt-3"} text-sm text-[var(--color-fg)]`}
+              >
                 <span className="text-xs text-[var(--color-muted)]">Note: </span>
                 {request.note}
               </p>

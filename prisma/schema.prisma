@@ -1438,6 +1438,12 @@ model GenRequest {
   wantsPkc    Boolean        @map("wants_pkc")
   note        String?
 
+  // The inbox the new accounts' verification codes are read from: one of the member's saved
+  // app passwords (email_credentials.email), picked or added on the form. The address, not a
+  // foreign key, so the request still says which inbox was meant if it's removed later. Null
+  // on requests sent before the form asked for one.
+  mailboxEmail String? @map("mailbox_email")
+
   // The quote, as submitted. Never recomputed: prices and specials move, a request doesn't.
   hmeUnitCents    Int     @map("hme_unit_cents")
   targetUnitCents Int     @map("target_unit_cents")
