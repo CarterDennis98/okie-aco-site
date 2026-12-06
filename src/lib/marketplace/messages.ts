@@ -142,12 +142,15 @@ export function lastCallEmbed(post: {
  * The seller's heads-up when a buyer went past the usual wins per address (address-limit.ts):
  * the buyer was warned, and ordering those is the seller's call. No address in a DM.
  */
-function addressHeadsUp(buyerName: string, total: number | null | undefined): string[] {
+function addressHeadsUp(buyerName: string, total: number | null | undefined, warned = true): string[] {
   if (!total) return [];
   return [
     `Heads up: ${plain(buyerName)} now has ${total} wins of this going to one address, past the usual ` +
-      `${WINS_PER_ADDRESS} per address. They were told the extra ones may be cancelled, and that it's your call ` +
-      "whether to order them.",
+      `${WINS_PER_ADDRESS} per address. ` +
+      (warned
+        ? "They were told the extra ones may be cancelled, and that it's your call whether to order them."
+        : "That came from an edit to their profile or address book, so nobody warned them — it's your call " +
+          "whether to order the extra ones."),
   ];
 }
 
@@ -225,11 +228,17 @@ export function checkoutChangedDm(dm: {
   url: string;
   /** The most wins of this on one address, when the change went past the limit. */
   crowdedTotal?: number | null;
+  /**
+   * It came from the buyer saving the profile, address or card the claim was copied from
+   * (claim-refresh.ts), not from them changing the claim -- so nothing asked them about the limit.
+   */
+  edited?: boolean;
 }): string {
   const which = dm.win ? `win ${dm.win} of ` : dm.count > 1 ? `${wins(dm.count)} of ` : "their claim on ";
+  const did = dm.edited ? "updated the checkout details" : "changed the checkout details";
   return [
-    `**${plain(dm.buyerName)} changed the checkout details** on ${which}${unitsOf(dm.product)}.`,
-    ...addressHeadsUp(dm.buyerName, dm.crowdedTotal),
+    `**${plain(dm.buyerName)} ${did}** on ${which}${unitsOf(dm.product)}.`,
+    ...addressHeadsUp(dm.buyerName, dm.crowdedTotal, !dm.edited),
     `If you'd already exported or copied them, use the new ones: <${dm.url}>`,
   ].join("\n");
 }

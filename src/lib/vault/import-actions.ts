@@ -6,6 +6,7 @@ import { clearFailures } from "@/db/queries/failures";
 import { defaultAssignee } from "@/db/queries/runners";
 import { VaultAction, VaultEntity } from "@/generated/prisma/enums";
 import { requireMember } from "@/lib/auth/guard";
+import { carryEditsAfterSave } from "@/lib/marketplace/claim-refresh";
 import {
   isKnownSite,
   siteImportsValor,
@@ -290,6 +291,15 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
     `imported ${created} new and ${updated} updated ${siteKey} profile${
       created + updated === 1 ? "" : "s"
     } from ${source}`,
+  );
+
+  // A profile the file rewrote is edited like any other: Marketplace claims copied from it take
+  // the new details. The card is re-encrypted from the file on every import, so it counts as
+  // replaced only where its brand, last four or expiry differ -- an unchanged re-import tells
+  // no seller anything.
+  await carryEditsAfterSave(
+    viewer,
+    plan.updates.map((update) => ({ profileId: update.profileId })),
   );
 
   revalidatePath("/dashboard/profiles");

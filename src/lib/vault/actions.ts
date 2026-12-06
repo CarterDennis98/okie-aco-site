@@ -7,6 +7,7 @@ import { defaultAssignee } from "@/db/queries/runners";
 import { getMemberProfile, type VaultProfileDetail } from "@/db/queries/vault";
 import { VaultAction, VaultEntity } from "@/generated/prisma/enums";
 import { requireMember } from "@/lib/auth/guard";
+import { carryEditsAfterSave } from "@/lib/marketplace/claim-refresh";
 import {
   isKnownSite,
   siteMembership,
@@ -211,6 +212,9 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
   // has none, whatever a crafted POST says. See membership in sites.ts.
   const membership = siteMembership(siteKey);
   const hasMembership = membership ? bool(form, "hasMembership") : false;
+
+  // An existing profile, once it's saved: Marketplace claims copied from it take the edit too.
+  let edited: string | null = null;
 
   try {
     // Secrets are only ever written when supplied. Absent means unchanged. A saved card is
@@ -477,11 +481,20 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
           viewer.displayName,
         );
       }
+      edited = existing.id;
     }
   } catch (error) {
     // Never surface the raw error: it can echo the submitted row back to the browser.
     console.error("vault: saveProfile failed", error instanceof Error ? error.message : "unknown");
     return { ok: false, error: "Couldn't save that. Check the profile name and email are unique." };
+  }
+
+  // After the save, and outside it: a claim that can't take the edit never undoes it. Claims
+  // compare what they hold, so a save that changed nothing they copy changes no claim.
+  if (edited) {
+    await carryEditsAfterSave(viewer, [{ profileId: edited }], {
+      cardReplaced: Boolean(pan || savedCard),
+    });
   }
 
   revalidatePath("/dashboard/profiles");
@@ -771,6 +784,13 @@ export async function reorderProfiles(input: {
     );
     return { ok: false, error: "Couldn't save that order. Reload the page and try again." };
   }
+
+  // Open Marketplace claims named after a renumbered profile take its new name -- a label only,
+  // since nothing they check out with changed.
+  await carryEditsAfterSave(
+    viewer,
+    renames.map(({ profile }) => ({ profileId: profile.id })),
+  );
 
   await recordBulkChange(
     renames.map(({ profile, name }) => ({

@@ -30,9 +30,12 @@ export const metadata: Metadata = {
  *                         (lib/services/actions.ts), which logs to vault_reveals first
  *   "a copy for the claim" market_claims, filled by claimListings / changeClaimCheckout
  *                         (lib/marketplace/actions.ts) and re-encrypted for that table
+ *   "follows what it came from" carryEditsToClaims (lib/marketplace/claim-refresh.ts), called by
+ *                         the vault, address book and import saves; CLAIMED claims only
  *   "the seller alone"    revealClaimCard (lib/marketplace/seller-actions.ts) and
  *                         api/marketplace/export: both `where` the seller's own id, admins included
- *   "erased"              progress.ts (ordered), cancelClaim (cancelled), api/bot/tick (14 days)
+ *   "erased"              progress.ts (ordered), cancelClaim (cancelled), api/bot/tick (14 days
+ *                         from market_claims.checkout_chosen_at)
  *   "read-only, unread"   lib/marketplace/imap-read.ts: EXAMINE and BODY.PEEK, retailer senders
  *                         only, since the oldest open claim and 45 days at most (tracking.ts), or
  *                         the last WIN_LOOKBACK_DAYS for Fetch orders (win-finder.ts)
@@ -50,7 +53,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="4 December 2026">
+    <LegalPage title="Privacy" lastUpdated="5 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -194,11 +197,16 @@ export default function PrivacyPage() {
         An Okie admin can read a claim to help sort out a problem, but cannot see its card.
       </p>
       <p>
+        Until the order is placed, the copy follows what it came from: when you save a change to
+        that profile, or to that address or card, the change is copied onto the claim too, and the
+        seller is told. You can also switch the claim to another profile, or another address and
+        card, which replaces the copy. A claim never changes the profile or address book entry it
+        came from.
+      </p>
+      <p>
         The copy&rsquo;s card number and security code are erased as soon as the order is placed or
-        the claim is cancelled, or after 14 days if it is never ordered. The brand and last four
-        digits stay, so both of you can still tell which card it was. Until the order is placed you
-        can switch the claim to another card, which replaces the copy. The profile or address book
-        entry it came from is not touched.
+        the claim is cancelled, or 14 days after you last chose it if it is never ordered. The brand
+        and last four digits stay, so both of you can still tell which card it was.
       </p>
       <p>
         <strong>Following your order.</strong> A seller can connect the mailboxes their winning

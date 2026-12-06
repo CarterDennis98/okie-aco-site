@@ -355,6 +355,9 @@ const CLAIM_SELECT = {
   lastCheckedAt: true,
   checkNote: true,
   sourceLabel: true,
+  sourceProfileId: true,
+  sourceAddressId: true,
+  sourceCardId: true,
   cardBrand: true,
   cardLast4: true,
   cardErasedAt: true,
@@ -411,6 +414,12 @@ export type ClaimRow = {
   cardLabel: string;
   /** False once the seller has ordered, or the claim was cancelled: the number is gone. */
   cardHeld: boolean;
+  /**
+   * The buyer's edits to what it was copied from reach it until it's ordered (claim-refresh.ts).
+   * False for a claim from before that whose source couldn't be told, or once it's deleted.
+   * Where it came from stays on the server: it's the buyer's vault, not the seller's business.
+   */
+  followsSource: boolean;
   createdAt: Date;
   listing: {
     id: string;
@@ -453,6 +462,9 @@ type RawClaim = {
   lastCheckedAt: Date | null;
   checkNote: string | null;
   sourceLabel: string;
+  sourceProfileId: string | null;
+  sourceAddressId: string | null;
+  sourceCardId: string | null;
   cardBrand: string;
   cardLast4: string;
   cardErasedAt: Date | null;
@@ -475,7 +487,7 @@ type RawClaim = {
 };
 
 function toClaimRow(raw: RawClaim, names: Map<string, string>, viewerId: string, isAdmin: boolean): ClaimRow {
-  const { listing, cardBrand, cardLast4, cardErasedAt, ...rest } = raw;
+  const { listing, cardBrand, cardLast4, cardErasedAt, sourceProfileId, sourceAddressId, sourceCardId, ...rest } = raw;
   const sellerSide = listing.sellerId === viewerId || isAdmin;
   return {
     ...rest,
@@ -484,6 +496,8 @@ function toClaimRow(raw: RawClaim, names: Map<string, string>, viewerId: string,
     sellerName: names.get(listing.sellerId) ?? listing.sellerId,
     cardLabel: maskedLabel(cardBrand, cardLast4),
     cardHeld: !cardErasedAt,
+    // An address-book copy needs both halves to follow: claim-refresh.ts reads them together.
+    followsSource: Boolean(sourceProfileId || (sourceAddressId && sourceCardId)),
     listing: {
       id: listing.id,
       siteKey: listing.siteKey,

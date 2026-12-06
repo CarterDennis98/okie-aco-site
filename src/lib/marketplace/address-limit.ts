@@ -115,6 +115,17 @@ export function crowdedEvent(entry: Crowded): string {
   );
 }
 
+/**
+ * The same, when the buyer's edit to a profile or address moved the wins there (claim-refresh.ts):
+ * they were saving that, not the claim, so nobody asked them first.
+ */
+export function crowdedEditEvent(entry: Crowded): string {
+  return (
+    `${entry.wins + entry.earlier} wins to ${entry.line}, past ${WINS_PER_ADDRESS} per address, after the buyer ` +
+    "edited where they ship. The extra ones are likely to be cancelled."
+  );
+}
+
 /** The most wins any one of them puts on an address, for the seller's heads-up; null for none. */
 export function mostOnOneAddress(crowded: Crowded[]): number | null {
   return crowded.length > 0 ? Math.max(...crowded.map((entry) => entry.wins + entry.earlier)) : null;

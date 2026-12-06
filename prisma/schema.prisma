@@ -749,6 +749,8 @@ model VaultProfile {
   productQtys       ProductSelectionQty[]
   // The raffles this profile was entered in by name, when its owner chose "only some".
   raffleEntries     RaffleEntryProfile[]
+  // Marketplace claims copied from it, which its edits follow onto until they're ordered.
+  marketClaims      MarketClaim[]
 
   @@unique([siteKey, name])
   @@index([discordUserId, siteKey])
@@ -808,6 +810,8 @@ model SavedAddress {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   member DiscordMember @relation(fields: [discordUserId], references: [discordUserId])
+  // Marketplace claims copied from it, which its edits follow onto until they're ordered.
+  marketClaims MarketClaim[]
 
   @@index([discordUserId])
   @@map("saved_addresses")
@@ -835,6 +839,8 @@ model SavedCard {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   member DiscordMember @relation(fields: [discordUserId], references: [discordUserId])
+  // Marketplace claims copied from it, which its edits follow onto until they're ordered.
+  marketClaims MarketClaim[]
 
   @@index([discordUserId])
   @@map("saved_cards")
@@ -1596,14 +1602,27 @@ model MarketClaim {
   buyerPaidAt     DateTime? @map("buyer_paid_at") @db.Timestamptz(3)
 
   // WHAT THE SELLER CHECKS OUT WITH: a copy of the profile, or address-book address and card,
-  // the buyer chose. A copy so the buyer's later edits can't change an order mid-checkout and
-  // the seller never reads the buyer's vault itself. "profile" or "address_book".
+  // the buyer chose. A copy, so the seller never reads the buyer's vault itself and an order
+  // keeps the details it was placed with. Until the seller orders, it follows where it came
+  // from: the buyer saving that profile, address or card re-copies it here, and the seller is
+  // told (lib/marketplace/claim-refresh.ts). "profile" or "address_book".
   sourceKind  String  @map("source_kind")
   // "Target · carter - 2" or "Home · Visa ···· 4242", for both sides to recognise it by.
   sourceLabel String  @map("source_label")
   // The profile's login email, when it came from a profile. Reference only: the seller checks
   // out on their own account.
   email       String?
+
+  // Where the copy came from -- a profile, or an address and a card -- for the buyer's edits to
+  // find it. Null once that's deleted (the copy stays as it was), and on a claim from before
+  // 2026-12-05 whose source couldn't be told for certain.
+  sourceProfileId String? @map("source_profile_id")
+  sourceAddressId String? @map("source_address_id")
+  sourceCardId    String? @map("source_card_id")
+  // When the buyer last picked it: claiming, or changing it on the claim. Nothing ordered 14
+  // days after this, the card is erased (api/bot/tick) -- so a card picked again after that
+  // gets 14 days of its own. An edit carried over from the source doesn't move it.
+  checkoutChosenAt DateTime @default(now()) @map("checkout_chosen_at") @db.Timestamptz(3)
 
   firstName      String  @map("first_name")
   lastName       String  @map("last_name")
@@ -1663,7 +1682,15 @@ model MarketClaim {
   buyer   DiscordMember      @relation("MarketClaimBuyer", fields: [buyerId], references: [discordUserId])
   events  MarketClaimEvent[]
 
+  sourceProfile VaultProfile? @relation(fields: [sourceProfileId], references: [id], onDelete: SetNull)
+  sourceAddress SavedAddress? @relation(fields: [sourceAddressId], references: [id], onDelete: SetNull)
+  sourceCard    SavedCard?    @relation(fields: [sourceCardId], references: [id], onDelete: SetNull)
+
   @@index([listingId])
+  // The claims a buyer's edit reaches, and the delete that unhooks them.
+  @@index([sourceProfileId])
+  @@index([sourceAddressId])
+  @@index([sourceCardId])
   // One claim per listing that isn't CANCELLED, held by the database itself: a race, a second
   // press or a bug that slips past the listing's status still can't hand one win to two buyers.
   // Partial, yet the client lets findUnique({ where: { listingId } }) through -- and that can

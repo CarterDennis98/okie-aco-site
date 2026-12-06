@@ -9,7 +9,7 @@ import type { ShipTo } from "@/lib/marketplace/address-limit";
 import { siteStyle } from "@/lib/sites";
 
 /**
- * What the seller checks out with, as the claim dialog and a claim's "Change card or address"
+ * What the seller checks out with, as the claim dialog and a claim's "Change profile or card"
  * both ask it: the buyer's profiles -- one per win, so several wins can go to different
  * addresses and cards -- or an address and a card from their address book for all of them, or
  * new ones typed in on the spot.

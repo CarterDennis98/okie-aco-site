@@ -26,8 +26,8 @@ import {
 
 /**
  * The buttons on a claim's page. Sellers: fee received, where the order is, cancel, and the
- * buyer's full card for checkout. Buyers: mark the fee paid, and switch the card or address
- * before it's ordered.
+ * buyer's full card for checkout. Buyers: mark the fee paid, and switch to another profile, or
+ * address and card, before it's ordered.
  */
 
 type Message = { tone: "ok" | "error"; text: string } | null;
@@ -344,8 +344,9 @@ export function RevealCard({ claimId }: { claimId: string }) {
 }
 
 /**
- * The buyer switching what the seller checks out with, before anything is ordered: one win, or
- * every win still waiting.
+ * The buyer switching what the seller checks out with -- another profile, or an address and card
+ * -- before anything is ordered: one win, or every win still waiting. Picking the one it already
+ * uses copies it afresh.
  */
 export function ChangeCheckout({
   claimBatchId,
@@ -409,7 +410,7 @@ export function ChangeCheckout({
     return (
       <div className="space-y-1">
         <button type="button" onClick={() => setOpen(true)} className={BUTTON_OUTLINE_SM}>
-          Change card or address
+          Change profile or card
         </button>
         <MessageLine message={message} />
       </div>

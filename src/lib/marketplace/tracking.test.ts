@@ -657,7 +657,10 @@ describe.skipIf(!canRun)("order tracking", () => {
         batchId: "0d9c8b7a-6f5e-4d3c-8b2a-1f0e9d8c7b6a",
       })),
     });
-    const stale = await listingAndClaim("w4@icloud.com", { createdAt: new Date(Date.now() - 15 * 86_400_000) });
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const stale = await listingAndClaim("w4@icloud.com", { createdAt: daysAgo(15), checkoutChosenAt: daysAgo(15) });
+    // Claimed as long ago, but its card picked again yesterday: 14 days from then.
+    const repicked = await listingAndClaim("w7@icloud.com", { createdAt: daysAgo(15), checkoutChosenAt: daysAgo(1) });
 
     // The tick sweeps the whole database, so its counts take in anything else closing or gone
     // stale -- another test file's rows, or the local demo data -- and this checks its own rows.
@@ -673,6 +676,8 @@ describe.skipIf(!canRun)("order tracking", () => {
     const erased = await prisma.marketClaim.findUniqueOrThrow({ where: { id: stale } });
     expect(erased).toMatchObject({ status: "CLAIMED", cardNumberEnc: null, cardCvvEnc: null });
     expect(await prisma.marketClaimEvent.count({ where: { claimId: stale, kind: "card_erased" } })).toBe(1);
+    const kept = await prisma.marketClaim.findUniqueOrThrow({ where: { id: repicked } });
+    expect(kept).toMatchObject({ cardErasedAt: null, cardNumberEnc: expect.any(String) });
 
     // Once each: a second tick neither warns again nor erases again.
     posts.sent = [];

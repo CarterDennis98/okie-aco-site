@@ -87,7 +87,9 @@ async function lastCall(now: Date): Promise<number> {
 
 async function eraseStaleCards(now: Date): Promise<number> {
   const stale = await prisma.marketClaim.findMany({
-    where: { status: "CLAIMED", cardErasedAt: null, createdAt: { lt: new Date(now.getTime() - CARD_KEEP_MS) } },
+    // From when the buyer last picked it, not when they claimed: a card picked again after an
+    // erase has 14 days of its own, instead of going again on the next tick.
+    where: { status: "CLAIMED", cardErasedAt: null, checkoutChosenAt: { lt: new Date(now.getTime() - CARD_KEEP_MS) } },
     select: { id: true },
     take: 500,
   });

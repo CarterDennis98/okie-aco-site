@@ -15,6 +15,9 @@ import { moveCard, type CardEnvelopes } from "@/lib/vault/card-secrets";
  * hand a seller someone else's card by guessing an id. The card is decrypted from where it
  * lives and re-encrypted for the claim (card-secrets.ts) on the server; the number never
  * passes through the page.
+ *
+ * The copy records where it came from (sourceProfileId, or sourceAddressId and sourceCardId), so
+ * the buyer's later edits to it can follow it onto the claim -- see claim-refresh.ts.
  */
 
 export const checkoutSourceInput = z.discriminatedUnion("kind", [
@@ -28,6 +31,10 @@ export type CheckoutSource = z.infer<typeof checkoutSourceInput>;
 export type CheckoutSnapshot = {
   sourceKind: "profile" | "address_book";
   sourceLabel: string;
+  /** Where it came from: the profile, or the address and the card. Null for the other kind. */
+  sourceProfileId: string | null;
+  sourceAddressId: string | null;
+  sourceCardId: string | null;
   email: string | null;
   firstName: string;
   lastName: string;
@@ -54,6 +61,14 @@ export type CheckoutSnapshot = {
   cardNumberEnc: string;
   cardCvvEnc: string;
 };
+
+type CardKey = "cardBrand" | "cardLast4" | "cardExpMonth" | "cardExpYear" | "cardNumberEnc" | "cardCvvEnc";
+
+/** The card as a claim copies it, re-encrypted for the claim. */
+export type CheckoutCard = Pick<CheckoutSnapshot, CardKey>;
+
+/** Everything a claim copies but the card: who, where, which source, and the label. */
+export type CheckoutDetails = Omit<CheckoutSnapshot, CardKey>;
 
 const ADDRESS_FIELDS = {
   firstName: true,
@@ -85,9 +100,19 @@ const CARD_FIELDS = {
   cardCvvEnc: true,
 } as const;
 
-export type SnapshotResult = { ok: true; snapshot: CheckoutSnapshot } | { ok: false; error: string };
+type CardRow = { cardBrand: string; cardLast4: string; cardExpMonth: string; cardExpYear: string } & CardEnvelopes;
 
-export async function checkoutSnapshot(discordUserId: string, source: CheckoutSource): Promise<SnapshotResult> {
+/** A source as it stands: its details, and its card still sealed for where it lives. */
+type Found = {
+  details: CheckoutDetails;
+  card: CardRow;
+  from: "vault_profile" | "saved_card";
+  /** Said when its card can't go on a claim. */
+  expired: string;
+  unreadable: string;
+};
+
+async function findSource(discordUserId: string, source: CheckoutSource): Promise<Found | { error: string }> {
   if (source.kind === "profile") {
     const profile = await prisma.vaultProfile.findFirst({
       where: { id: source.profileId, discordUserId },
@@ -99,25 +124,21 @@ export async function checkoutSnapshot(discordUserId: string, source: CheckoutSo
         account: { select: { email: true } },
       },
     });
-    if (!profile) return { ok: false, error: "That profile isn't yours, or was deleted. Reload the page." };
-    if (isExpired(profile.cardExpMonth, profile.cardExpYear)) {
-      return { ok: false, error: `The card on ${profile.name} has expired. Update it, or pick another.` };
-    }
-    const card = reseal(profile, "vault_profile");
-    if (!card) return { ok: false, error: "That profile's card couldn't be read. Re-enter it on the profile, or pick another." };
+    if (!profile) return { error: "That profile isn't yours, or was deleted. Reload the page." };
     return {
-      ok: true,
-      snapshot: {
+      details: {
         ...addressColumns(profile),
-        cardBrand: profile.cardBrand,
-        cardLast4: profile.cardLast4,
-        cardExpMonth: profile.cardExpMonth,
-        cardExpYear: profile.cardExpYear,
-        ...card,
         sourceKind: "profile",
         sourceLabel: `${siteStyle(profile.siteKey).label} · ${profile.name}`,
+        sourceProfileId: source.profileId,
+        sourceAddressId: null,
+        sourceCardId: null,
         email: profile.account.email,
       },
+      card: profile,
+      from: "vault_profile",
+      expired: `The card on ${profile.name} has expired. Update it, or pick another.`,
+      unreadable: "That profile's card couldn't be read. Re-enter it on the profile, or pick another.",
     };
   }
 
@@ -132,27 +153,57 @@ export async function checkoutSnapshot(discordUserId: string, source: CheckoutSo
     }),
   ]);
   if (!address || !card) {
-    return { ok: false, error: "That address or card isn't in your address book any more. Reload the page." };
+    return { error: "That address or card isn't in your address book any more. Reload the page." };
   }
-  if (isExpired(card.cardExpMonth, card.cardExpYear)) {
-    return { ok: false, error: "That card has expired. Update it in your address book, or pick another." };
-  }
-  const sealed = reseal(card, "saved_card");
-  if (!sealed) return { ok: false, error: "That card couldn't be read. Re-enter it in your address book." };
+  return {
+    details: {
+      ...addressColumns(address),
+      sourceKind: "address_book",
+      sourceLabel: `${addressTitle(address)} · ${card.label ?? maskedLabel(card.cardBrand, card.cardLast4)}`,
+      sourceProfileId: null,
+      sourceAddressId: source.addressId,
+      sourceCardId: source.cardId,
+      email: null,
+    },
+    card,
+    from: "saved_card",
+    expired: "That card has expired. Update it in your address book, or pick another.",
+    unreadable: "That card couldn't be read. Re-enter it in your address book.",
+  };
+}
+
+export type SnapshotResult = { ok: true; snapshot: CheckoutSnapshot } | { ok: false; error: string };
+
+/** Everything a claim copies, for claiming or changing what it checks out with. */
+export async function checkoutSnapshot(discordUserId: string, source: CheckoutSource): Promise<SnapshotResult> {
+  const found = await findSource(discordUserId, source);
+  if ("error" in found) return { ok: false, error: found.error };
+  if (isExpired(found.card.cardExpMonth, found.card.cardExpYear)) return { ok: false, error: found.expired };
+  const sealed = reseal(found.card, found.from);
+  if (!sealed) return { ok: false, error: found.unreadable };
   return {
     ok: true,
     snapshot: {
-      ...addressColumns(address),
-      cardBrand: card.cardBrand,
-      cardLast4: card.cardLast4,
-      cardExpMonth: card.cardExpMonth,
-      cardExpYear: card.cardExpYear,
+      ...found.details,
+      cardBrand: found.card.cardBrand,
+      cardLast4: found.card.cardLast4,
+      cardExpMonth: found.card.cardExpMonth,
+      cardExpYear: found.card.cardExpYear,
       ...sealed,
-      sourceKind: "address_book",
-      sourceLabel: `${addressTitle(address)} · ${card.label ?? maskedLabel(card.cardBrand, card.cardLast4)}`,
-      email: null,
     },
   };
+}
+
+export type DetailsResult = { ok: true; details: CheckoutDetails } | { ok: false; error: string };
+
+/**
+ * Everything but the card, for a claim whose card is already erased or can't be replaced: an
+ * edit carried over still brings its new name, phone and addresses. Nothing is decrypted.
+ */
+export async function checkoutDetails(discordUserId: string, source: CheckoutSource): Promise<DetailsResult> {
+  const found = await findSource(discordUserId, source);
+  if ("error" in found) return { ok: false, error: found.error };
+  return { ok: true, details: found.details };
 }
 
 type AddressColumns = Pick<

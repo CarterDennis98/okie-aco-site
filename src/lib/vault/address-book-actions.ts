@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/db/client";
 import { SAVED_ADDRESS_SELECT, SAVED_CARD_SELECT } from "@/db/queries/address-book";
 import { requireMember } from "@/lib/auth/guard";
+import { carryEditsAfterSave } from "@/lib/marketplace/claim-refresh";
 import {
   addressFingerprint,
   cardTitle,
@@ -40,6 +41,9 @@ export type SaveEntryResult = { ok: true; id: string } | { ok: false; error: str
  * And one of its own: NOTHING HERE TOUCHES A PROFILE. An entry is copied into a profile when
  * the member uses it, by saveProfile; editing or removing it afterwards changes no profile and
  * puts nothing in a runner's queue, because no bot ever reads the book.
+ *
+ * A Marketplace claim is different: one checking out with an entry follows its edits until the
+ * seller orders (lib/marketplace/claim-refresh.ts), so saving an edit here carries it there.
  */
 
 const PAGE = "/dashboard/profiles";
@@ -84,6 +88,9 @@ export async function saveSavedAddress(form: FormData): Promise<SaveEntryResult>
     );
     return { ok: false, error: "Couldn't save that address." };
   }
+
+  // An edit reaches the Marketplace claims checking out with this address.
+  if (addressId) await carryEditsAfterSave(viewer, [{ addressId }]);
 
   revalidatePath(PAGE);
   return { ok: true, id: savedId };
@@ -173,6 +180,9 @@ export async function saveSavedCard(form: FormData): Promise<SaveEntryResult> {
     );
     return { ok: false, error: "Couldn't save that card." };
   }
+
+  // An edit reaches the Marketplace claims checking out with this card -- a new number too.
+  if (cardId) await carryEditsAfterSave(viewer, [{ cardId }], { cardReplaced: Boolean(pan) });
 
   revalidatePath(PAGE);
   return { ok: true, id: savedId };

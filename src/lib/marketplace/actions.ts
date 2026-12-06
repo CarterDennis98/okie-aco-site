@@ -220,6 +220,7 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
         // A millisecond apart: the claim's page numbers its wins by when they were made, so its
         // Win 1 is the buyer's Win 1.
         createdAt: new Date(now.getTime() + i),
+        checkoutChosenAt: now,
         ...perWin[i],
       })),
     });
@@ -420,9 +421,15 @@ export type ChangeResult =
     };
 
 /**
- * Switching the card or address on claims the seller hasn't ordered yet -- one win, or all of
- * them. The seller is told, in case they'd already copied or exported the old ones. Moving wins
- * onto an address past the usual limit asks first, as claiming does.
+ * Switching what the seller checks out with -- another profile, or an address and card -- on
+ * claims they haven't ordered yet: one win, or all of them. The seller is told, in case they'd
+ * already copied or exported the old ones. Moving wins onto an address past the usual limit asks
+ * first, as claiming does.
+ *
+ * Picking it again is a fresh choice: a card erased after 14 days unordered comes back, with 14
+ * days of its own (checkoutChosenAt), and the claim follows the new source's edits from here on.
+ * Picking the same profile again is how a buyer sends the seller details they'd changed before
+ * claims followed edits.
  */
 export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
   const viewer = await requireMember();
@@ -463,7 +470,7 @@ export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
   await prisma.$transaction([
     prisma.marketClaim.updateMany({
       where: { id: { in: ids }, status: "CLAIMED" },
-      data: { ...snapshot.snapshot, cardErasedAt: null },
+      data: { ...snapshot.snapshot, cardErasedAt: null, checkoutChosenAt: now },
     }),
     prisma.marketClaimEvent.createMany({
       data: ids.map((claimId) => ({

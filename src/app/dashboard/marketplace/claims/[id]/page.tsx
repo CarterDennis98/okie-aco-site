@@ -49,6 +49,8 @@ const EVENT_WORDS: Record<string, string> = {
   delivered: "Delivered",
   cancelled: "Cancelled",
   card_changed: "Checkout details changed",
+  // The buyer saved an edit to the profile, address or card it was copied from (claim-refresh.ts).
+  source_edited: "Checkout details edited",
   address_warning: `Past ${WINS_PER_ADDRESS} per address`,
   status: "Update",
   note: "Note",
@@ -307,6 +309,13 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
                     ? "The card was erased after 14 days without an order. If the order's still on, pick one again."
                     : "The card number has been erased from the claim."}
               </p>
+              {isBuyer && pending.length > 0 && (
+                <p className="text-xs text-[var(--color-muted)]">
+                  {pending.every((c) => c.followsSource)
+                    ? `Until it's ordered, edits you save to ${perWin ? "any of them" : "it"} are copied here, and ${batch.sellerName} is told.`
+                    : `Changed ${perWin ? "one of them" : "it"} since you claimed? Pick it again below, so ${batch.sellerName} gets the new details.`}
+                </p>
+              )}
               {isBuyer && pending.length > 0 && (
                 <ChangeCheckout
                   claimBatchId={batch.batchId}
