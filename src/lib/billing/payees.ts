@@ -90,18 +90,77 @@ export function payeeForSite(site: string | null | undefined): Payee | null {
 }
 
 /**
- * Whether a checkout on `site` is one a bill owed to `payeeId` covers.
+ * Whether a checkout on `site` is one a bill owed to `payeeId` covers, by retailer alone.
  *
  * A listed payee's bills cover their retailers; the operator's cover everything no one else
- * has claimed. Mirrors how the bot splits a run, so a charge's breakdown shows the orders
- * that bill was actually for -- not the member's Target checkouts on Chess's Crunchyroll
- * charge, and not his Crunchyroll ones on the operator's.
+ * has claimed. Exact everywhere but a retailer in RUNNER_BILLED_SITES, where who ran the
+ * checkout decides -- so a charge's breakdown asks billCoversCheckout instead.
  */
 export function billCoversSite(payeeId: string, site: string | null): boolean {
   const key = siteKey(site);
   const payee = otherPayee(payeeId);
   if (payee) return payee.sites.some((s) => siteKey(s) === key);
   return !CLAIMED_SITES.has(key);
+}
+
+/**
+ * Retailers where WHO RAN a checkout decides who its fee is owed to, not the retailer: one from
+ * a runner's channel (RUNNER_CHANNELS) is theirs, and one from the operator's own bots is the
+ * operator's. From 2026-12-05, when chess and CrispHeinz started running Pokémon Center drops
+ * on their own Valors. The site's copy of PAS_RUNNER_BILLED_SITES in the bot
+ * (okie-aco-mirror/src/config.js), which is what actually bills them.
+ */
+const RUNNER_BILLED_SITES: ReadonlySet<string> = new Set(["pokemon-center"]);
+
+/**
+ * Whose bot posts into each source channel, where it isn't the operator's -- by the channel a
+ * checkout arrived on (`checkouts.discord_channel_id`). The bot stamps the same fact on each
+ * mirrored post as its Runner field, which is what it bills by, so the two agree as long as
+ * this matches `runner` in its VENDORS (okie-aco-mirror/src/events/messageCreate.js), whose
+ * channel ids are SOURCE_CHANNELS_BOT_CHECKOUTS in its config.js.
+ */
+const RUNNER_CHANNELS: Readonly<Record<string, string>> = {
+  "1552094259942002728": "397045810996576266", // chess's Stellar (Crunchyroll, Costco)
+  "1554260403209637899": "1099014657127223417", // CrispHeinz's Alpine (Topps)
+  "1554271999847698482": "397045810996576266", // chess's own Valor
+  "1557772671293591583": "1099014657127223417", // CrispHeinz's own Valor
+  "1566492672007479456": "1099014657127223417", // CrispHeinz's Makebot (Topps US and UK)
+  "1568017350265933994": "397045810996576266", // chess's Hayha (Menards)
+};
+
+/** A checkout as a charge's breakdown reads it: its retailer, and the channel it came in on. */
+export type BilledCheckout = { site: string | null; discordChannelId: string };
+
+/**
+ * Who a fee on this checkout is owed to, when it isn't the operator; null when it is.
+ *
+ * The retailer decides (payeeForSite), except on a retailer in RUNNER_BILLED_SITES, where a
+ * checkout from a listed payee's own channel is theirs -- chess's Valor on Pokémon Center bills
+ * chess. The site's copy of the bot's `payees.forCheckout`.
+ */
+export function payeeForCheckout(checkout: BilledCheckout): Payee | null {
+  if (RUNNER_BILLED_SITES.has(siteKey(checkout.site))) {
+    // Own keys only: a plain object inherits "constructor" and friends.
+    const runner = Object.hasOwn(RUNNER_CHANNELS, checkout.discordChannelId)
+      ? RUNNER_CHANNELS[checkout.discordChannelId]
+      : null;
+    const payee = otherPayee(runner);
+    if (payee) return payee;
+  }
+  return payeeForSite(checkout.site);
+}
+
+/**
+ * Whether a bill owed to `payeeId` covers this checkout.
+ *
+ * Mirrors how the bot splits a run, so a charge's breakdown shows the orders that bill was
+ * actually for -- not the member's Target checkouts on chess's Crunchyroll charge, not his
+ * Crunchyroll ones on the operator's, and on Pokémon Center only the orders that bill's
+ * person's bot placed.
+ */
+export function billCoversCheckout(payeeId: string, checkout: BilledCheckout): boolean {
+  const owedTo = payeeForCheckout(checkout);
+  return otherPayee(payeeId) ? owedTo?.id === payeeId : owedTo === null;
 }
 
 /**

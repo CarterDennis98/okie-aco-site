@@ -1,7 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
-import { billCoversSite } from "@/lib/billing/payees";
+import { billCoversCheckout } from "@/lib/billing/payees";
 import { productLabel } from "@/lib/normalize";
 import { resolveSiteLogo } from "@/lib/site-logo";
 
@@ -269,8 +269,10 @@ export type BillCheckouts = DropGroup & {
  *
  * ONLY THE CHECKOUTS THIS BILL COVERS. A window that billed a member twice -- Crunchyroll
  * to Chess, the rest to the operator -- holds both sets of orders, and each bill's breakdown
- * shows its own. Filtered after the fetch because the retailer is a raw vendor string that
- * only `siteKey` can normalize; the cap is generous enough that a drop never meets it.
+ * shows its own. On Pokémon Center that goes by whose bot placed the order, read off the
+ * channel it came in on (see billCoversCheckout). Filtered after the fetch because the
+ * retailer is a raw vendor string that only `siteKey` can normalize; the cap is generous
+ * enough that a drop never meets it.
  */
 export async function getBillCheckouts(
   billId: string,
@@ -293,9 +295,11 @@ export async function getBillCheckouts(
     },
     orderBy: { occurredAt: "desc" },
     take: PER_BILL_LIMIT,
-    select: CHECKOUT_SELECT,
+    // The channel too: on Pokémon Center whose bot placed an order decides whose bill it is.
+    select: { ...CHECKOUT_SELECT, discordChannelId: true },
   });
-  const rows = fetched.filter((row) => billCoversSite(bill.payeeId, row.site));
+  // The channel goes no further: toCheckout copies out only what the page shows.
+  const rows = fetched.filter((row) => billCoversCheckout(bill.payeeId, row));
 
   return {
     ...summarize(bill.run.id, bill.run.dropLabel, bill.run.windowStart, bill.run.windowEnd, rows),

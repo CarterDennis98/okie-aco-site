@@ -32,7 +32,16 @@ const SESSION = "test-charge-scope";
 // NOT "test-" prefixed: the pas-runs route test clears every profile starting with that, and
 // the two files run in parallel.
 const PROFILE = "scope-check-member";
-const MESSAGES = ["999900000000000081", "999900000000000082"];
+const MESSAGES = [
+  "999900000000000081",
+  "999900000000000082",
+  "999900000000000083",
+  "999900000000000084",
+];
+// Source channels, from SOURCE_CHANNELS_BOT_CHECKOUTS in the bot's config.js: on Pokémon
+// Center, whose bot placed an order decides whose bill it is on.
+const OPERATOR_VALOR = "1420180854617018399";
+const CHESS_VALOR = "1554271999847698482";
 
 let operatorBill = "";
 let runnerBill = "";
@@ -99,15 +108,22 @@ describe.skipIf(!canRun)("charges scoped by payee", () => {
     runnerBill = b.id;
     chessBill = c.id;
 
-    // What the member checked out in that window: one of each retailer.
+    // What the member checked out in that window: one of each retailer, and Pokémon Center
+    // twice -- once on the operator's Valor and once on chess's.
     await prisma.checkout.createMany({
       data: [
         { site: "Target", discordMessageId: MESSAGES[0] },
         { site: "crunchyroll", discordMessageId: MESSAGES[1] },
+        {
+          site: "Pokemon Center US",
+          discordMessageId: MESSAGES[2],
+          discordChannelId: OPERATOR_VALOR,
+        },
+        { site: "Pokemon Center US", discordMessageId: MESSAGES[3], discordChannelId: CHESS_VALOR },
       ].map((row) => ({
-        ...row,
         sourceBot: "stellar",
         discordChannelId: "999900000000000080",
+        ...row,
         occurredAt: new Date("2026-07-01T01:00:00Z"),
         productKey: "test-scope-product",
         profileKey: PROFILE,
@@ -162,15 +178,19 @@ describe.skipIf(!canRun)("charges scoped by payee", () => {
   });
 
   it("breaks each bill down into the checkouts it covers", async () => {
-    // Chess is owed for Crunchyroll, so his bill shows that checkout and not the Target one.
-    const chess = await getBillCheckouts(chessBill);
-    expect(chess?.checkoutCount).toBe(1);
-    expect(chess?.profiles[0].checkouts[0].site).toBe("crunchyroll");
+    const sites = (bill: Awaited<ReturnType<typeof getBillCheckouts>>) =>
+      (bill?.profiles ?? []).flatMap((p) => p.checkouts.map((c) => c.site)).sort();
 
-    // The operator's covers everything nobody else claims -- the Target one.
+    // Chess is owed for Crunchyroll, and for the Pokémon Center order his own Valor placed --
+    // not the Target one, and not the operator's Pokémon Center order.
+    const chess = await getBillCheckouts(chessBill);
+    expect(chess?.checkoutCount).toBe(2);
+    expect(sites(chess)).toEqual(["Pokemon Center US", "crunchyroll"]);
+
+    // The operator's covers everything nobody else claims: Target, and their own Valor's order.
     const operator = await getBillCheckouts(operatorBill);
-    expect(operator?.checkoutCount).toBe(1);
-    expect(operator?.profiles[0].checkouts[0].site).toBe("Target");
+    expect(operator?.checkoutCount).toBe(2);
+    expect(sites(operator)).toEqual(["Pokemon Center US", "Target"]);
   });
 });
 
