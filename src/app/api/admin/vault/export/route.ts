@@ -1,5 +1,5 @@
 import { prisma } from "@/db/client";
-import { EVERYONE, mayExport, vaultScopeFor } from "@/lib/auth/admin-scope";
+import { EVERYONE, coversSite, mayExport, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { requireAnyAdmin } from "@/lib/auth/guard";
 import {
   siteHiddenGroup,
@@ -63,6 +63,8 @@ import {
  *
  * A RUNNER exports their own retailers and nothing else: chess gets the Crunchyroll profiles
  * assigned to him, and a hand-typed `?site=target` is a 404 exactly as it is for a member.
+ * On a retailer they are COVERING (COVERS in lib/auth/admin-scope.ts) their share is every
+ * runner's, and the file is named "every-runner" to say so.
  * App passwords only with a `site`, only where a bot reads the emailed code, and only for
  * the mailboxes behind the runner's own profiles there -- CrispHeinz's Alpine has to read
  * Topps's codes. Never site-less: that is every mailbox on file. See `mayExport` for why
@@ -136,9 +138,12 @@ export async function GET(request: Request) {
   ) {
     return new Response("Not found", { status: 404 });
   }
-  // Whose profiles go in the file. Undefined only for a full admin's explicit runner=all.
+  // Whose profiles go in the file. Undefined for a full admin's explicit runner=all, and for
+  // a runner on a retailer they are covering: every runner's there, which is what COVERS
+  // grants -- the runners covering it split the members between their bots themselves.
   const { scope, runner } = vaultScopeFor(viewer, requestedRunner);
-  const assigneeId = scope.assigneeId;
+  const wholeRetailer = coversSite(scope.wholeSites ?? [], siteKey);
+  const assigneeId = wholeRetailer ? undefined : scope.assigneeId;
 
   // REPEATABLE: `&member=a&member=b` exports both in one file. Deduped, because the picker
   // can send the same id twice and `in: [x, x]` would be a silent no-op to debug.
@@ -448,11 +453,12 @@ export async function GET(request: Request) {
   const scopeLabel =
     memberIds.length === 1 ? "member" : memberIds.length > 1 ? `${memberIds.length}-members` : null;
   // Named whenever the file is not the viewer's own share, so a download of someone else's
-  // profiles can't be mistaken for the one to load onto your own bot.
+  // profiles can't be mistaken for the one to load onto your own bot. A covering runner's
+  // whole-retailer file is everyone's, and says so.
   const runnerLabel =
-    format === "imap" || runner === viewer.discordUserId
+    format === "imap" || (runner === viewer.discordUserId && !wholeRetailer)
       ? null
-      : runner === EVERYONE
+      : runner === EVERYONE || wholeRetailer
         ? "every-runner"
         : `runner-${runner}`;
   // "rlc" / "no-rlc": the two Mattel files get loaded separately, so their names must say

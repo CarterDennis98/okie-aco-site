@@ -20,6 +20,9 @@ import { siteKey, siteStyle } from "@/lib/sites";
  * empty. Taking the role away is the fast way to cut someone off; moving their profiles to
  * another runner is the other.
  *
+ * A runner COVERING a retailer (see COVERS) reaches every profile on it rather than just their
+ * assigned slice, for a dated stretch -- still only with the retailer's role.
+ *
  * Roles are read from `discord_members.roles`, which sign-in writes and the bot keeps
  * current between sign-ins (see /api/bot/runner-roles), so a role change lands in seconds
  * rather than at somebody's next login.
@@ -88,6 +91,76 @@ export function defaultRunnerFor(site: string | null | undefined): string | null
   const key = siteKey(site);
   // Own keys only: "constructor" is a key siteKey can produce, and a plain object inherits one.
   return Object.hasOwn(DEFAULT_RUNNERS, key) ? DEFAULT_RUNNERS[key] : null;
+}
+
+export type Cover = {
+  /** Discord ids: a member's own id, for someone signing in through a stand-in account. */
+  runners: readonly string[];
+  /** When it ends by itself, as an ISO instant. */
+  until: string;
+};
+
+/**
+ * Runners COVERING a whole retailer for a while, keyed by site key. On it they see, export
+ * and confirm the changes of EVERY profile, whoever it is assigned to -- not just their slice.
+ *
+ * For when whoever runs a retailer is away and a drop may still land. An assignment can't
+ * express it: a profile has exactly one assignee, and the point is that two runners both see
+ * the whole list and split the members between their own bots by agreement. Nothing is moved,
+ * so ending it touches no assignment and no bill -- fees still follow payees.ts.
+ *
+ * Still TWO facts, like a runner's ordinary reach: an entry here AND the retailer's role in
+ * RUNNER_ROLES, held by the account actually signed in. Taking the role away still cuts
+ * someone off in seconds, and an entry left behind opens nothing for someone without the
+ * role. Each entry also ends by itself at `until`.
+ *
+ * NOT widened: moving profiles between runners, and mailboxes (the reveals, the IMAP page),
+ * which stay a full admin's. On a retailer whose bot reads emailed codes, though, the
+ * runner's app-password file would cover every profile there too, so think before listing
+ * one of those. Pokémon Center has no logins and no codes.
+ *
+ * In code for the reason RUNNER_ROLES is: who can reach whose cards belongs in the history.
+ */
+export const COVERS: Readonly<Record<string, Cover>> = {
+  // chess and CrispHeinz, while the operator is away the week of 2026-12-07, in case a drop
+  // lands: both see the whole list and split the members between their own bots. Each needs
+  // the Pokémon Center role on the account they sign in with -- CrispHeinz's alt, while he
+  // is on it (stand-ins.ts).
+  "pokemon-center": {
+    runners: ["397045810996576266", "1099014657127223417"],
+    // The end of Sunday 13 December, Central.
+    until: "2026-12-14T06:00:00Z",
+  },
+};
+
+/** A retailer's cover, or null when nobody is covering it. Not checked against the clock. */
+export function coverOf(site: string | null | undefined): Cover | null {
+  const key = siteKey(site);
+  // Own keys only, for the reason defaultRunnerFor gives.
+  return Object.hasOwn(COVERS, key) ? COVERS[key] : null;
+}
+
+/**
+ * The retailers this person is covering right now: listed in `covers`, among their own
+ * retailers (so holding the role), and before the entry's `until`. Empty for a full admin,
+ * who reaches every profile anyway. An `until` that doesn't parse covers nothing.
+ */
+export function coveredSitesFor(
+  discordUserId: string,
+  adminSites: AdminSites,
+  now: Date = new Date(),
+  covers: Readonly<Record<string, Cover>> = COVERS,
+): string[] {
+  if (adminSites === ALL_SITES) return [];
+  return Object.entries(covers)
+    .filter(
+      ([site, cover]) =>
+        adminSites.includes(site) &&
+        cover.runners.includes(discordUserId) &&
+        now.getTime() < Date.parse(cover.until),
+    )
+    .map(([site]) => site)
+    .sort();
 }
 
 /** `process.env`, or a stand-in for it in a test. Only ADMIN_DISCORD_IDS is read. */
@@ -209,6 +282,11 @@ export type VaultScope = {
   /** Only rows assigned to this runner. Undefined: anyone's. */
   assigneeId?: string;
   /**
+   * Retailers where `assigneeId` is lifted: every row on them, whoever holds it, because the
+   * runner is covering them (COVERS). Always among `sites`, never wider.
+   */
+  wholeSites?: readonly string[];
+  /**
    * The change queue only: also the changes no runner owns, which are mailbox edits. They
    * belong to full admins, so a full admin's own queue includes them and a runner's never
    * does.
@@ -219,8 +297,10 @@ export type VaultScope = {
 /**
  * Whose profiles a page shows, from the viewer and the `?runner=` they asked for.
  *
- *   RUNNER      their own assigned profiles, on their own retailers, always. `requested` is
- *               ignored rather than honoured -- the URL can never widen a runner's view.
+ *   RUNNER      their own assigned profiles, on their own retailers, always -- and every
+ *               profile on a retailer they are covering (`coveringSites`, from the guard).
+ *               `requested` is ignored rather than honoured -- the URL can never widen a
+ *               runner's view.
  *   FULL ADMIN  their OWN by default (plus the unowned mailbox changes), which is the set
  *               they load onto their bot. `?runner=all` is everyone's; `?runner=<id>` is one
  *               other runner's, which is how the operator checks what chess is holding.
@@ -228,12 +308,18 @@ export type VaultScope = {
  * `runner` is what the page should render as selected: EVERYONE, or a Discord id.
  */
 export function vaultScopeFor(
-  viewer: { discordUserId: string; adminSites: AdminSites },
+  viewer: { discordUserId: string; adminSites: AdminSites; coveringSites?: readonly string[] },
   requested?: string | null,
 ): { scope: VaultScope; runner: string } {
   const self = viewer.discordUserId;
   if (viewer.adminSites !== ALL_SITES) {
-    return { scope: { sites: [...viewer.adminSites], assigneeId: self }, runner: self };
+    const sites = [...viewer.adminSites];
+    // Covering widens WHOSE profiles, never which retailers: only ones they already hold.
+    const whole = (viewer.coveringSites ?? []).filter((site) => sites.includes(site));
+    return {
+      scope: { sites, assigneeId: self, ...(whole.length > 0 ? { wholeSites: whole } : {}) },
+      runner: self,
+    };
   }
   if (requested === EVERYONE) return { scope: {}, runner: EVERYONE };
   if (requested && requested !== self && /^\d{15,25}$/.test(requested)) {

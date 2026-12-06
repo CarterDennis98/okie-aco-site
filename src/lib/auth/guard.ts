@@ -3,7 +3,13 @@ import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/db/client";
 import { auth } from "@/lib/auth";
-import { ALL_SITES, adminSitesFor, hasAdminArea, type AdminSites } from "@/lib/auth/admin-scope";
+import {
+  ALL_SITES,
+  adminSitesFor,
+  coveredSitesFor,
+  hasAdminArea,
+  type AdminSites,
+} from "@/lib/auth/admin-scope";
 import { staffFlagsFor } from "@/lib/auth/staff";
 import { standingInFor } from "@/lib/auth/stand-ins";
 
@@ -49,6 +55,12 @@ export type Viewer = {
    * to them on these -- see vaultScopeFor.
    */
   adminSites: AdminSites;
+  /**
+   * The retailers among `adminSites` this runner is COVERING right now: every profile on
+   * them, not just the ones assigned. Empty for a full admin, and for almost everyone else.
+   * See COVERS in lib/auth/admin-scope.ts. Re-derived on every request, clock included.
+   */
+  coveringSites: readonly string[];
   /**
    * Works the generation-services queue: holds the Services role, or is a full admin. See
    * lib/auth/staff.ts. Re-derived on every request, from the signed-in account's own roles.
@@ -130,6 +142,9 @@ export async function currentViewer(): Promise<Viewer | null> {
     isOg: account.isOg,
     isAdmin: adminSites === ALL_SITES,
     adminSites,
+    // The member's id, like the assignments: a cover names CrispHeinz's own account, and his
+    // stand-in reaches it only while holding the retailer's role itself.
+    coveringSites: coveredSitesFor(member.discordUserId, adminSites),
     isServices: staff.isServices,
     isSeller: staff.isSeller,
     signedInAs: standIn

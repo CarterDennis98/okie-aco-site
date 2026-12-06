@@ -30,7 +30,7 @@ import { AdminMemberPicker } from "@/components/vault/admin-member-picker";
 import { AdminPendingChanges } from "@/components/vault/admin-pending-changes";
 import { MoveAll, RunnerSelect } from "@/components/vault/runner-select";
 import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
-import { EVERYONE, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
+import { EVERYONE, coverOf, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { chargeScopeOf, requireAnyAdmin } from "@/lib/auth/guard";
 import { count, plural } from "@/lib/format";
 import {
@@ -81,6 +81,19 @@ export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
 
 const cell = "px-3 py-2 text-left align-top";
+
+/**
+ * The last day a cover runs, in Central: "Sun, Dec 13". A cover ends at a midnight, so the
+ * day is read a moment before it -- the midnight itself would name the day after.
+ */
+function coverEnds(until: string): string {
+  return new Date(Date.parse(until) - 1).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: "America/Chicago",
+  });
+}
 
 export default async function AdminProfilesPage({
   searchParams,
@@ -162,6 +175,12 @@ export default async function AdminProfilesPage({
 
   const siteKey = site && sites.some((s) => s.siteKey === site) ? site : sites[0].siteKey;
   const style = siteStyle(siteKey);
+  // A runner COVERING this retailer sees, exports and confirms every profile on it, not just
+  // their own -- see COVERS. Said in the intro, with whoever else is covering it, because the
+  // export below then hands over the whole list and two bots must not both run it.
+  const covering = scope.wholeSites?.includes(siteKey) ?? false;
+  const cover = covering ? coverOf(siteKey) : null;
+  const coveringWith = (cover?.runners ?? []).filter((id) => id !== viewer.discordUserId);
   // Guest checkout means no login and no emailed code. Every "account" and "app password"
   // control on this page is gated on these -- see the export row below.
   const usesAccounts = siteUsesAccounts(siteKey);
@@ -225,9 +244,11 @@ export default async function AdminProfilesPage({
     ...held.rows.map((row) => row.assigneeId),
     ...unfinished.map((row) => row.assigneeId),
     ...changes.rows.flatMap((row) => (row.assigneeId ? [row.assigneeId] : [])),
+    ...coveringWith,
   ]);
   const runnerOptions = runners.map((r) => ({ id: r.discordUserId, name: r.name }));
-  const whose = runner === EVERYONE ? "every runner's" : ownView ? "your" : `${names[runner]}'s`;
+  const whose =
+    runner === EVERYONE || covering ? "every runner's" : ownView ? "your" : `${names[runner]}'s`;
 
   const exportBase =
     `/api/admin/vault/export?site=${encodeURIComponent(siteKey)}` +
@@ -280,9 +301,15 @@ export default async function AdminProfilesPage({
               set -- and loading someone else's onto your bot runs a member twice. */}
           {runner === EVERYONE
             ? "Showing every runner's profiles, and every export here includes all of them. "
-            : ownView
-              ? "Showing the profiles assigned to you — the ones your bot runs. "
-              : `Showing the profiles assigned to ${names[runner]}. `}
+            : cover
+              ? `You're covering ${style.label} through ${coverEnds(cover.until)}${
+                  coveringWith.length > 0
+                    ? `, with ${coveringWith.map((id) => names[id] ?? id).join(" and ")}`
+                    : ""
+                }: this shows every ${style.label} profile, whoever it's assigned to, and the exports include all of them. Agree who loads which members before a drop — a profile on two bots checks out twice. `
+              : ownView
+                ? "Showing the profiles assigned to you — the ones your bot runs. "
+                : `Showing the profiles assigned to ${names[runner]}. `}
           Card numbers and security codes are never shown here — they leave only through an export.
           {usesEmailCodes &&
             " Revealing an app password is logged too, against your name and the member’s."}
@@ -566,8 +593,9 @@ export default async function AdminProfilesPage({
             // inherited the current one could never clear it. Opening a member must not
             // reset the queue's filter, which is what dropping it did.
             extraParams={changeFilter ? { ...carried, changes: changeFilter } : carried}
-            // Everywhere but your own view, where every name would be yours.
-            runnerNames={ownView ? undefined : names}
+            // Everywhere but your own view, where every name would be yours -- unless you are
+            // covering this retailer, when who holds each member is how you split them.
+            runnerNames={ownView && !covering ? undefined : names}
             // Full admins only. `from` narrows a member-level move to the share on screen,
             // so moving members from your own view never takes another runner's profiles.
             move={viewer.isAdmin ? { runners: runnerOptions, from: runner } : undefined}

@@ -10,10 +10,12 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_SITES,
+  COVERS,
   DEFAULT_RUNNERS,
   EVERYONE,
   RUNNER_ROLES,
   adminSitesFor,
+  coveredSitesFor,
   coversSite,
   defaultRunnerFor,
   fullAdminIds,
@@ -202,6 +204,88 @@ describe("vaultScopeFor", () => {
   it("falls back to their own for a value that isn't a runner id", () => {
     for (const requested of ["chess", "123", "all ", OPERATOR]) {
       expect(vaultScopeFor(operator, requested).runner, requested).toBe(OPERATOR);
+    }
+  });
+
+  it("lifts a covering runner's share on that retailer alone, whatever the URL asks", () => {
+    const covering = {
+      discordUserId: CHESS,
+      adminSites: ["costco", "pokemon-center"] as const,
+      coveringSites: ["pokemon-center"],
+    };
+    for (const requested of [undefined, EVERYONE, OPERATOR]) {
+      expect(vaultScopeFor(covering, requested), String(requested)).toEqual({
+        scope: {
+          sites: ["costco", "pokemon-center"],
+          assigneeId: CHESS,
+          wholeSites: ["pokemon-center"],
+        },
+        runner: CHESS,
+      });
+    }
+  });
+
+  it("never lets a cover reach past the runner's own retailers", () => {
+    // Covering Pokémon Center without its role: nothing is lifted, nothing is added.
+    const scope = vaultScopeFor({ ...chess, coveringSites: ["pokemon-center"] }).scope;
+    expect(scope).toStrictEqual({ sites: ["crunchyroll"], assigneeId: CHESS });
+  });
+
+  it("leaves a full admin's scope as it was", () => {
+    const covering = { ...operator, coveringSites: ["pokemon-center"] };
+    expect(vaultScopeFor(covering)).toEqual(vaultScopeFor(operator));
+    expect(vaultScopeFor(covering, EVERYONE)).toEqual({ scope: {}, runner: EVERYONE });
+  });
+});
+
+describe("coveredSitesFor", () => {
+  /**
+   * A cover is the one grant that reaches profiles nobody assigned: every one on a retailer.
+   * It takes the entry, the role and the date, all three, and a full admin never needs one.
+   */
+  const covers = {
+    "pokemon-center": { runners: [CHESS, CRISP], until: "2026-12-14T06:00:00Z" },
+  };
+  const during = new Date("2026-12-10T18:00:00Z");
+
+  it("covers a listed runner holding the retailer's role, until the cover ends", () => {
+    const chessSites = adminSitesFor(
+      CHESS,
+      [RUNNER_ROLES.costco, RUNNER_ROLES["pokemon-center"]],
+      env,
+    );
+    expect(coveredSitesFor(CHESS, chessSites, during, covers)).toEqual(["pokemon-center"]);
+    expect(coveredSitesFor(CRISP, ["pokemon-center", "topps"], during, covers)).toEqual([
+      "pokemon-center",
+    ]);
+  });
+
+  it("ends at `until`, and covers nothing when it can't be read", () => {
+    const ended = new Date("2026-12-14T06:00:00Z");
+    expect(coveredSitesFor(CHESS, ["pokemon-center"], ended, covers)).toEqual([]);
+    const unreadable = { "pokemon-center": { runners: [CHESS], until: "next week" } };
+    expect(coveredSitesFor(CHESS, ["pokemon-center"], during, unreadable)).toEqual([]);
+  });
+
+  it("needs the retailer's role as well as the entry", () => {
+    expect(coveredSitesFor(CHESS, ["costco", "crunchyroll"], during, covers)).toEqual([]);
+    expect(coveredSitesFor(CHESS, [], during, covers)).toEqual([]);
+  });
+
+  it("covers nobody it doesn't name, role or not", () => {
+    expect(coveredSitesFor(PEACEMAKER, ["pokemon-center"], during, covers)).toEqual([]);
+  });
+
+  it("gives a full admin nothing to cover", () => {
+    expect(coveredSitesFor(OPERATOR, ALL_SITES, during, covers)).toEqual([]);
+  });
+
+  it("only lists covers someone can hold the role for, with an end that reads", () => {
+    for (const [site, cover] of Object.entries(COVERS)) {
+      expect(Object.hasOwn(RUNNER_ROLES, site), site).toBe(true);
+      expect(Number.isNaN(Date.parse(cover.until)), site).toBe(false);
+      expect(cover.runners.length, site).toBeGreaterThan(0);
+      for (const id of cover.runners) expect(id, site).toMatch(/^\d{15,25}$/);
     }
   });
 });

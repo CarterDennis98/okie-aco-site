@@ -26,7 +26,12 @@ import { ALL_SITES, type AdminSites } from "@/lib/auth/admin-scope";
 import { encrypt } from "@/lib/vault/crypto";
 import { HIDDEN_HEADER } from "@/lib/vault/hidden";
 
-type FakeViewer = { discordUserId: string; adminSites: AdminSites; isAdmin: boolean };
+type FakeViewer = {
+  discordUserId: string;
+  adminSites: AdminSites;
+  coveringSites?: readonly string[];
+  isAdmin: boolean;
+};
 
 const asking = vi.hoisted(() => ({ viewer: null as FakeViewer | null }));
 
@@ -271,6 +276,53 @@ describe.skipIf(!canRun)("exports for a runner", () => {
     });
   });
 
+  /**
+   * COVERS: a runner covering a retailer exports every runner's profiles on it -- the whole
+   * list, which they split with whoever else is covering it -- in a file named as everyone's.
+   * Nothing else widens: their other retailers stay their own share, the URL still can't ask
+   * for another runner's, and a cover on a retailer they hold no role for opens nothing.
+   */
+  describe("a runner covering a retailer", () => {
+    const covering: FakeViewer = {
+      discordUserId: MATTEL_RUNNER,
+      adminSites: ["costco", "mattel"],
+      coveringSites: ["mattel"],
+      isAdmin: false,
+    };
+
+    it("exports every runner's profiles there, named as everyone's", async () => {
+      const { status, body, filename } = await exportAs(covering, "site=mattel&bot=all");
+      expect(status).toBe(200);
+      expect(profilesIn(body)).toEqual([`${PREFIX}m-other`, `${PREFIX}m-plain`, `${PREFIX}m-rlc`]);
+      expect(filename).toMatch(/^okie-profiles-mattel-every-runner-\d{4}-\d{2}-\d{2}\.json$/);
+
+      // Picked members still narrow it, which is how the runners covering it split the list.
+      const one = await exportAs(covering, `site=mattel&bot=all&member=${MEMBER_B}`);
+      expect(profilesIn(one.body)).toEqual([`${PREFIX}m-other`, `${PREFIX}m-plain`]);
+    });
+
+    it("keeps their other retailers to their own share", async () => {
+      const costco = await exportAs(covering, "site=costco&bot=all");
+      expect(costco.status).toBe(200);
+      expect(profilesIn(costco.body)).toEqual([]);
+    });
+
+    it("still refuses another runner's share by name, and other retailers", async () => {
+      const named = await exportAs(covering, `site=mattel&bot=all&runner=${OTHER_RUNNER}`);
+      expect(named.status).toBe(404);
+      expect((await exportAs(covering, `site=${SITE}&bot=all`)).status).toBe(404);
+    });
+
+    it("opens nothing on a retailer they hold no role for", async () => {
+      const noRole: FakeViewer = { ...mattelRunner, coveringSites: ["costco"] };
+      expect((await exportAs(noRole, "site=costco&bot=all")).status).toBe(404);
+      expect(profilesIn((await exportAs(noRole, "site=mattel&bot=all")).body)).toEqual([
+        `${PREFIX}m-plain`,
+        `${PREFIX}m-rlc`,
+      ]);
+    });
+  });
+
   describe("Red Line Club split", () => {
     it("exports the accounts with it, named as that half", async () => {
       const { status, body, filename } = await exportAs(
@@ -444,7 +496,14 @@ describe.skipIf(!canRun)("exports for a runner", () => {
     });
 
     it("gives a full admin every runner's, and one member's on its own", async () => {
-      const everyone = await exportAs(operator, "site=costco&bot=all&format=hidden&runner=all");
+      // Both of this test's members rather than the whole retailer: other test files write
+      // Costco profiles with fake card ciphertext, and a whole-retailer file running beside
+      // them fails to decrypt theirs. Each member is held by a different runner, so it is
+      // still `runner=all` that puts both in the file.
+      const everyone = await exportAs(
+        operator,
+        `site=costco&bot=all&format=hidden&runner=all&member=${MEMBER_A}&member=${MEMBER_B}`,
+      );
       expect(rowsIn(everyone.body).map((row) => row.profileName)).toEqual([
         `${PREFIX}c-a`,
         `${PREFIX}c-b`,

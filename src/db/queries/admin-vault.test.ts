@@ -244,6 +244,58 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
     expect(await getPendingChangeCount(bob)).toBe(1);
   });
 
+  /**
+   * COVERS: a runner covering a retailer reads every profile and change on it, whoever holds
+   * them, so two runners can split a whole list between their bots -- and on their other
+   * retailers still only their own. The roster, a member's table, the tab's count and the
+   * queue all have to agree, or the export and the page would disagree about the list.
+   */
+  it("gives a runner covering a retailer everyone's there, and only their own elsewhere", async () => {
+    const covering: VaultScope = {
+      sites: [SITE, "walmart"],
+      assigneeId: ALICE,
+      wholeSites: [SITE],
+    };
+    // On a retailer alice runs but isn't covering, stamped for bob's bot.
+    await prisma.vaultChange.create({
+      data: {
+        assigneeId: BOB,
+        siteKey: "walmart",
+        entityId: "scope-walmart",
+        label: `${PREFIX}walmart`,
+        actorDiscordId: MEMBER,
+        ownerDiscordId: MEMBER,
+        entity: VaultEntity.VAULT_PROFILE,
+        action: VaultAction.UPDATE,
+      },
+    });
+
+    // Filtered to this test's members: the whole retailer includes any real ones too.
+    const roster = (await getMembersForSite(SITE, undefined, covering)).filter((m) =>
+      [MEMBER, OTHER].includes(m.discordUserId),
+    );
+    expect(roster.map((m) => m.discordUserId).sort()).toEqual([MEMBER, OTHER].sort());
+    expect(roster.find((m) => m.discordUserId === MEMBER)).toMatchObject({
+      profileCount: 8,
+      runners: [ALICE, BOB],
+    });
+
+    expect((await getMemberVaultForAdmin(SITE, MEMBER, undefined, covering)).total).toBe(8);
+    expect((await getMemberVaultForAdmin(SITE, OTHER, undefined, covering)).total).toBe(1);
+
+    // The tab counts the whole retailer, exactly as a full admin's everyone-view does.
+    const count = async (scope: VaultScope) =>
+      (await getVaultSites(scope)).find((s) => s.siteKey === SITE)?.count;
+    expect(await count(covering)).toBe(await count({}));
+
+    // Both runners' changes here; not bob's on Walmart, and never the mailbox one.
+    const queue = (await getPendingChanges(undefined, covering)).rows
+      .map((row) => row.label ?? "")
+      .filter((label) => label.startsWith(PREFIX))
+      .sort();
+    expect(queue).toEqual([`${PREFIX}m1`, `${PREFIX}m8`]);
+  });
+
   it("never shows a runner the mailbox changes, and always shows a full admin's own queue them", async () => {
     const runnerLabels = (await getPendingChanges(undefined, alice)).rows.map((row) => row.label);
     expect(runnerLabels).not.toContain(`${PREFIX}mail`);

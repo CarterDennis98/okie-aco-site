@@ -39,15 +39,19 @@ import {
  * only when the scope asks for it. An app password serves every retailer its owner uses,
  * so it belongs to no one runner -- a runner never sees one, and a full admin's own queue
  * does. An empty scope is a full admin looking at everyone's, and means no restriction.
+ *
+ * On a retailer the runner is covering (`wholeSites`), the runner part is lifted: every
+ * change there, whoever's bot it was stamped for. The retailer part still applies.
  */
 function changesIn(scope: VaultScope | undefined): Prisma.VaultChangeWhereInput {
   const parts: Prisma.VaultChangeWhereInput[] = [];
   if (scope?.sites) parts.push({ siteKey: { in: [...scope.sites] } });
   if (scope?.assigneeId) {
+    const own: Prisma.VaultChangeWhereInput = scope.withUnassigned
+      ? { OR: [{ assigneeId: scope.assigneeId }, { assigneeId: null }] }
+      : { assigneeId: scope.assigneeId };
     parts.push(
-      scope.withUnassigned
-        ? { OR: [{ assigneeId: scope.assigneeId }, { assigneeId: null }] }
-        : { assigneeId: scope.assigneeId },
+      scope.wholeSites?.length ? { OR: [own, { siteKey: { in: [...scope.wholeSites] } }] } : own,
     );
   }
   return parts.length > 0 ? { AND: parts } : {};
@@ -55,18 +59,47 @@ function changesIn(scope: VaultScope | undefined): Prisma.VaultChangeWhereInput 
 
 /** A scope's logins. See changesIn; the mailbox bucket has no rows here to include. */
 function accountsIn(scope: VaultScope | undefined): Prisma.VaultAccountWhereInput {
-  return {
-    ...(scope?.sites ? { siteKey: { in: [...scope.sites] } } : {}),
-    ...(scope?.assigneeId ? { assigneeId: scope.assigneeId } : {}),
-  };
+  const parts: Prisma.VaultAccountWhereInput[] = [];
+  if (scope?.sites) parts.push({ siteKey: { in: [...scope.sites] } });
+  if (scope?.assigneeId) {
+    const own: Prisma.VaultAccountWhereInput = { assigneeId: scope.assigneeId };
+    parts.push(
+      scope.wholeSites?.length ? { OR: [own, { siteKey: { in: [...scope.wholeSites] } }] } : own,
+    );
+  }
+  return parts.length > 0 ? { AND: parts } : {};
 }
 
-/** A scope's profiles, which are assigned through their account. */
+/** A scope's profiles, which are assigned through their account. See changesIn. */
 function profilesIn(scope: VaultScope | undefined): Prisma.VaultProfileWhereInput {
-  return {
-    ...(scope?.sites ? { siteKey: { in: [...scope.sites] } } : {}),
-    ...(scope?.assigneeId ? { account: { assigneeId: scope.assigneeId } } : {}),
-  };
+  const parts: Prisma.VaultProfileWhereInput[] = [];
+  if (scope?.sites) parts.push({ siteKey: { in: [...scope.sites] } });
+  if (scope?.assigneeId) {
+    const own: Prisma.VaultProfileWhereInput = { account: { assigneeId: scope.assigneeId } };
+    parts.push(
+      scope.wholeSites?.length ? { OR: [own, { siteKey: { in: [...scope.wholeSites] } }] } : own,
+    );
+  }
+  return parts.length > 0 ? { AND: parts } : {};
+}
+
+/** Whether a scope reaches this row: on one of its retailers, its runner's or covered whole. */
+function holdsRow(scope: VaultScope | undefined, siteKey: string, assigneeId: string): boolean {
+  if (scope?.sites && !scope.sites.includes(siteKey)) return false;
+  return (
+    !scope?.assigneeId || assigneeId === scope.assigneeId || !!scope.wholeSites?.includes(siteKey)
+  );
+}
+
+/**
+ * The changes among `ids` that are still waiting and that this scope's queue holds -- what a
+ * row's own Confirm may confirm. Undefined is a full admin, who may confirm anyone's.
+ */
+export function pendingAmong(
+  scope: VaultScope | undefined,
+  ids: readonly string[],
+): Prisma.VaultChangeWhereInput {
+  return { AND: [{ id: { in: [...ids] } }, { appliedAt: null }, changesIn(scope)] };
 }
 
 export type AdminMemberRow = {
@@ -434,7 +467,7 @@ export async function getMemberVaultForAdmin(
   // it here rather than in the `where` above is what keeps `onBackup` and `total` honest.
   const inScope = all
     .map((row, i) => ({ row, raw: profiles[i] }))
-    .filter(({ row }) => !scope?.assigneeId || row.assigneeId === scope.assigneeId);
+    .filter(({ row }) => holdsRow(scope, siteKey, row.assigneeId));
   const shown = filter
     ? inScope.filter(({ raw }) =>
         matchesProfileFilter({ ...raw, email: raw.account.email }, filter),

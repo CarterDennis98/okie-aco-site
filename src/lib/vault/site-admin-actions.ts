@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/db/client";
-import { pendingInBucket } from "@/db/queries/admin-vault";
+import { pendingAmong, pendingInBucket } from "@/db/queries/admin-vault";
 import { ALL_SITES, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { requireAnyAdmin } from "@/lib/auth/guard";
 
@@ -26,6 +26,8 @@ import { requireAnyAdmin } from "@/lib/auth/guard";
  * A RUNNER CONFIRMS THEIR OWN QUEUE ONLY: changes on their retailers that were stamped for
  * their bot. Chess loads his Crunchyroll profiles into his bot, so he is the one who can say
  * one of those edits is live -- and nobody else's, including another Crunchyroll runner's.
+ * The exception is a retailer they are COVERING (COVERS in lib/auth/admin-scope.ts), where
+ * any profile may be on their bot, so every change there is in their queue.
  * An id from anyone else's queue is simply not found, and so not confirmed, rather than
  * failing the rest: the count that comes back says what actually happened. A full admin can
  * confirm anyone's.
@@ -53,15 +55,14 @@ export async function markChangesApplied(
   if (ids.length === 0) return { ok: false, error: "Nothing selected." };
 
   const pending = await prisma.vaultChange.findMany({
-    // `appliedAt: null` as well as the ids: re-confirming an already-confirmed change would
-    // otherwise overwrite who confirmed it and when, losing the original record.
-    where: {
-      id: { in: ids },
-      appliedAt: null,
-      ...(viewer.adminSites === ALL_SITES
-        ? {}
-        : { siteKey: { in: [...viewer.adminSites] }, assigneeId: viewer.discordUserId }),
-    },
+    // Still waiting as well as listed: re-confirming an already-confirmed change would
+    // otherwise overwrite who confirmed it and when, losing the original record. A runner's
+    // queue is the one their page draws -- including every change on a retailer they are
+    // covering (COVERS) -- and a full admin's is everyone's.
+    where: pendingAmong(
+      viewer.adminSites === ALL_SITES ? undefined : vaultScopeFor(viewer).scope,
+      ids,
+    ),
     select: { id: true, ownerDiscordId: true },
   });
   // Not an error: the selection was valid, someone else just got there first. Saying
