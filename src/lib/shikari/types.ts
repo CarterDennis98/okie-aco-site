@@ -131,10 +131,21 @@ export type CatalogProduct = {
 };
 
 /**
- * Profiles entered in a raffle that NO instance of an export runs -- their member picked on
- * none, or past the main bot's share with no backup instance -- by raffle. Said on the review.
+ * A member with raffle entries that fall between the instances of an export: profiles one of
+ * them WOULD run -- they're on its side of the main/backup split -- but whose member isn't
+ * ticked on it, so no backup holds a task for them. Said on the review, by member, since
+ * ticking the member is the fix.
+ *
+ * Only that. A profile on a side no instance here runs -- every member's sixth on, when the
+ * main instance is exported alone -- is another export's, and isn't a gap in this one.
  */
-export type RaffleGap = { raffle: string; profiles: string[] };
+export type RaffleGap = {
+  /** The member, as the instances' member lists name them. */
+  member: string;
+  /** How many of their profiles are missed, and how many raffles those are entered in. */
+  profiles: number;
+  raffles: number;
+};
 
 export type DesiredInstance = {
   position: number;
@@ -256,13 +267,34 @@ export type RaffleGroupReport = {
   created: boolean;
   /** The name it had, when it was found under another -- "Target - Raffle", set up by hand. */
   renamedFrom: string | null;
-  /** Profiles given an entry task. */
+  /** Profiles given an entry task -- always one set to enter the drawing. */
   added: string[];
   /** Profiles whose entry task came out: no longer entered, gone, or a second copy. */
   removed: string[];
-  /** Entry tasks kept but changed, by profile, and what moved: "moved in", "mailbox", .... */
+  /**
+   * Entry tasks kept but changed, by profile, and what moved: "moved in", "mailbox", "set to
+   * enter: not run yet", .... Not the routine switch to checking status -- see `switched`.
+   */
   changed: { profile: string; what: string[] }[];
+  /** Kept entries nothing was done to, a switch included. */
   unchanged: number;
+  /**
+   * How the group is left, which adds up to its entries: the ones set to enter the drawing --
+   * every new one, and kept ones Shikari has never started -- and the ones checking its
+   * status, which is every entry Shikari has run.
+   */
+  entering: number;
+  checking: number;
+  /**
+   * Kept entries this export switched to checking status. Counted, not named: the day after a
+   * raffle is new it is every entry in the group.
+   */
+  switched: number;
+  /**
+   * Profiles entered here whose Draw task for this raffle is a win's checkout: left exactly
+   * as it is, wherever it is, with no entry made beside it.
+   */
+  won: string[];
   /** Tasks in it for profiles the export keeps its hands off, left as they are. */
   untouched: string[];
 };

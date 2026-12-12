@@ -14,8 +14,11 @@ import { raffleTimeLabel } from "@/lib/raffles/time";
  * retailer. A Server Action is a public POST endpoint, so that check lives here rather than
  * in what the page chose to render.
  *
- * Nothing changes once entries are due -- not an entry, not a withdrawal. That is the line
- * the admin drew; by then the export may already have run on what was there.
+ * Once entries are due nothing can be ADDED -- no new entry, no profile put in or back in --
+ * because by then the export has run on what was there and the drawing may be closed. Taking
+ * out works at any time, a whole entry or some of its profiles: the admin moved that line on
+ * 2026-12-12, so a member who can't take a win any more isn't checked out for one. The next
+ * export drops the task of whatever came out.
  */
 
 const input = z
@@ -43,12 +46,6 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
     select: { siteKey: true, dueAt: true },
   });
   if (!raffle) return { ok: false, error: "That raffle isn't listed any more. Reload the page." };
-  if (raffle.dueAt <= new Date()) {
-    return {
-      ok: false,
-      error: `Entries were due ${raffleTimeLabel(raffle.dueAt)}, so this can't change now.`,
-    };
-  }
 
   if (mode === "some") {
     if (profileIds.length === 0) {
@@ -62,6 +59,28 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
       },
     });
     if (mine !== profileIds.length) return { ok: false, error: "Those aren't your profiles." };
+  }
+
+  // Entries are due: withdrawing is all that's left. Off always is one; anything else must
+  // leave the entry holding no profile it didn't already -- so "all" only where it is all
+  // already, and "some" only of what's in.
+  if (raffle.dueAt <= new Date() && mode !== "off") {
+    const due = raffleTimeLabel(raffle.dueAt);
+    const entry = await prisma.raffleEntry.findUnique({
+      where: { raffleId_discordUserId: { raffleId, discordUserId: viewer.discordUserId } },
+      select: { allProfiles: true, profiles: { select: { profileId: true } } },
+    });
+    if (!entry) {
+      return { ok: false, error: `Entries were due ${due}, so you can't enter now.` };
+    }
+    const had = new Set(entry.profiles.map((p) => p.profileId));
+    const adds = !entry.allProfiles && (mode === "all" || profileIds.some((id) => !had.has(id)));
+    if (adds) {
+      return {
+        ok: false,
+        error: `Entries were due ${due}, so a profile can't be added now. You can still withdraw.`,
+      };
+    }
   }
 
   try {

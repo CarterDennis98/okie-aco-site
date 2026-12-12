@@ -4,9 +4,12 @@ import { checkShikariSchema } from "@/lib/shikari/schema";
 import {
   currentTaskSettings,
   groupsToClear,
+  isDrawEntry,
+  neverStarted,
   readSnapshot,
   summarize,
   userOf,
+  type STask,
 } from "@/lib/shikari/snapshot";
 import {
   SKU_A,
@@ -26,6 +29,62 @@ describe("userOf", () => {
     ["ichigosensei", "ichigosensei"],
   ])("%s belongs to %s", (name, user) => {
     expect(userOf(name)).toBe(user);
+  });
+});
+
+describe("a Draw task", () => {
+  const draw = (over: Partial<STask> = {}): STask => ({
+    id: 1,
+    groupId: 1,
+    type: "Draw",
+    flowKey: "draw",
+    targetKind: "drawing_entry",
+    websiteId: 5,
+    profileId: 1,
+    browserId: 1,
+    imapId: null,
+    genericData: "{}",
+    options: "{}",
+    state: "{}",
+    ...over,
+  });
+
+  it.each([
+    // Entering and checking are an entry, on the task and its product row -- and so is the
+    // pair exports before 2026-12-12 left disagreeing.
+    ["drawing_entry", ["drawing_entry"], true],
+    ["drawing_status", ["drawing_status"], true],
+    ["drawing_status", ["drawing_entry"], true],
+    ["Drawing_Entry", [], true],
+    // A win's checkout isn't, whichever of the two places says so.
+    ["drawing_checkout", ["drawing_checkout"], false],
+    ["drawing_checkout", ["drawing_entry"], false],
+    ["drawing_status", ["drawing_checkout"], false],
+    // Nor is a kind no backup has shown, or none at all: left alone rather than guessed at.
+    ["drawing_cancel", ["drawing_entry"], false],
+    [null, ["drawing_entry"], false],
+  ])("of kind %s with products %j is an entry: %s", (targetKind, methods, entry) => {
+    expect(isDrawEntry(draw({ targetKind }), methods)).toBe(entry);
+  });
+
+  it("is only ever a Target one: Walmart's Draw Joiner isn't an entry", () => {
+    expect(isDrawEntry(draw({ type: "Draw Joiner", flowKey: "draw_joiner" }), [])).toBe(false);
+  });
+
+  it.each([
+    ["{}", true],
+    [" { } ", true],
+    ["", true],
+    [null, true],
+    ["null", true],
+    // What Shikari keeps once it has started one.
+    ['{"px": {"identity": "x"}, "ffid": "y"}', false],
+    ['{"px": {}}', false],
+    // Anything else there counts as started: left checking, never sent to enter twice.
+    ["not json", false],
+    ["[]", false],
+  ])("with state %j has never been started: %s", (state, never) => {
+    expect(neverStarted(draw({ state }))).toBe(never);
   });
 });
 

@@ -9,12 +9,25 @@ import {
 } from "@/components/products/pick-controls";
 import { DeleteRaffleButton, RaffleEditor } from "@/components/raffles/raffle-editor";
 import { Status } from "@/components/ui/status";
-import { COUNT_NEUTRAL, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import {
+  BUTTON_DANGER_SM,
+  BUTTON_OUTLINE_SM,
+  BUTTON_QUIET,
+  COUNT_NEUTRAL,
+  PANEL,
+  SECTION_BAR,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 import type { CatalogProduct } from "@/db/queries/products";
 import type { RaffleCount } from "@/db/queries/raffles";
 import { money } from "@/lib/money";
 import { saveRaffleEntry } from "@/lib/raffles/actions";
-import { enteredWith, type EntryChoice, type RaffleView } from "@/lib/raffles/entries";
+import {
+  enteredWith,
+  withdrawFrom,
+  type EntryChoice,
+  type RaffleView,
+} from "@/lib/raffles/entries";
 
 /**
  * Live Raffles, at the top of Target Products: the raffles Target is running, what a win costs
@@ -23,7 +36,8 @@ import { enteredWith, type EntryChoice, type RaffleView } from "@/lib/raffles/en
  * Entering works exactly like switching a product on -- the switch saves the moment it's
  * flipped, every profile by default, "Only some" to narrow it -- and goes on working until
  * entries are due, before the raffle starts included. After that a raffle moves under "Past
- * raffles", folded away and read-only, where everyone can see what they entered -- until an
+ * raffles", folded away, where everyone can see what they entered and nothing can be added --
+ * but an entry can still be withdrawn, whole or a profile at a time (Withdraw) -- until an
  * admin deletes it, which also takes its group out of the Shikari exports (see Raffle in
  * schema.prisma).
  *
@@ -41,7 +55,7 @@ export function LiveRaffles({
   counts,
   products,
 }: {
-  /** Open raffles for a member; for an admin, closed ones too, after them. */
+  /** Every raffle listed: the open ones, then the closed ones ("Past raffles"). */
   raffles: RaffleView[];
   profiles: PickProfile[];
   initialEntries: Record<string, EntryChoice>;
@@ -109,7 +123,7 @@ export function LiveRaffles({
       <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
         {open.length === 0
           ? "No raffles are taking entries right now."
-          : `Target draws the winners. Switch one on to be entered with your Target profiles, all of them or only some — you can change it until entries are due. You're entered in ${entered} of ${open.length}.`}
+          : `Target draws the winners. Switch one on to be entered with your Target profiles, all of them or only some — you can change it until entries are due, and withdraw at any time. You're entered in ${entered} of ${open.length}.`}
       </p>
 
       {open.length > 0 && (
@@ -178,6 +192,9 @@ export function LiveRaffles({
           admin={admin}
           counts={counts}
           products={products}
+          saving={saving}
+          errors={errors}
+          onSave={save}
         />
       )}
     </section>
@@ -186,10 +203,11 @@ export function LiveRaffles({
 
 /**
  * Past raffles: the ones whose entries are due, folded under one line that's closed until
- * opened -- the line says how many there are, and how many you were entered in, so it rarely
- * needs opening. Inside, each one's due date and what you entered with, read-only: there's
- * nothing left to change. An admin also gets each one's counts, Edit (a later due date opens
- * it again) and Delete, which takes it off this list and its group out of Shikari exports.
+ * opened -- the line says how many there are, and how many you're entered in, so it rarely
+ * needs opening. Inside, each one's due date and what you entered with. Nothing can be added
+ * any more; what's entered can still be withdrawn (Withdraw). An admin also gets each one's
+ * counts, Edit (a later due date opens it again) and Delete, which takes it off this list and
+ * its group out of Shikari exports.
  */
 function PastRaffles({
   raffles,
@@ -198,6 +216,9 @@ function PastRaffles({
   admin,
   counts,
   products,
+  saving,
+  errors,
+  onSave,
 }: {
   raffles: RaffleView[];
   entries: Record<string, EntryChoice>;
@@ -205,8 +226,12 @@ function PastRaffles({
   admin: boolean;
   counts: Record<string, RaffleCount> | null;
   products: CatalogProduct[];
+  saving: Set<string>;
+  errors: Record<string, string>;
+  onSave: (raffleId: string, next: EntryChoice | null) => void;
 }) {
   const entered = raffles.filter((r) => entries[r.id]).length;
+  const active = profiles.filter((p) => p.active);
   return (
     <details className={`${PANEL} group mt-3 px-4 py-2`}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-[var(--color-muted)] hover:text-[var(--color-fg)] [&::-webkit-details-marker]:hidden">
@@ -229,19 +254,20 @@ function PastRaffles({
           <span className={COUNT_NEUTRAL}>{raffles.length}</span>
           {entered > 0 && (
             <span className="text-xs">
-              · you were entered in {entered === raffles.length ? "all" : entered}
+              · you&rsquo;re entered in {entered === raffles.length ? "all" : entered}
             </span>
           )}
         </span>
       </summary>
       <p className="mt-1 text-xs text-[var(--color-muted)]">
         {admin
-          ? "Entries are closed on these. Each stays in Shikari exports until you delete it, and a later due date opens it again."
-          : "Entries are closed on these, so nothing here can change."}
+          ? "Entries are closed on these. Each stays in Shikari exports until you delete it, and a later due date opens it again. Members can still withdraw, which takes their tasks out at the next export."
+          : "Entries are closed on these, so nothing can be added. You can still withdraw an entry, or some of its profiles."}
       </p>
       <ul className="mt-1 divide-y divide-[var(--color-edge)]">
         {raffles.map((raffle) => {
           const count = counts?.[raffle.id];
+          const entry = entries[raffle.id];
           return (
             <li key={raffle.id} className="py-2.5 text-sm">
               <RaffleTitle raffle={raffle} />
@@ -252,9 +278,23 @@ function PastRaffles({
                 </p>
                 {/* Still shown once entries close: winners are billed after the draw. */}
                 <WinFee raffle={raffle} />
-                <EnteredWith mine={enteredWith(entries[raffle.id], profiles)} />
+                <EnteredWith mine={enteredWith(entry, profiles)} />
                 {count && <Counted count={count} />}
               </div>
+              {entry && (
+                <Withdraw
+                  raffle={raffle}
+                  entry={entry}
+                  profiles={active}
+                  busy={saving.has(raffle.id)}
+                  onSave={(next) => onSave(raffle.id, next)}
+                />
+              )}
+              {errors[raffle.id] && (
+                <p role="alert" className="mt-1.5 text-xs text-[var(--color-warn)]">
+                  {errors[raffle.id]}
+                </p>
+              )}
               {admin && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <RaffleEditor raffle={raffle} products={products} />
@@ -269,9 +309,139 @@ function PastRaffles({
   );
 }
 
+/**
+ * Withdrawing from a raffle whose entries are closed: the whole entry, or -- with more than
+ * one profile in it -- the ones ticked. Behind a second step, because unlike every other
+ * change on this page it can't be undone: nothing goes back in once entries are due.
+ *
+ * It says what withdrawing does and doesn't do. The entry has usually gone in to Target
+ * already; what comes out is the bot's task for it, the next time the tasks are rebuilt, so
+ * from then on a win isn't checked out.
+ */
+function Withdraw({
+  raffle,
+  entry,
+  profiles,
+  busy,
+  onSave,
+}: {
+  raffle: RaffleView;
+  entry: EntryChoice;
+  /** The member's switched-on profiles: the ones an entry runs for. */
+  profiles: PickProfile[];
+  busy: boolean;
+  /** Null withdraws the entry; otherwise what's left of it. */
+  onSave: (next: EntryChoice | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [out, setOut] = useState<string[]>([]);
+  const entered = entry.all ? profiles : profiles.filter((p) => entry.profileIds.includes(p.id));
+  // One profile in it, or none still switched on: there's nothing to choose between.
+  const choosing = entered.length > 1;
+  const leaving = choosing ? entered.filter((p) => out.includes(p.id)) : entered;
+  const whole = !choosing || leaving.length === entered.length;
+
+  function close() {
+    setOpen(false);
+    setOut([]);
+  }
+
+  function confirm() {
+    onSave(
+      withdrawFrom(
+        entry,
+        profiles.map((p) => p.id),
+        leaving.map((p) => p.id),
+      ),
+    );
+    close();
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-2">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          disabled={busy}
+          className={BUTTON_OUTLINE_SM}
+        >
+          Withdraw
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 rounded-panel border border-[var(--color-edge)] px-3 py-2.5 motion-safe:animate-reveal">
+      <p className="text-sm font-semibold text-white">
+        {choosing ? "Which profiles are you withdrawing?" : `Withdraw from ${raffle.name}?`}
+      </p>
+      <p className="mt-0.5 text-xs text-[var(--color-muted)]">
+        Entries are closed, so what you take out can&rsquo;t go back in. Target may already have the
+        entry: withdrawing means we stop checking on it and won&rsquo;t check out a win. That starts
+        the next time our raffle tasks are rebuilt, usually within a day &mdash; a win before then
+        may still be checked out.
+      </p>
+      {choosing && (
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {entered.map((profile) => (
+            <li key={profile.id}>
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs text-[var(--color-fg)] sm:min-h-0">
+                <input
+                  type="checkbox"
+                  checked={out.includes(profile.id)}
+                  disabled={busy}
+                  onChange={(event) => {
+                    // Read now: by the time the updater below runs, the event has let go of
+                    // its target.
+                    const ticked = event.currentTarget.checked;
+                    setOut((current) =>
+                      ticked ? [...current, profile.id] : current.filter((id) => id !== profile.id),
+                    );
+                  }}
+                  className="size-4 accent-[var(--color-brand)]"
+                />
+                {profile.name}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={confirm}
+          disabled={busy || (choosing && leaving.length === 0)}
+          className={BUTTON_DANGER_SM}
+        >
+          {!choosing || leaving.length === 0
+            ? "Withdraw"
+            : whole
+              ? `Withdraw all ${entered.length} profiles`
+              : `Withdraw ${leaving.length} profile${leaving.length === 1 ? "" : "s"}`}
+        </button>
+        <button type="button" onClick={close} className={BUTTON_OUTLINE_SM}>
+          Keep my entry
+        </button>
+        {choosing && leaving.length < entered.length && (
+          <button
+            type="button"
+            onClick={() => setOut(entered.map((p) => p.id))}
+            className={`${BUTTON_QUIET} inline-flex min-h-11 items-center px-2 sm:min-h-0`}
+          >
+            Tick all
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** "Entered with carter - 1, carter - 3", "Entered with all your profiles (3)", or not. */
 function EnteredWith({ mine }: { mine: ReturnType<typeof enteredWith> }) {
-  if (!mine) return <p>You weren&rsquo;t entered.</p>;
+  // "Not entered", not "you weren't": it's also what a past raffle says once you've withdrawn.
+  if (!mine) return <p>Not entered.</p>;
   if (mine.names.length === 0) {
     return <p>Entered, but with no active profile to enter.</p>;
   }

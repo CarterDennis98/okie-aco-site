@@ -156,12 +156,74 @@ export const isRemoteWatchdog = (task: STask) =>
 export const isWipe = (task: STask) =>
   /wipe/.test(lower(task.type)) || /wipe/.test(lower(task.flowKey));
 /**
- * A raffle entry: type "Draw", flow "draw", target_kind "drawing_entry" in the 2026-11-19
- * backup, its one product row's method "drawing_entry". Matched exactly, not on the word:
- * Walmart's raffle tasks are "Draw Joiner" / "draw_joiner", and never the export's.
+ * A raffle task: type "Draw", flow "draw". Matched exactly, not on the word: Walmart's raffle
+ * tasks are "Draw Joiner" / "draw_joiner", and never the export's. What one DOES is its mode --
+ * see DRAW_ENTRY.
  */
 export const isDraw = (task: STask) =>
   lower(task.type) === "draw" || lower(task.flowKey) === "draw";
+
+/**
+ * What a Draw task does. Shikari keeps it twice, the same word in both places: the task's
+ * `target_kind`, which is the task type its own list shows, and its product row's
+ * `target_method`.
+ *
+ *   drawing_entry     "Enter drawing": signs in and enters the drawing for its TCIN
+ *   drawing_status    "Check drawing status": signs in and reads how the entry did
+ *   drawing_checkout  a win's checkout: the one whose product row has a qty
+ *
+ * The first two are a raffle ENTRY, which the export builds, keeps and switches from one to the
+ * other. A win's checkout is the operator's own -- a winner's entry, moved into "Target Raffle
+ * Wins" and switched over by hand (both in the 2026-12-12 backup were) -- and never the
+ * export's to move, rewrite or take out.
+ */
+export const DRAW_ENTRY = "drawing_entry";
+export const DRAW_STATUS = "drawing_status";
+export const DRAW_CHECKOUT = "drawing_checkout";
+
+export type DrawMode = typeof DRAW_ENTRY | typeof DRAW_STATUS;
+
+const ENTRY_MODES = new Set<string>([DRAW_ENTRY, DRAW_STATUS]);
+
+/**
+ * Whether a Draw task is a raffle entry -- entering, or checking how it went -- going by both
+ * places Shikari says so: its own kind, and every product row's method (`methods`). The two may
+ * disagree between themselves (exports before 2026-12-12 left over 700 entries on
+ * "drawing_status" with a "drawing_entry" product), but a task saying anything else anywhere
+ * -- a win's checkout, a kind no backup has shown yet -- isn't one, and is left exactly as it
+ * is.
+ */
+export function isDrawEntry(task: STask, methods: string[]): boolean {
+  return (
+    isDraw(task) &&
+    ENTRY_MODES.has(lower(task.targetKind)) &&
+    methods.every((method) => ENTRY_MODES.has(lower(method)))
+  );
+}
+
+/**
+ * Whether Shikari has ever started a task. It keeps what it picks up on the way in under
+ * `state` -- `px` and `ffid` on every one of the 1,241 Draw tasks in the 2026-12-12 backup,
+ * each of which had been run -- and a task the export makes starts with "{}".
+ *
+ * Anything there that isn't an empty object counts as started: when in doubt a task is left
+ * checking its status, never sent to enter twice.
+ */
+export function neverStarted(task: STask): boolean {
+  const state = task.state?.trim() ?? "";
+  if (state === "" || state === "null") return true;
+  try {
+    const parsed: unknown = JSON.parse(state);
+    return (
+      parsed !== null &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      Object.keys(parsed).length === 0
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The group names the export works with. Looked up by `groupKey`, so "Target - Paused" and
@@ -194,8 +256,19 @@ export function groupKey(name: string | null | undefined): string {
  * A group whose name starts that way, however it's spelled -- "Target - Raffle", set up by hand
  * -- is a raffle group too: the export finds a raffle's group by its name, or failing that by
  * the TCIN its entries are for, and takes a group out once no raffle on the site needs it.
+ *
+ * WINS_GROUP starts that way as well, and is no raffle's: see there.
  */
 export const RAFFLE_GROUP = "Target Raffle";
+
+/**
+ * Where the operator checks out the entries that won: a winner's Draw task is moved in here
+ * from its raffle's group and switched to a checkout (DRAW_CHECKOUT), by hand. The group and
+ * everything in it are theirs -- never claimed for a raffle, renamed or taken out, and no task
+ * in it is an entry, whatever it says it does: one moved in and not yet switched over is on
+ * its way to being a checkout, not something to move back.
+ */
+export const WINS_GROUP = "Target Raffle Wins";
 
 /** "Target Raffle 1012850572"; "Raffle 1012850572" for a TCIN too long to fit the 25. */
 export function raffleGroupName(sku: string): string {

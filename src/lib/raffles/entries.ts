@@ -60,11 +60,33 @@ export function enteredWith(
 }
 
 /**
+ * What's left of an entry once the profiles in `out` are withdrawn from it: null when nothing
+ * it enters is left -- the entry goes -- and otherwise the profiles that stay, listed.
+ *
+ * `active` is the member's switched-on profiles, the ones an entry runs for. An entry of every
+ * profile becomes a list of those; a listed entry keeps its list less `out`, switched-off
+ * profiles included. Either way what's left names no profile that wasn't in it, which is all
+ * saveRaffleEntry lets through once entries are due.
+ */
+export function withdrawFrom(
+  entry: EntryChoice,
+  active: string[],
+  out: string[],
+): EntryChoice | null {
+  const gone = new Set(out);
+  const entered = entry.all ? active : active.filter((id) => entry.profileIds.includes(id));
+  if (entered.every((id) => gone.has(id))) return null;
+  const before = entry.all ? active : entry.profileIds;
+  return { all: false, profileIds: before.filter((id) => !gone.has(id)) };
+}
+
+/**
  * Where a raffle stands:
  *
  *   upcoming  listed, not started on Target yet -- members can already enter
  *   live      started, entries not yet due
- *   closed    entries are due: no more entering, changing or withdrawing
+ *   closed    entries are due: nothing more goes in. Withdrawing still works -- an entry,
+ *             or some of its profiles (saveRaffleEntry)
  */
 export type RafflePhase = "upcoming" | "live" | "closed";
 

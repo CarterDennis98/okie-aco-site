@@ -3,14 +3,19 @@ import { freshDeviceData } from "@/lib/shikari/device";
 import { jsonObject, pyJson, shikariTime } from "@/lib/shikari/format";
 import { checkShikariSchema } from "@/lib/shikari/schema";
 import {
+  DRAW_CHECKOUT,
+  DRAW_ENTRY,
+  DRAW_STATUS,
   MISC_GROUP,
   TARGET_GROUP,
   UPDATES_GROUP,
+  WINS_GROUP,
   checkInterval,
   findGroup,
   groupKey,
   isCheckout,
   isDraw,
+  isDrawEntry,
   isRaffleGroupName,
   isRemoteWatchdog,
   isTargetGroupName,
@@ -18,9 +23,11 @@ import {
   isWipe,
   lower,
   mostCommon,
+  neverStarted,
   raffleGroupName,
   readSnapshot,
   targetGroups,
+  type DrawMode,
   type SAccount,
   type SAddress,
   type SProfile,
@@ -94,6 +101,14 @@ import type {
  * raffle was deleted, or nobody here is entered -- loses its entries of ours and goes once
  * empty. The main instance gets the entries of each member's first five profiles and a
  * backup the rest, because the profiles it runs are those.
+ *
+ * An entry's MODE follows where it has got to, since the backups are rebuilt daily while
+ * raffles run: a new entry is made to "Enter drawing", and stays so until Shikari has started
+ * it; one Shikari has run is switched to "Check drawing status" -- see drawMode. So the day a
+ * raffle is new its group enters, and from the next export on it checks, with only the entries
+ * added since still to enter. A WIN'S CHECKOUT is a Draw task too -- a winner's entry, moved
+ * into "Target Raffle Wins" and switched over by hand -- and is never the export's: it isn't
+ * moved back, rewritten or taken out, and its profile gets no second entry beside it.
  *
  * PER PRODUCT. Each product row on a checkout task carries the qty its member picked for that
  * product on that profile -- past the product's posted limit if they chose so, never past the
@@ -212,13 +227,12 @@ const ABSENT: Record<AbsentReason, string> = {
 
 /**
  * A raffle entry as Shikari wrote the five in the 2026-11-19 backup: type "Draw", flow "draw",
- * target kind "drawing_entry", no generic data, password login. Used when the backup has no
- * Draw task to copy.
+ * no generic data, password login. Used when the backup has no entry to copy. Its mode is
+ * never part of the shape: a new entry always enters (DRAW_ENTRY).
  */
 const DEFAULT_DRAW = {
   type: "Draw",
   flowKey: "draw",
-  targetKind: "drawing_entry",
   genericData: "{}",
   options: pyJson({ login_method: "password" }),
 };
@@ -230,10 +244,11 @@ const MISC_COLOR = "#039BE5";
 /** The orange the hand-made "Target - Raffle" group was given. */
 const RAFFLE_COLOR = "#F09300";
 
-/** Products are watched by TCIN, the only method any Target task in a backup has used. */
+/**
+ * Products are watched by TCIN, the method of every checkout task and watchdog in a backup. A
+ * Draw task's row says what the task does instead -- its mode, see DRAW_ENTRY.
+ */
 const TARGET_METHOD = "tcins";
-/** A Draw task's product row enters the drawing for its TCIN by this method. */
-const DRAW_METHOD = "drawing_entry";
 
 /**
  * A product's price limits as Shikari leaves them when none is set: NULL, no limit. Every
@@ -270,15 +285,29 @@ type ProfileMatch = {
 /** A profile of ours that isn't this instance's, and what became of it. */
 type Departure = { profile: SProfile; why: string; deleted: boolean };
 
-/** What a new raffle entry is made like: see drawTemplate. */
+/** What a new raffle entry is made like, its mode aside: see drawTemplate. */
 type DrawShape = {
   type: string | null;
   flowKey: string | null;
-  targetKind: string | null;
   genericData: string | null;
   options: string;
   proxyGroupId: number | null;
 };
+
+/**
+ * What an entry does next: enter its drawing until Shikari has started it, and check how it
+ * did from then on.
+ *
+ * "Started" and not "entered", because a backup can't say whether an entry went in -- only
+ * that Shikari ran the task (neverStarted). That is the line the operator asked for: the
+ * backups are rebuilt daily, an entry made in one export is run that day, and by the next
+ * export it should be checking its status. Holding the ones that have NOT run is what makes a
+ * second export before the tasks were started safe, and a raffle listed before it opens:
+ * nothing is switched to checking an entry it never made. It also mends an entry an older
+ * export made checking from the start (they copied the mode of the backup's first Draw task),
+ * as long as it hasn't run.
+ */
+const drawMode = (task: STask): DrawMode => (neverStarted(task) ? DRAW_ENTRY : DRAW_STATUS);
 
 /**
  * A task group the tasks section builds checkout tasks and watchdogs in, and which picks run
@@ -657,14 +686,20 @@ class InstanceBuilder {
       id: number;
       type: string | null;
       flow_key: string | null;
+      target_kind: string | null;
       website_id: number;
-    }>("SELECT id, type, flow_key, website_id FROM task WHERE profile_id = ?", [profile.id]);
+    }>("SELECT id, type, flow_key, target_kind, website_id FROM task WHERE profile_id = ?", [
+      profile.id,
+    ]);
     if (tasks.some((t) => Number(t.website_id) !== this.s.targetWebsiteId)) return false;
 
     for (const task of tasks) {
       const kind = { type: task.type, flowKey: task.flow_key } as STask;
       if (!this.deleteTask(task.id)) continue;
       if (isWipe(kind)) this.report.wipes.removed += 1;
+      // A win's checkout is nobody's to report but this list's: said by what it is.
+      else if (isDraw(kind) && lower(task.target_kind) === DRAW_CHECKOUT)
+        this.otherTasks.push("Draw (a win's checkout)");
       // A raffle entry is the raffle section's to report, under its group -- when it runs.
       else if (isDraw(kind) && this.options.sections.raffles) continue;
       else if (!isCheckout(kind)) this.otherTasks.push(task.type || task.flow_key || "task");
@@ -1907,25 +1942,46 @@ class InstanceBuilder {
    * Every profile of ours entered in a raffle gets exactly ONE Draw task for it, in that
    * raffle's group -- see the note at the top.
    *
-   * The entries the export answers for are the Target Draw tasks of profiles it answers for
+   * The entries the export answers for are the Target Draw ENTRIES of profiles it answers for
    * (match.managed), in a raffle group or entering a raffle the site lists. Of a profile's
    * entries in one raffle, the one already in the raffle's group stays, and failing that the
    * oldest is moved in; any other is a second copy, and goes. An entry of ours that no raffle
    * here needs -- not entered any more, the raffle deleted from the site, the profile gone --
    * goes too. Anyone else's Draw task stays exactly where it is, and keeps its group.
+   *
+   * So does a WIN'S CHECKOUT, anybody's: a Draw task that isn't an entry (isDrawEntry), or
+   * that sits in "Target Raffle Wins" whatever it says it does. Its profile is still entered
+   * as far as the site knows, so the raffle's line names it (`won`) and it gets no entry made
+   * beside the checkout -- which would enter a drawing it has already won.
    */
   private syncRaffles(match: ProfileMatch) {
     const report = this.report.raffles;
     const website = this.s.targetWebsiteId;
     const names = new Map(this.s.profiles.map((p) => [p.id, p.name]));
-    const skusOf = (taskId: number) =>
-      this.s.products.filter((p) => p.taskId === taskId).map((p) => p.data);
-    const raffleGroups = this.s.taskGroups.filter((g) => isRaffleGroupName(g.name));
+    const productsOf = new Map<number, { sku: string; method: string }[]>();
+    for (const p of this.s.products) {
+      if (p.taskId !== null) push(productsOf, p.taskId, { sku: p.data, method: p.method });
+    }
+    const skusOf = (taskId: number) => (productsOf.get(taskId) ?? []).map((p) => p.sku);
+    const wins = findGroup(this.s.taskGroups, WINS_GROUP)?.id ?? null;
+    const raffleGroups = this.s.taskGroups.filter(
+      (g) => isRaffleGroupName(g.name) && g.id !== wins,
+    );
     const inRaffleGroup = new Set(raffleGroups.map((g) => g.id));
     const listed = new Set(this.desired.raffles.map((r) => r.sku));
 
     const draws = this.s.tasks.filter((t) => isDraw(t) && t.websiteId === website);
-    const ours = draws.filter(
+    const isEntry = (t: STask) =>
+      (wins === null || t.groupId !== wins) &&
+      isDrawEntry(
+        t,
+        (productsOf.get(t.id) ?? []).map((p) => p.method),
+      );
+    const entries = draws.filter(isEntry);
+    this.drawEntries = entries;
+    /** The Draw tasks that aren't entries: wins' checkouts. Read, to know who won; never written. */
+    const checkouts = draws.filter((t) => !isEntry(t));
+    const ours = entries.filter(
       (t) =>
         t.profileId !== null &&
         match.managed.has(t.profileId) &&
@@ -1936,7 +1992,7 @@ class InstanceBuilder {
     const groupSku = new Map(
       raffleGroups.map((g) => [
         g.id,
-        mostCommon(draws.filter((t) => t.groupId === g.id).flatMap((t) => skusOf(t.id))),
+        mostCommon(entries.filter((t) => t.groupId === g.id).flatMap((t) => skusOf(t.id))),
       ]),
     );
 
@@ -1949,6 +2005,8 @@ class InstanceBuilder {
 
     const handled = new Set<number>();
     const claimed = new Map<number, RaffleGroupReport>();
+    /** Wins' checkouts a raffle's line has named: not said again among "others' tasks". */
+    const wonTasks = new Set<number>();
     for (const raffle of this.desired.raffles) {
       const here = (entrants.get(raffle.sku) ?? []).filter((d) => {
         if (this.profileIdByKey.has(d.key)) return true;
@@ -1956,6 +2014,22 @@ class InstanceBuilder {
         return false;
       });
       if (here.length === 0) continue;
+
+      // A profile's entries in this raffle, wherever they are, and its win's checkout.
+      const entriesOf = (profileId: number) =>
+        ours.filter(
+          (t) =>
+            t.profileId === profileId && !handled.has(t.id) && skusOf(t.id).includes(raffle.sku),
+        );
+      const checkoutsOf = (profileId: number) =>
+        checkouts.filter((t) => t.profileId === profileId && skusOf(t.id).includes(raffle.sku));
+      // Every entrant here has won and holds no entry: nothing to build, so no group either --
+      // one made for it would only ever be empty.
+      const building = here.some((d) => {
+        const profileId = this.profileIdByKey.get(d.key) as number;
+        return entriesOf(profileId).length > 0 || checkoutsOf(profileId).length === 0;
+      });
+      if (!building) continue;
 
       const group = this.claimRaffleGroup(raffle.sku, raffleGroups, groupSku, claimed);
       const line: RaffleGroupReport = {
@@ -1968,6 +2042,10 @@ class InstanceBuilder {
         removed: [],
         changed: [],
         unchanged: 0,
+        entering: 0,
+        checking: 0,
+        switched: 0,
+        won: [],
         untouched: [],
       };
       claimed.set(group.id, line);
@@ -1977,12 +2055,8 @@ class InstanceBuilder {
 
       for (const d of here) {
         const profileId = this.profileIdByKey.get(d.key) as number;
-        // Its entries in this raffle, wherever they are: the one in the group stays, failing
-        // that the oldest. The rest are second copies.
-        const spare = ours.filter(
-          (t) =>
-            t.profileId === profileId && !handled.has(t.id) && skusOf(t.id).includes(raffle.sku),
-        );
+        // The one in the group stays, failing that the oldest. The rest are second copies.
+        const spare = entriesOf(profileId);
         const inGroup = spare.findIndex((t) => t.groupId === group.id);
         const task = inGroup < 0 ? spare.shift() : spare.splice(inGroup, 1)[0];
         for (const copy of spare) {
@@ -1990,18 +2064,29 @@ class InstanceBuilder {
           handled.add(copy.id);
           line.removed.push(`${d.name} (a second copy)`);
         }
+        const won = checkoutsOf(profileId);
+        if (won.length > 0) {
+          line.won.push(d.name);
+          for (const checkout of won) wonTasks.add(checkout.id);
+        }
         if (!task) {
+          // Its entry became the checkout: there is nothing left to enter.
+          if (won.length > 0) continue;
           const id = this.createDrawTask(group.id, profileId, d, raffle.sku);
           handled.add(id);
           order.push(id);
           line.added.push(d.name);
+          line.entering += 1;
           continue;
         }
         handled.add(task.id);
         order.push(task.id);
-        const what = this.syncDrawTask(task, d, raffle.sku, group.id);
-        if (what.length > 0) line.changed.push({ profile: d.name, what });
-        else line.unchanged += 1;
+        const kept = this.syncDrawTask(task, d, raffle.sku, group.id);
+        if (kept.mode === DRAW_ENTRY) line.entering += 1;
+        else line.checking += 1;
+        if (kept.switched) line.switched += 1;
+        if (kept.what.length > 0) line.changed.push({ profile: d.name, what: kept.what });
+        else if (!kept.switched) line.unchanged += 1;
       }
     }
 
@@ -2034,11 +2119,13 @@ class InstanceBuilder {
     }
 
     // Anyone else's tasks in a raffle's group stay as they are, and are said to -- the ones
-    // still there: a checkout task in one is the tasks section's, and may have moved out.
+    // still there: a checkout task in one is the tasks section's, and may have moved out. A
+    // win's checkout left in its raffle's group has been named already, under who won.
     const oursIds = new Set(ours.map((t) => t.id));
     for (const task of this.s.tasks) {
       const line = task.groupId === null ? undefined : claimed.get(task.groupId);
       if (!line || handled.has(task.id) || oursIds.has(task.id)) continue;
+      if (wonTasks.has(task.id)) continue;
       if (
         !this.db.get("SELECT 1 FROM task WHERE id = ? AND task_group_id = ?", [
           task.id,
@@ -2054,12 +2141,12 @@ class InstanceBuilder {
     }
 
     // A raffle group that no raffle here needs goes once nothing is left in it -- never one
-    // that was empty already, which somebody made on purpose, and never one still holding
-    // anyone else's entries.
+    // that held no entries to begin with, which somebody made on purpose or keeps for
+    // something else, and never one still holding anyone else's tasks.
     const home = new Map([...claimed.values()].map((line) => [line.sku, line.name]));
     for (const group of raffleGroups) {
       if (claimed.has(group.id)) continue;
-      const had = this.s.tasks.filter((t) => t.groupId === group.id).length;
+      const had = entries.filter((t) => t.groupId === group.id).length;
       if (had === 0) continue;
       const left = Number(
         this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM task WHERE task_group_id = ?", [
@@ -2119,13 +2206,16 @@ class InstanceBuilder {
   }
 
   /**
-   * The shape a new entry copies: the backup's own Draw tasks -- their type, flow, target kind,
-   * generic data and most common options -- or, with none to copy, Shikari's (DEFAULT_DRAW).
-   * Its browser goes in the checkout proxy group, as the entries made in Shikari do, or the one
-   * the backup's own entries use.
+   * The shape a new entry copies: the backup's own entries -- their type, flow, generic data
+   * and most common options -- or, with none to copy, Shikari's (DEFAULT_DRAW). Never their
+   * MODE: the first Draw task in a backup is checking its status from the day after it was
+   * made, and until 2026-12-12 every entry added from then on took that for its task type --
+   * "Check drawing status", over a product row still saying "enter" (25 of them in that day's
+   * backup). Its browser goes in the checkout proxy group, as the entries made in Shikari do,
+   * or the one the backup's own entries use.
    */
   private drawTemplate(): DrawShape {
-    const draws = this.s.tasks.filter((t) => isDraw(t) && t.websiteId === this.s.targetWebsiteId);
+    const draws = this.drawEntries;
     const first = draws[0];
     this.report.raffles.template = first ? "copied" : "built-in";
     const options = mostCommon(
@@ -2134,7 +2224,6 @@ class InstanceBuilder {
     return {
       type: first?.type ?? DEFAULT_DRAW.type,
       flowKey: first?.flowKey ?? DEFAULT_DRAW.flowKey,
-      targetKind: first ? first.targetKind : DEFAULT_DRAW.targetKind,
       genericData: first?.genericData ?? DEFAULT_DRAW.genericData,
       options: options ?? DEFAULT_DRAW.options,
       proxyGroupId:
@@ -2151,7 +2240,13 @@ class InstanceBuilder {
   /** drawTemplate's answer, worked out once, on the first new entry. */
   private drawShape: DrawShape | null = null;
 
-  /** A new entry for a profile: its own browser, its mailbox, the raffle's TCIN. */
+  /** The backup's Target raffle entries, as syncRaffles found them: what a new one copies. */
+  private drawEntries: STask[] = [];
+
+  /**
+   * A new entry for a profile: its own browser, its mailbox, the raffle's TCIN -- and set to
+   * enter the drawing, whatever the entries around it are doing.
+   */
   private createDrawTask(groupId: number, profileId: number, d: DesiredProfile, sku: string) {
     const shape = (this.drawShape ??= this.drawTemplate());
     const generic = jsonObject(shape.genericData);
@@ -2166,7 +2261,7 @@ class InstanceBuilder {
       groupId,
       type: shape.type,
       flowKey: shape.flowKey,
-      targetKind: shape.targetKind,
+      targetKind: DRAW_ENTRY,
       profileId,
       browserId: this.createBrowser(shape.proxyGroupId, this.fingerprintFor("draw")),
       // Its own mailbox, as a checkout task has: a Draw task signs in with the password too,
@@ -2176,18 +2271,38 @@ class InstanceBuilder {
       options: shape.options,
       state: "{}",
     });
-    this.syncProducts(id, [sku], () => null, DRAW_METHOD);
+    this.syncProducts(id, [sku], () => null, DRAW_ENTRY);
     return id;
   }
 
   /**
    * Brings a kept entry in line, where it stands: the raffle's TCIN as its one product, in the
-   * raffle's group, reading its profile's mailbox, its browser in the checkout proxy group.
-   * Answers what changed, in words; nothing, for an entry already right.
+   * raffle's group, reading its profile's mailbox, its browser in the checkout proxy group --
+   * and in the mode it has got to (drawMode), on the task and on its product row alike.
+   *
+   * Answers that mode; what else changed, in words; and whether this export SWITCHED it to
+   * checking its status. That one is kept apart from the words because it isn't news about
+   * any one entry: the day after a raffle is new it is every entry in the group.
    */
-  private syncDrawTask(task: STask, d: DesiredProfile, sku: string, groupId: number): string[] {
+  private syncDrawTask(
+    task: STask,
+    d: DesiredProfile,
+    sku: string,
+    groupId: number,
+  ): { mode: DrawMode; switched: boolean; what: string[] } {
     const what: string[] = [];
-    const products = this.syncProducts(task.id, [sku], () => null, DRAW_METHOD);
+    const mode = drawMode(task);
+    // Its mode first, on the row it has, so the row is kept rather than swapped for a new one.
+    const rows = this.db.run(
+      "UPDATE target_product SET target_method = ?, updated_at = ? WHERE task_id = ? AND target_method IS NOT ?",
+      [mode, this.now, task.id, mode],
+    );
+    const kind = lower(task.targetKind) !== mode;
+    if (kind) this.db.run("UPDATE task SET target_kind = ? WHERE id = ?", [mode, task.id]);
+    const moved = kind || rows > 0;
+    const switched = moved && mode === DRAW_STATUS;
+    if (moved && mode === DRAW_ENTRY) what.push("set to enter: not run yet");
+    const products = this.syncProducts(task.id, [sku], () => null, mode);
     if (products.added.length > 0 || products.removed.length > 0) what.push("product");
     if (task.groupId !== groupId) {
       // In at the bottom, as a new task would be; orderGroupTasks finds it its place.
@@ -2210,9 +2325,9 @@ class InstanceBuilder {
     }
     if (this.moveBrowser(task.browserId, this.options.tasks.checkoutProxyGroupId))
       what.push("proxy group");
-    if (what.length > 0)
+    if (what.length > 0 || switched)
       this.db.run("UPDATE task SET updated_at = ? WHERE id = ?", [this.now, task.id]);
-    return what;
+    return { mode, switched, what };
   }
 
   // -------------------------------------------------------------------------
@@ -2275,8 +2390,8 @@ class InstanceBuilder {
    * off.
    *
    * Rows are watched by TCIN (TARGET_METHOD) unless `method` says otherwise -- a Draw task's
-   * enter its drawing (DRAW_METHOD). Given one, a row by any other method doesn't match, and
-   * is swapped for one that does.
+   * say what it does, its mode (DRAW_ENTRY). Given one, a row by any other method doesn't
+   * match, and is swapped for one that does.
    */
   private syncProducts(
     taskId: number,

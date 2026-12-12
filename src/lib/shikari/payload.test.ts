@@ -1,15 +1,16 @@
 /**
  * The Shikari export's server half, for raffles and the Miscellaneous line: which raffles each
- * profile goes out entered in, on which instance, and which entries no instance runs; and
- * which instances get the line's products and picks.
+ * profile goes out entered in, on which instance, and whose entries fall between the
+ * instances; and which instances get the line's products and picks.
  *
  * The properties with something behind them: a member's raffle entries follow their profiles
  * through the main/backup split -- the first five (Target's soft cap, in name order) on the
  * main instance, the rest on the backup -- so no profile is entered from two bots; every
- * raffle on the site goes out to every instance, open or closed; and an entry no instance runs
- * is named, rather than silently left out of every backup. The Miscellaneous line goes only to
- * an instance whose box is ticked, with its tasks section on, and every instance says how many
- * of its profiles picked from it.
+ * raffle on the site goes out to every instance, open or closed; and a member whose entries an
+ * instance here would run, but who isn't ticked on it, is named rather than silently left out
+ * -- while nobody is named for a profile on a bot the export has no instance for. The
+ * Miscellaneous line goes only to an instance whose box is ticked, with its tasks section on,
+ * and every instance says how many of its profiles picked from it.
  *
  * Real database, real vault crypto under a throwaway key. Nothing here is logged.
  */
@@ -28,6 +29,8 @@ const SITE = "target";
 const OPERATOR = "999900000000001111";
 /** A member nobody picks on an instance. */
 const OTHER = "999900000000001112";
+/** A member with six profiles, entered in nothing: made by the test that needs one. */
+const THIRD = "999900000000001113";
 const PREFIX = "raffle-pay-spec-";
 const SKU = "99800001";
 const CLOSED_SKU = "99800002";
@@ -157,20 +160,41 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
         ]),
       );
     }
-    // The member nobody picked is named, so the review can say their entry runs nowhere.
-    expect(result.raffleGaps).toEqual([
-      { raffle: `${PREFIX}open raffle`, profiles: [`${PREFIX}other - 1`] },
-    ]);
+    // The member nobody ticked is named, so the review can say their entry is in no backup:
+    // their one profile is the main instance's to run, and they aren't on it.
+    expect(result.raffleGaps).toEqual([{ member: `${PREFIX}112`, profiles: 1, raffles: 1 }]);
   });
 
-  it("names a sixth and seventh profile when there's no backup instance to run them", async () => {
+  it("says nothing of a sixth and seventh profile when the main instance is exported alone", async () => {
     const result = await buildShikariPayload(OPERATOR, {
       instances: [instance(1, "main", [OPERATOR, OTHER])],
     });
     if (!result.ok) throw new Error(result.error);
-    expect(result.raffleGaps).toEqual([
-      { raffle: `${PREFIX}open raffle`, profiles: [`${PREFIX}op - 6`, `${PREFIX}op - 7`] },
-    ]);
+    // They run on a backup bot, which this export doesn't build for: not a gap in it.
+    expect(result.raffleGaps).toEqual([]);
+  });
+
+  it("says nothing of a main-bot profile when a backup instance is exported alone", async () => {
+    // OTHER's one profile runs on the main bot, ticked here or not.
+    const result = await buildShikariPayload(OPERATOR, {
+      instances: [instance(1, "backup", [OPERATOR])],
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.raffleGaps).toEqual([]);
+  });
+
+  it("names a member ticked on the main instance but not on the backup that runs their sixth on", async () => {
+    // A third member with six profiles and no entries, so the backup instance has one to run.
+    await prisma.discordMember.create({
+      data: { discordUserId: THIRD, username: `${PREFIX}113`, roles: [] },
+    });
+    for (let i = 1; i <= 6; i++) await profile(THIRD, `${PREFIX}third - ${i}`);
+    const result = await buildShikariPayload(OPERATOR, {
+      instances: [instance(1, "main", [OPERATOR, OTHER, THIRD]), instance(2, "backup", [THIRD])],
+    });
+    if (!result.ok) throw new Error(result.error);
+    // The operator's sixth and seventh are the backup instance's, and they aren't ticked on it.
+    expect(result.raffleGaps).toEqual([{ member: `${PREFIX}111`, profiles: 2, raffles: 1 }]);
   });
 
   it("enters only the profiles an entry is narrowed to", async () => {
@@ -289,8 +313,9 @@ async function cleanupProducts() {
 async function cleanup() {
   await cleanupProducts();
   await prisma.raffle.deleteMany({ where: { sku: { in: [SKU, CLOSED_SKU] } } });
-  await prisma.vaultExport.deleteMany({ where: { targetDiscordId: { in: [OPERATOR, OTHER] } } });
+  const members = [OPERATOR, OTHER, THIRD];
+  await prisma.vaultExport.deleteMany({ where: { targetDiscordId: { in: members } } });
   await prisma.vaultProfile.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.vaultAccount.deleteMany({ where: { email: { startsWith: PREFIX } } });
-  await prisma.discordMember.deleteMany({ where: { discordUserId: { in: [OPERATOR, OTHER] } } });
+  await prisma.discordMember.deleteMany({ where: { discordUserId: { in: members } } });
 }

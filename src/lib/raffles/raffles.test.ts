@@ -8,7 +8,13 @@
  * holds, including ones added later, exactly as a product pick runs on them.
  */
 import { describe, expect, it } from "vitest";
-import { enteredWith, rafflePhase, rafflesByProfile, toRaffleView } from "@/lib/raffles/entries";
+import {
+  enteredWith,
+  rafflePhase,
+  rafflesByProfile,
+  toRaffleView,
+  withdrawFrom,
+} from "@/lib/raffles/entries";
 import { parseRaffleInput, type RaffleFields } from "@/lib/raffles/raffle-input";
 import { fromZonedInput, raffleTimeLabel, toZonedInput } from "@/lib/raffles/time";
 import { readInstanceConfig, runsMiscLine } from "@/lib/shikari/config";
@@ -181,6 +187,28 @@ describe("raffle entries", () => {
       all: false,
       names: [],
     });
+  });
+
+  it("leaves, of an entry withdrawn from, only what was in it -- or nothing", () => {
+    // p1 and p3 are switched on; p2 is off.
+    const active = ["p1", "p3"];
+    const all = { all: true, profileIds: [] };
+    // An entry of every profile becomes a list of the switched-on ones that stay.
+    expect(withdrawFrom(all, active, ["p3"])).toEqual({ all: false, profileIds: ["p1"] });
+    // Every profile it enters withdrawn: the entry goes, rather than staying on empty.
+    expect(withdrawFrom(all, active, ["p1", "p3"])).toBeNull();
+    // A listed entry keeps its list less what came out -- a switched-off profile's place too.
+    const some = { all: false, profileIds: ["p3", "p2", "p1"] };
+    expect(withdrawFrom(some, active, ["p1"])).toEqual({ all: false, profileIds: ["p3", "p2"] });
+    // ...but goes once nothing it enters is left, whatever is switched off in it.
+    expect(withdrawFrom(some, active, ["p1", "p3"])).toBeNull();
+    // What's left never names a profile that wasn't in the entry, whatever is asked to go.
+    const one = { all: false, profileIds: ["p1"] };
+    expect(withdrawFrom(one, active, ["p3"])).toEqual({ all: false, profileIds: ["p1"] });
+    expect(withdrawFrom(one, active, ["p1"])).toBeNull();
+    // Nothing switched on in it at all: there's only the whole entry to withdraw.
+    expect(withdrawFrom({ all: false, profileIds: ["p2"] }, active, [])).toBeNull();
+    expect(withdrawFrom(all, [], [])).toBeNull();
   });
 
   it("is upcoming until it starts, live until entries are due, then closed", () => {

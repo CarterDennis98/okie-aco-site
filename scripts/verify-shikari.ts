@@ -35,7 +35,11 @@
  *   raffles the site lists, each profile entered in what it enters. The round trip must keep
  *   every entry -- same task, browser and state -- in a group named for its raffle; the drop
  *   enters more profiles, takes one out, and lists a second raffle; and every file must hold
- *   exactly one entry per profile per raffle, in member order, in the raffle's own group.
+ *   exactly one entry per profile per raffle, in member order, in the raffle's own group,
+ *   set to enter the drawing until Shikari has started it and to check its status from then
+ *   on, the task and its product row alike. An entry that WON is the operator's from there:
+ *   its checkout (and anything in "Target Raffle Wins") must come out of every pass exactly as
+ *   it went in, with no second entry made for a profile the site still holds as entered.
  *
  *   3. AGAIN. The drop's output exported once more with the same state: a clean backup must
  *      stay as it is -- nothing more to remove, nothing activated or deactivated.
@@ -53,12 +57,11 @@ import {
   PAUSED_PROFILE_GROUP,
   TARGET_GROUP,
   UPDATES_GROUP,
+  WINS_GROUP,
   currentTaskSettings,
   findGroup,
   groupsToClear,
   isCheckout,
-  isDraw,
-  isRaffleGroupName,
   isTargetGroupName,
   isWatchdog,
   raffleGroupName,
@@ -103,6 +106,54 @@ function loginFor(s: ShikariSnapshot, email: string) {
     .sort((a, b) => Number(b.signedIn) - Number(a.signedIn) || a.id - b.id)[0];
 }
 
+const ENTERING = "drawing_entry";
+const CHECKING = "drawing_status";
+
+/**
+ * A backup's Target Draw tasks, each as what the builder must take it for -- worked out here
+ * from the columns themselves, not with the builder's own test. An ENTRY enters a drawing or
+ * checks on one, by its task and by every product row it has, outside the wins group; anything
+ * else is a WIN's checkout, the operator's, which no export may change. `fresh` is one Shikari
+ * hasn't started: nothing in its state yet.
+ */
+function drawTasks(db: ShikariDb) {
+  const s = readSnapshot(db);
+  const wins = findGroup(s.taskGroups, WINS_GROUP)?.id ?? null;
+  const email = new Map(s.profiles.map((p) => [p.id, lower(p.email)]));
+  const group = new Map(s.taskGroups.map((g) => [g.id, g.name]));
+  return s.tasks
+    .filter(
+      (t) =>
+        (lower(t.type) === "draw" || lower(t.flowKey) === "draw") &&
+        t.websiteId === s.targetWebsiteId,
+    )
+    .map((t) => {
+      const products = s.products.filter((x) => x.taskId === t.id);
+      const modes = [lower(t.targetKind), ...products.map((x) => lower(x.method))];
+      return {
+        id: t.id,
+        profileId: t.profileId,
+        email: email.get(t.profileId ?? -1) ?? "",
+        group: t.groupId === null ? null : (group.get(t.groupId) ?? null),
+        kind: lower(t.targetKind),
+        products,
+        entry:
+          (wins === null || t.groupId !== wins) &&
+          modes.every((mode) => mode === ENTERING || mode === CHECKING),
+        fresh: ["", "{}", "null"].includes((t.state ?? "").replace(/\s+/g, "")),
+      };
+    });
+}
+
+/** A win's checkout tasks and their product rows, every column: for "exactly as it was". */
+function winRows(db: ShikariDb, ids: number[]): string {
+  const list = ids.join(",") || "-1";
+  return [
+    rows(db, `SELECT * FROM task WHERE id IN (${list}) ORDER BY id`),
+    rows(db, `SELECT * FROM target_product WHERE task_id IN (${list}) ORDER BY id`),
+  ].join("\n");
+}
+
 /**
  * The desired state the backup already describes, for the profiles the export may touch: a
  * product's qty is a pick of the member's wherever it isn't the standard qty. What a profile
@@ -110,6 +161,7 @@ function loginFor(s: ShikariSnapshot, email: string) {
  * instance runs the line, and left out when it doesn't, as the payload leaves it out.
  */
 function desiredFromBackup(
+  db: ShikariDb,
   s: ShikariSnapshot,
   standardQty: number,
   runsLine: boolean,
@@ -127,15 +179,13 @@ function desiredFromBackup(
   );
   // The line's products, as far as a backup can tell: whatever its group's checkout tasks run.
   const line = new Set(s.products.filter((x) => inMisc.has(x.taskId ?? -1)).map((x) => x.data));
-  // Each profile's raffle entries -- its Target Draw tasks' TCINs -- as raffles the site lists.
-  const raffleGroups = new Set(
-    s.taskGroups.filter((g) => isRaffleGroupName(g.name)).map((g) => g.id),
-  );
+  // Each profile's raffles, as the site would list them: the TCINs its Draw tasks hold. A
+  // win's checkout counts too -- the site goes on holding a winner as entered, which is just
+  // what must not get that profile a second entry.
   const enteredIn = new Map<number, string[]>();
-  for (const t of s.tasks) {
-    if (!isDraw(t) || t.websiteId !== s.targetWebsiteId || t.profileId === null) continue;
-    if (t.groupId === null || !raffleGroups.has(t.groupId)) continue;
-    const skus = s.products.filter((x) => x.taskId === t.id).map((x) => x.data);
+  for (const t of drawTasks(db)) {
+    if (t.profileId === null) continue;
+    const skus = t.products.map((x) => x.data);
     enteredIn.set(t.profileId, [...new Set([...(enteredIn.get(t.profileId) ?? []), ...skus])]);
   }
   const imap = new Map(s.imap.map((m) => [m.id, m]));
@@ -344,8 +394,18 @@ function describe(report: BuildReport) {
   for (const g of report.raffles.groups) {
     console.log(
       `  raffle "${g.name}"${g.created ? " (created)" : ""}${g.renamedFrom ? ` (renamed from "${g.renamedFrom}")` : ""}: ` +
-        `+${g.added.length} ~${g.changed.length} -${g.removed.length} =${g.unchanged}, ${g.untouched.length} untouched`,
+        `+${g.added.length} ~${g.changed.length} -${g.removed.length} =${g.unchanged}; ` +
+        `${g.entering} to enter, ${g.checking} checking (${g.switched} switched); ` +
+        `${g.won.length} won, ${g.untouched.length} untouched`,
     );
+  }
+  // What was changed about the entries named as changed, tallied: "mailbox × 3".
+  const whats = new Map<string, number>();
+  for (const what of report.raffles.groups.flatMap((g) => g.changed.flatMap((c) => c.what))) {
+    whats.set(what, (whats.get(what) ?? 0) + 1);
+  }
+  if (whats.size > 0) {
+    console.log(`    entries changed: ${[...whats].map(([w, n]) => `${w} × ${n}`).join("; ")}`);
   }
   for (const g of report.raffles.removed) {
     console.log(`  raffle group "${g.name}" taken out: ${g.why} (${g.tasks} tasks)`);
@@ -562,33 +622,43 @@ function checkFile(
     );
   }
 
-  // Raffles: exactly one entry per desired profile per raffle it's entered in, in the raffle's
-  // own group, entering its TCIN and nothing else; none for anything else; each group in
-  // member order, every entry on a place of its own.
-  const draws = db.all<{
-    id: number;
-    email: string;
-    group_name: string | null;
-    group_id: number | null;
-    products: string | null;
-  }>(
-    `SELECT t.id, p.email, g.name AS group_name, g.id AS group_id,
-            (SELECT group_concat(tp.target_method || ':' || tp.target_data || ':' || IFNULL(tp.qty, 'null'))
-               FROM target_product tp WHERE tp.task_id = t.id) AS products
-       FROM task t JOIN profile p ON p.id = t.profile_id
-       LEFT JOIN task_group g ON g.id = t.task_group_id
-      WHERE (lower(t.type) = 'draw' OR lower(t.flow_key) = 'draw') AND t.website_id = ?`,
-    [s.targetWebsiteId],
+  // Raffles. A win's checkout is the operator's: whatever the backup held for a profile still
+  // here is in this file exactly as it was, the task and its product rows.
+  const wins = drawTasks(original.db).filter((t) => !t.entry && byEmail.has(t.email));
+  const winIds = wins.map((t) => t.id);
+  check(
+    winRows(db, winIds) === winRows(original.db, winIds),
+    `every win's checkout left exactly as it was (${wins.length})`,
+  );
+  // Exactly one entry per desired profile per raffle it's entered in, in the raffle's own
+  // group, on its TCIN and nothing else -- unless that entry won, and is now its checkout; none
+  // for anything else; every entry set to enter the drawing until Shikari has started it and to
+  // check its status from then on, on the task and its product row alike; each group in member
+  // order, every entry on a place of its own.
+  const draws = drawTasks(db).filter((t) => byEmail.has(t.email));
+  const entries = draws.filter((t) => t.entry);
+  const won = new Set(
+    draws.filter((t) => !t.entry).flatMap((t) => t.products.map((x) => `${t.email}|${x.data}`)),
   );
   const want = desired.profiles.flatMap((d) =>
-    d.raffles.map((sku) => `${lower(d.email)}|${raffleGroupName(sku)}|drawing_entry:${sku}:null`),
+    d.raffles
+      .filter((sku) => !won.has(`${lower(d.email)}|${sku}`))
+      .map((sku) => `${lower(d.email)}|${raffleGroupName(sku)}|${sku}:null`),
   );
-  const have = draws
-    .filter((t) => byEmail.has(lower(t.email)))
-    .map((t) => `${lower(t.email)}|${t.group_name}|${t.products}`);
+  const have = entries.map(
+    (t) => `${t.email}|${t.group}|${t.products.map((x) => `${x.data}:${x.qty}`).join(",")}`,
+  );
   check(
     JSON.stringify([...want].sort()) === JSON.stringify([...have].sort()),
-    `one entry per desired profile per raffle, in its group, entering its TCIN (${want.length})`,
+    `one entry per desired profile per raffle, in its group, on its TCIN (${want.length}; ${won.size} more won, and are checkouts)`,
+  );
+  const fresh = entries.filter((t) => t.fresh).length;
+  check(
+    entries.every((t) => {
+      const mode = t.fresh ? ENTERING : CHECKING;
+      return t.kind === mode && t.products.every((x) => lower(x.method) === mode);
+    }),
+    `every entry enters until Shikari has started it, then checks its status -- task and product row alike (${fresh} to enter, ${entries.length - fresh} checking)`,
   );
   for (const raffle of desired.raffles) {
     const name = raffleGroupName(raffle.sku);
@@ -670,7 +740,7 @@ async function main() {
     .map((g) => g.id);
   const before = untouchable(original.db, snapshot, kept);
 
-  const desired = desiredFromBackup(snapshot, settings.checkoutQty, MISC);
+  const desired = desiredFromBackup(original.db, snapshot, settings.checkoutQty, MISC);
   console.log(
     `  desired (read back): ${desired.profiles.length} profiles, ${desired.products.length} products, ` +
       `${desired.raffles.length} raffles (${desired.profiles.filter((p) => p.raffles.length > 0).length} profiles entered); ` +
@@ -695,14 +765,28 @@ async function main() {
           })
           .map((d) => d.name),
   );
-  // The entries the backup has, by task id: what the round trip must keep, task for task.
-  const entriesBefore = rows(
-    original.db,
-    `SELECT t.id, t.profile_id, t.browser_id, t.state, t.generic_data, t.options, t.target_kind
+  // The entries the backup has, by task id: what the round trip must keep, task for task. What
+  // each one does -- enter, or check -- is the export's to set, and checked on every file.
+  const ENTRY_ROWS = `SELECT t.id, t.profile_id, t.browser_id, t.state, t.generic_data, t.options
        FROM task t WHERE (lower(t.type) = 'draw' OR lower(t.flow_key) = 'draw') AND t.website_id = ?
-      ORDER BY t.id`,
-    [snapshot.targetWebsiteId],
+      ORDER BY t.id`;
+  const entriesBefore = rows(original.db, ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]);
+  const drawsBefore = drawTasks(original.db);
+  const entriesHad = drawsBefore.filter((t) => t.entry);
+  console.log(
+    `  raffle entries: ${entriesHad.length} (${entriesHad.filter((t) => t.fresh).length} Shikari hasn't started; ` +
+      `${entriesHad.filter((t) => t.kind !== CHECKING).length} set to enter on the task, ` +
+      `${entriesHad.filter((t) => t.products.some((x) => lower(x.method) !== CHECKING)).length} on a product row); ` +
+      `${drawsBefore.length - entriesHad.length} win checkouts`,
   );
+  // Each win, as "<the profile's key>|<the raffle's TCIN>": its profile has no entry there.
+  const wonBy = new Set(
+    drawsBefore
+      .filter((t) => !t.entry)
+      .flatMap((t) => t.products.map((x) => `backup-${t.profileId}|${x.data}`)),
+  );
+  const ours = new Set(desired.profiles.map((d) => d.key));
+  const entersIn = (d: DesiredProfile) => d.raffles.filter((sku) => !wonBy.has(`${d.key}|${sku}`));
 
   const base: BuildOptions = {
     sections: {
@@ -800,14 +884,24 @@ async function main() {
     `no raffle entry added or removed (${trip.report.raffles.groups.length} raffle groups)`,
   );
   check(
-    rows(
-      trip.open.db,
-      `SELECT t.id, t.profile_id, t.browser_id, t.state, t.generic_data, t.options, t.target_kind
-         FROM task t WHERE (lower(t.type) = 'draw' OR lower(t.flow_key) = 'draw') AND t.website_id = ?
-        ORDER BY t.id`,
-      [snapshot.targetWebsiteId],
-    ) === entriesBefore,
+    rows(trip.open.db, ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]) === entriesBefore,
     "every raffle entry kept: same task, profile, browser, state and options",
+  );
+  // An entry Shikari has run and that still says "enter", in either place, is switched over --
+  // and only those are: one already checking, task and product row, isn't touched.
+  const toSwitch = entriesHad.filter(
+    (t) =>
+      !t.fresh && (t.kind !== CHECKING || t.products.some((x) => lower(x.method) !== CHECKING)),
+  ).length;
+  const switched = trip.report.raffles.groups.reduce((n, g) => n + g.switched, 0);
+  check(
+    switched === toSwitch,
+    `${toSwitch} entries Shikari has run switched to checking their status (reported: ${switched})`,
+  );
+  const named = trip.report.raffles.groups.reduce((n, g) => n + g.won.length, 0);
+  check(
+    named === [...wonBy].filter((win) => ours.has(win.split("|")[0])).length,
+    `every win's checkout named on its raffle's line (${named})`,
   );
   checkFile(SQL, original, trip, desired, settings);
   trip.open.db.close();
@@ -860,9 +954,10 @@ async function main() {
   // Raffles: one profile already entered withdraws, five more are entered in a second raffle
   // the site lists now -- the new member is entered wherever the profile it copies is.
   const withdrawn = edited.profiles.find(
-    (p) => p !== first && p !== second && p.raffles.length > 0,
+    (p) => p !== first && p !== second && entersIn(p).length > 0,
   );
-  const withdrewFrom = withdrawn ? [...withdrawn.raffles] : [];
+  // Where it has an entry to take out: a win's checkout stays where the operator put it.
+  const withdrewFrom = withdrawn ? entersIn(withdrawn) : [];
   if (withdrawn) withdrawn.raffles = [];
   const NEW_RAFFLE = "96100000";
   edited.raffles.push({ sku: NEW_RAFFLE, name: "Synthetic raffle" });
@@ -939,8 +1034,12 @@ async function main() {
     `an entry withdrawn (${withdrawn?.name ?? "none"}) taken out of its raffle's group`,
   );
   check(
-    !moved || moved.raffles.every((sku) => raffleLine(sku)?.removed.includes(moved.name)),
+    !moved || entersIn(moved).every((sku) => raffleLine(sku)?.removed.includes(moved.name)),
     "the moved profile's entries went with it",
+  );
+  check(
+    newEntrants.length === 0 || raffleLine(NEW_RAFFLE)?.entering === newEntrants.length,
+    "every entry in the new raffle set to enter the drawing",
   );
   check(
     !first || first.raffles.every((sku) => raffleLine(sku)?.added.includes("verify-new - 1")),
@@ -1043,9 +1142,17 @@ async function main() {
   check(
     a.raffles.groups.every(
       (g) =>
-        !g.created && !g.renamedFrom && g.added.length + g.changed.length + g.removed.length === 0,
+        !g.created &&
+        !g.renamedFrom &&
+        g.added.length + g.changed.length + g.removed.length + g.switched === 0,
     ) && a.raffles.removed.length === 0,
     `no raffle entry changes the second time (${a.raffles.groups.reduce((n, g) => n + g.unchanged, 0)} entries)`,
+  );
+  // The entries the drop made haven't been run, so they still have a drawing to enter.
+  const stillEntering = a.raffles.groups.reduce((n, g) => n + g.entering, 0);
+  check(
+    stillEntering === drop.report.raffles.groups.reduce((n, g) => n + g.entering, 0),
+    `entries nobody has run yet still set to enter (${stillEntering})`,
   );
   again.open.db.close();
 

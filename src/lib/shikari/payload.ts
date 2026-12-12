@@ -49,9 +49,9 @@ import { normalizePhone } from "@/lib/vault/profile-input";
  * since a product started on both is a member checked out twice.
  *
  * Every raffle on the site goes out, with the raffles each profile is entered in, for the
- * builder's raffle groups. And since a raffle has a deadline, the entries of the operator's
- * profiles that NO instance of this export runs -- a member nobody picked, a sixth profile
- * with no backup instance -- come back too, for the review to name.
+ * builder's raffle groups. And since a raffle has a deadline, the members whose entries fall
+ * between the instances of this export -- profiles one of them would run, whose member isn't
+ * ticked on it -- come back too, for the review to name (RaffleGap).
  */
 
 export type PayloadResult =
@@ -213,20 +213,49 @@ export async function buildShikariPayload(
             discordUserId: { in: entrants },
             account: { assigneeId: operatorId },
           },
-          select: { id: true, name: true, discordUserId: true },
+          select: {
+            id: true,
+            name: true,
+            discordUserId: true,
+            member: { select: { username: true, globalName: true } },
+          },
         });
   const entered = rafflesByProfile(entrantProfiles, entries, raffleOrder);
-  const raffleName = new Map(raffleOrder.map((r) => [r.sku, r.name]));
+
+  // The gaps: a member's entered profiles that an instance here would run -- they're on its
+  // side of the split -- but that none does, because the member isn't ticked on it. A profile
+  // on a side this export has no instance for isn't one: the main instance exported alone
+  // says nothing about anyone's sixth profile, which the backup's export answers for.
+  const sides = [...new Set(request.instances.map((i) => i.config.bot))];
+  const byEntrant = new Map<string, typeof entrantProfiles>();
+  for (const profile of entrantProfiles) {
+    byEntrant.set(profile.discordUserId, [
+      ...(byEntrant.get(profile.discordUserId) ?? []),
+      profile,
+    ]);
+  }
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-  const raffleGaps = raffleOrder.flatMap((raffle) => {
-    const profiles = entrantProfiles
-      .filter((p) => !placed.has(p.id) && (entered.get(p.id) ?? []).includes(raffle.sku))
-      .map((p) => p.name)
-      .sort(collator.compare);
-    return profiles.length > 0
-      ? [{ raffle: raffleName.get(raffle.sku) ?? raffle.sku, profiles }]
-      : [];
-  });
+  const raffleGaps: RaffleGap[] = [...byEntrant.values()]
+    .flatMap((mine) => {
+      const here = new Set(
+        sides.flatMap((bot) => profilesForBot(mine, cap, bot)).map((profile) => profile.id),
+      );
+      const missed = mine.filter(
+        (profile) =>
+          here.has(profile.id) &&
+          !placed.has(profile.id) &&
+          (entered.get(profile.id) ?? []).length > 0,
+      );
+      if (missed.length === 0) return [];
+      return [
+        {
+          member: mine[0].member.globalName ?? mine[0].member.username,
+          profiles: missed.length,
+          raffles: new Set(missed.flatMap((profile) => entered.get(profile.id) ?? [])).size,
+        },
+      ];
+    })
+    .sort((a, b) => collator.compare(a.member, b.member));
 
   const pendingFields = new Map<string, Set<string>>();
   for (const change of pending) {

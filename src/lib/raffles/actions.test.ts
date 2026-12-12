@@ -2,10 +2,11 @@
  * Raffles listed, entered and deleted, and read back the way the page and the export read them.
  *
  * The properties with something behind them: a member can only narrow an entry to their OWN
- * profiles, and nothing about an entry changes once entries are due; a raffle can't be listed
- * twice for one product, or listed already due; what the export enters each profile in is
- * exactly what its member chose -- all profiles, some, or none; and deleting a raffle takes
- * its entries with it, but never ones made since the page was loaded.
+ * profiles, and once entries are due nothing can be added to one, though all or part of it can
+ * still be withdrawn; a raffle can't be listed twice for one product, or listed already due;
+ * what the export enters each profile in is exactly what its member chose -- all profiles,
+ * some, or none; and deleting a raffle takes its entries with it, but never ones made since
+ * the page was loaded.
  *
  * Faked: who is signed in (the guard reads a session cookie that can't exist outside a
  * request) and Next's cache revalidation. Everything else is the real database.
@@ -204,7 +205,7 @@ describe.skipIf(!canRun)("raffles", () => {
     });
   });
 
-  it("changes nothing about an entry once entries are due, and lists the raffle as past", async () => {
+  it("adds nothing once entries are due, still withdraws, and lists the raffle as past", async () => {
     as(ALICE);
     const now = Date.now();
     // Closed early by an edit: started yesterday, due a minute ago.
@@ -222,16 +223,56 @@ describe.skipIf(!canRun)("raffles", () => {
       where: { action: "raffle.update", entityId: raffleId },
     });
     expect(edit).toMatchObject({ before: { pasFeeCents: 1500 }, after: { pasFeeCents: null } });
-    expect(await saveRaffleEntry({ raffleId, mode: "off" })).toMatchObject({
-      ok: false,
-      error: expect.stringMatching(/^Entries were due .* CT, so this can't change now\.$/),
+
+    // Entered with every profile: saving the same again changes nothing, and is let through.
+    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({ ok: true });
+    // One profile withdrawn: the entry is narrowed to the other...
+    expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.a2] })).toEqual({
+      ok: true,
     });
-    // Her entry is still hers to read, under "Past raffles": the raffle is off the open list,
-    // and on the one with closed raffles, after every open one.
     expect((await getMemberRaffleEntries(ALICE, SITE))[raffleId]).toEqual({
-      all: true,
-      profileIds: [],
+      all: false,
+      profileIds: [profileIds.a2],
     });
+    // ...and can't be put back: not on its own, not with the one still in, not by "all".
+    const added = {
+      ok: false,
+      error: expect.stringMatching(
+        /^Entries were due .* CT, so a profile can't be added now\. You can still withdraw\.$/,
+      ),
+    };
+    for (const attempt of [
+      { mode: "some", profileIds: [profileIds.a1] },
+      { mode: "some", profileIds: [profileIds.a1, profileIds.a2] },
+      { mode: "all" },
+    ]) {
+      expect(await saveRaffleEntry({ raffleId, ...attempt })).toMatchObject(added);
+    }
+    // Nor somebody else's profile, closed or not.
+    expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.b1] })).toEqual({
+      ok: false,
+      error: "Those aren't your profiles.",
+    });
+    expect((await getMemberRaffleEntries(ALICE, SITE))[raffleId]).toEqual({
+      all: false,
+      profileIds: [profileIds.a2],
+    });
+
+    // Bob withdraws altogether, and can't come back in.
+    as(BOB);
+    expect(await saveRaffleEntry({ raffleId, mode: "off" })).toEqual({ ok: true });
+    expect((await getMemberRaffleEntries(BOB, SITE))[raffleId]).toBeUndefined();
+    for (const attempt of [{ mode: "all" }, { mode: "some", profileIds: [profileIds.b1] }]) {
+      expect(await saveRaffleEntry({ raffleId, ...attempt })).toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/^Entries were due .* CT, so you can't enter now\.$/),
+      });
+    }
+    expect(await prisma.raffleEntry.count({ where: { raffleId } })).toBe(1);
+
+    // Alice's entry is still hers to read, under "Past raffles": the raffle is off the open
+    // list, and on the one with closed raffles, after every open one.
+    as(ALICE);
     const open = await getRaffles(SITE);
     expect(open.some((r) => r.id === raffleId)).toBe(false);
     const all = await getRaffles(SITE, { includeClosed: true });
@@ -244,11 +285,13 @@ describe.skipIf(!canRun)("raffles", () => {
 
   it("deletes a raffle with its entries, but not if more came in since the page loaded", async () => {
     as(ALICE);
-    expect(await deleteRaffle({ id: raffleId, entries: 1 })).toEqual({
+    // Bob withdrew after entries closed, so one entry is left -- not the two a page loaded
+    // before then would send.
+    expect(await deleteRaffle({ id: raffleId, entries: 2 })).toEqual({
       ok: false,
       error: "Entries changed since the page loaded. Reload the page and check before deleting.",
     });
-    expect(await deleteRaffle({ id: raffleId, entries: 2 })).toEqual({ ok: true, entries: 2 });
+    expect(await deleteRaffle({ id: raffleId, entries: 1 })).toEqual({ ok: true, entries: 1 });
     expect(await prisma.raffleEntry.count({ where: { raffleId } })).toBe(0);
     expect(await prisma.raffle.findUnique({ where: { id: raffleId } })).toBeNull();
     // And the product can be raffled again.

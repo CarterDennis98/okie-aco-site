@@ -66,7 +66,8 @@ export default async function ProductsPage() {
     getProductLines(SITE),
     viewer.isAdmin ? getSelectionCounts(SITE) : Promise.resolve(null),
     viewer.isAdmin ? getDropStats(SITE) : Promise.resolve(null),
-    // Closed ones too: everyone sees those under "Past raffles", read-only.
+    // Closed ones too: everyone sees those under "Past raffles", where an entry can still be
+    // withdrawn and nothing can be added.
     getRaffles(SITE, { includeClosed: true, now }),
     getMemberRaffleEntries(viewer.discordUserId, SITE),
     viewer.isAdmin ? getRaffleCounts(SITE) : Promise.resolve(null),
