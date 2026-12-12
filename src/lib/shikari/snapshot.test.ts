@@ -8,6 +8,7 @@ import {
   neverStarted,
   readSnapshot,
   summarize,
+  untouched,
   userOf,
   type STask,
 } from "@/lib/shikari/snapshot";
@@ -46,6 +47,7 @@ describe("a Draw task", () => {
     genericData: "{}",
     options: "{}",
     state: "{}",
+    updatedAt: null,
     ...over,
   });
 
@@ -85,6 +87,19 @@ describe("a Draw task", () => {
     ["[]", false],
   ])("with state %j has never been started: %s", (state, never) => {
     expect(neverStarted(draw({ state }))).toBe(never);
+  });
+
+  it.each([
+    // As the export makes one.
+    [null, "{}", true],
+    [null, null, true],
+    // Started, stopped or edited in Shikari: it stamps the row either way.
+    ["2026-12-12 14:26:11.104976", "{}", false],
+    // Run, whatever the stamp says.
+    [null, '{"px": {}}', false],
+    ["2026-12-12 14:26:11.104976", '{"ffid": "y"}', false],
+  ])("saved at %j with state %j is untouched: %s", (updatedAt, state, never) => {
+    expect(untouched(draw({ updatedAt, state }))).toBe(never);
   });
 });
 

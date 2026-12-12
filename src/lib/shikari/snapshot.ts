@@ -83,6 +83,8 @@ export type STask = {
   genericData: string | null;
   options: string | null;
   state: string | null;
+  /** When Shikari last saved it -- null on a task it has never touched. See untouched. */
+  updatedAt: string | null;
 };
 export type SProduct = {
   id: number;
@@ -223,6 +225,17 @@ export function neverStarted(task: STask): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether Shikari has never done anything with a task: not started it, stopped it, or had it
+ * edited. It stamps `updated_at` every time it saves a task, and the export makes tasks without
+ * one and never stamps a wipe. In the 2026-12-12 backup every task with no stamp -- 37, all made
+ * by exports -- also had an empty state and an empty cookie jar, while every one that had run
+ * carried a stamp. Both have to say so: a stamp, or anything in `state`, and Shikari has had it.
+ */
+export function untouched(task: STask): boolean {
+  return task.updatedAt === null && neverStarted(task);
 }
 
 /**
@@ -455,6 +468,7 @@ export function readSnapshot(db: ShikariDb): ShikariSnapshot {
     genericData: textOrNull(r.generic_data),
     options: textOrNull(r.options),
     state: textOrNull(r.state),
+    updatedAt: textOrNull(r.updated_at),
   }));
 
   const browsers = new Map<number, SBrowser>();

@@ -73,7 +73,8 @@ export type DesiredProfile = {
   /**
    * Unconfirmed changes to this profile, and which fields. Earns it a Wipe Account task, so
    * the stale card and address saved on the Target account come off before the new ones go
-   * on. Exporting never confirms them: that stays a separate, manual step.
+   * on -- as does the export itself adding the profile or changing its details (wipeReason in
+   * build.ts). Exporting never confirms them: that stays a separate, manual step.
    */
   pending: { fields: string[] } | null;
 };
@@ -181,7 +182,10 @@ export type Sections = {
    * line left to Valor (false).
    */
   misc: boolean;
-  /** The "Target - Profile Updates" task group: a Wipe Account task per pending change. */
+  /**
+   * The "Target - Profile Updates" task group: a Wipe Account task per profile this export adds
+   * or changes the card, an address or the login of, or with an unconfirmed change.
+   */
   wipes: boolean;
   /** A "Target Raffle <SKU>" task group per raffle: a Draw task per profile entered. */
   raffles: boolean;
@@ -390,8 +394,14 @@ export type BuildReport = {
     watchdogs: WatchdogReport;
   } | null;
   wipes: {
+    /** New wipes, each with why: "new to this backup", what changed, or "unconfirmed: ...". */
     added: ProfileLine[];
-    /** Wipes taken out: last export's, and older ones made by hand that these replace. */
+    /**
+     * Earlier exports' wipes Shikari hasn't touched yet, left where they are -- with why, when
+     * the profile is due one again.
+     */
+    kept: ProfileLine[];
+    /** Wipes taken out: ones Shikari has had, and older ones made by hand. */
     removed: number;
     /** Where the new ones' shape came from: a Wipe Account task in the backup, or built in. */
     template: "copied" | "built-in" | null;

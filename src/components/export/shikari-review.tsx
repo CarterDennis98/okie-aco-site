@@ -642,13 +642,26 @@ function ReviewDetails({ built, report: r }: { built: BuiltInstance; report: Bui
 
       <Block
         title="Profile updates"
-        changed={r.wipes.added.length + r.wipes.removed > 0}
+        changed={r.wipes.added.length + r.wipes.kept.length + r.wipes.removed > 0}
         summary={tally([
-          [r.wipes.added.length, "wipe tasks"],
-          [r.wipes.removed, "old ones cleared"],
+          [r.wipes.added.length, r.wipes.added.length === 1 ? "new wipe task" : "new wipe tasks"],
+          [r.wipes.kept.length, "kept, not run yet"],
+          [r.wipes.removed, "cleared"],
         ])}
       >
+        {r.wipes.added.length + r.wipes.kept.length > 0 && (
+          <p className="text-[var(--color-muted)]">
+            A profile gets a wipe when it&rsquo;s new to this backup, this export changes its card,
+            an address or its login, or a change to it is still unconfirmed. A wipe Shikari
+            hasn&rsquo;t run yet stays until it has; one it has run is cleared.
+          </p>
+        )}
         {r.wipes.added.length > 0 && <ul className="space-y-0.5">{profileLines(r.wipes.added)}</ul>}
+        <Names
+          label="Kept from an earlier export, not run yet"
+          items={r.wipes.kept.map((line) => line.name)}
+          tone="muted"
+        />
         {r.wipes.template === "built-in" && (
           <p className="text-[var(--color-muted)]">
             No Wipe Account task in this backup to copy, so these use Shikari&rsquo;s standard one.

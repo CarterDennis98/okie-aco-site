@@ -15,7 +15,10 @@
  *     rules "Target" is, on its proxy groups -- on an instance set to run the line; on any
  *     other that group is emptied, and kept;
  *   - a swapped proxy list keeps its ids and re-pins what lost its proxy;
- *   - wipes are copied from the backup's own Wipe Account task, or built in Shikari's shape.
+ *   - a profile the export adds, or changes the card, an address or the login of, gets a wipe,
+ *     as does one with an unconfirmed change; a wipe Shikari hasn't run yet is kept until it
+ *     has; and each is copied from the backup's own Wipe Account task, or built in Shikari's
+ *     shape.
  */
 import { describe, expect, it } from "vitest";
 import { BuildError, buildInstance } from "@/lib/shikari/build";
@@ -300,11 +303,34 @@ describe("buildInstance", () => {
       expire_year: 2033,
       cvv: "999",
     });
+    // A new card and address for the account: a wipe takes the old ones off it first, whether
+    // or not the change is still waiting to be confirmed.
+    expect(report.wipes).toEqual({
+      added: [
+        { name: "alice - 1", owner: "alice", fields: ["street", "card", "card expiry", "CVV"] },
+      ],
+      kept: [],
+      removed: 0,
+      template: "built-in",
+    });
     expect(touched(diff)).toEqual({
       address: { added: 0, removed: 0, changed: 1 },
       credit_card: { added: 0, removed: 0, changed: 1 },
       profile: { added: 0, removed: 0, changed: 1 },
+      // The wipe: its task, browser and cookie jar, in "Target - Profile Updates".
+      task: { added: 1, removed: 0, changed: 0 },
+      browser: { added: 1, removed: 0, changed: 0 },
+      cookie_jar: { added: 1, removed: 0, changed: 0 },
+      task_group: { added: 1, removed: 0, changed: 0 },
     });
+  });
+
+  it("gives a renamed profile no wipe: its name in Shikari is nothing Target keeps", async () => {
+    const { report } = await build(profiles((list) => (list[0].name = "alice - 9")));
+    expect(report.profiles.updated).toEqual([
+      { name: "alice - 9", owner: "alice", fields: ["profile name"] },
+    ]);
+    expect(report.wipes).toEqual({ added: [], kept: [], removed: 0, template: null });
   });
 
   it("changes a password without touching the session beside it", async () => {
@@ -962,16 +988,37 @@ describe("buildInstance", () => {
       for (const d of list) {
         if (["bob - 1", "carol - 1", "zed - 1"].includes(d.name)) d.pending = { fields: ["card"] };
       }
-      const { db } = await build(list, {}, fixture);
-      expect(
-        db
+      const { db, open } = await build(list, {}, fixture);
+      const wipes = (on: ShikariDb) =>
+        on
           .all<{ name: string }>(
             `SELECT p.name FROM task t JOIN profile p ON p.id = t.profile_id
                JOIN task_group g ON g.id = t.task_group_id
               WHERE g.name = 'Target - Profile Updates' ORDER BY ${listed}`,
           )
-          .map((t) => t.name),
-      ).toEqual(["bob - 1", "zed - 1", "carol - 1"]);
+          .map((t) => t.name);
+      // alice - 3 is new to the backup, so it has one too.
+      expect(wipes(db)).toEqual(["alice - 3", "bob - 1", "zed - 1", "carol - 1"]);
+
+      // Kept ones and new ones read in member order together: zed - 1's change is confirmed and
+      // the rest still wait, and Shikari has run bob - 1's and carol - 1's wipes but not the others.
+      const again = openBackup(await sqljs(), backupBytes(open));
+      again.db.run(
+        `UPDATE task SET updated_at = '2026-10-06 09:00:00.000000'
+          WHERE flow_key = 'wipe_account'
+            AND profile_id IN (SELECT id FROM profile WHERE name IN ('bob - 1', 'carol - 1'))`,
+      );
+      const report = buildInstance(
+        again.db,
+        desiredInstance(list.map((d) => (d.name === "zed - 1" ? { ...d, pending: null } : d))),
+        options(),
+      );
+      expect(report.wipes).toMatchObject({
+        added: [{ name: "bob - 1" }, { name: "carol - 1" }],
+        kept: [{ name: "alice - 3" }, { name: "zed - 1" }],
+        removed: 2,
+      });
+      expect(wipes(again.db)).toEqual(["alice - 3", "bob - 1", "zed - 1", "carol - 1"]);
     });
 
     it("takes a checkout task moved in from another group to its member's place", async () => {
@@ -1093,8 +1140,11 @@ describe("buildInstance", () => {
       fixtureBackup,
     );
     // Alice - 1's hand-made one is the template, and then goes: her change was long ago.
-    expect(report.wipes).toMatchObject({ template: "copied", removed: 1 });
-    expect(report.wipes.added.map((w) => w.name)).toEqual(["alice - 2", "bob - 1"]);
+    expect(report.wipes).toMatchObject({ template: "copied", removed: 1, kept: [] });
+    expect(report.wipes.added).toMatchObject([
+      { name: "alice - 2", fields: ["unconfirmed: card"] },
+      { name: "bob - 1", fields: ["unconfirmed: shipLine1"] },
+    ]);
     const wipes = db.all<Record<string, unknown>>(
       `SELECT t.type, t.flow_key, t.options, p.name, g.name AS grp, t.imap_account_id
          FROM task t JOIN profile p ON p.id = t.profile_id JOIN task_group g ON g.id = t.task_group_id
@@ -1119,18 +1169,64 @@ describe("buildInstance", () => {
       },
     ]);
 
-    // The next export starts the group over: what's still pending is copied from last
-    // time's, and what was confirmed since needs none.
-    const again = buildInstance(
-      db,
-      desiredInstance(profiles((list) => (list[2].pending = { fields: ["shipLine1"] }))),
-      options(),
+    // The next export, with alice's change confirmed and bob's still waiting: Shikari hasn't
+    // run either wipe, so both stay exactly as they were, and nobody gets a second one.
+    const bobStillWaiting = () =>
+      desiredInstance(profiles((list) => (list[2].pending = { fields: ["shipLine1"] })));
+    const before = db.all("SELECT * FROM task WHERE flow_key = 'wipe_account' ORDER BY id");
+    const again = buildInstance(db, bobStillWaiting(), options());
+    expect(again.wipes).toEqual({
+      added: [],
+      kept: [
+        { name: "alice - 2", owner: "alice" },
+        { name: "bob - 1", owner: "bob", fields: ["unconfirmed: shipLine1"] },
+      ],
+      removed: 0,
+      template: null,
+    });
+    expect(db.all("SELECT * FROM task WHERE flow_key = 'wipe_account' ORDER BY id")).toEqual(
+      before,
     );
-    expect(again.wipes).toMatchObject({
+
+    // Once Shikari has had them -- run, or only started: it stamps the task either way -- they
+    // go, and the change still unconfirmed gets a new one, copied from last time's.
+    db.run(
+      "UPDATE task SET updated_at = '2026-10-06 09:00:00.000000' WHERE flow_key = 'wipe_account'",
+    );
+    const run = buildInstance(db, bobStillWaiting(), options());
+    expect(run.wipes).toMatchObject({
       template: "copied",
       removed: 2,
+      kept: [],
       added: [{ name: "bob - 1" }],
     });
+  });
+
+  it("keeps a wipe nobody has run only for a profile still on this instance", async () => {
+    const { db } = await build(
+      profiles((list) => {
+        list[1].pending = { fields: ["card"] };
+        list[2].pending = { fields: ["card"] };
+      }),
+    );
+    // alice - 2 moved to another instance: her wipe goes with her, run or not.
+    const again = buildInstance(
+      db,
+      desiredInstance(
+        profiles((list) => {
+          list.splice(1, 1);
+          list[1].pending = { fields: ["card"] };
+        }),
+        { "alice - 2": "member" },
+      ),
+      options(),
+    );
+    expect(again.wipes).toMatchObject({ added: [], kept: [{ name: "bob - 1" }], removed: 1 });
+    expect(
+      db.all<{ name: string }>(
+        `SELECT p.name FROM task t JOIN profile p ON p.id = t.profile_id WHERE t.flow_key = 'wipe_account'`,
+      ),
+    ).toEqual([{ name: "bob - 1" }]);
   });
 
   it("builds wipes in Shikari's own shape when the backup has none to copy", async () => {

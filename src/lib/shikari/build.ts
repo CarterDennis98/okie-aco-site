@@ -27,6 +27,7 @@ import {
   raffleGroupName,
   readSnapshot,
   targetGroups,
+  untouched,
   type DrawMode,
   type SAccount,
   type SAddress,
@@ -73,8 +74,8 @@ import type {
  *   - other Target groups go too when the operator says so ("Target - Secondary");
  *   - Target logins no remaining profile signs in with are deleted, with their sessions, and
  *     mailboxes no profile or task reads codes from;
- *   - so are old Wipe Account tasks, addresses and cards nothing points at, and groups the
- *     export emptied.
+ *   - so are Wipe Account tasks Shikari has run, addresses and cards nothing points at, and
+ *     groups the export emptied.
  *
  * The report names every one of those, with the reason, before anything is downloaded.
  *
@@ -206,7 +207,8 @@ const DEFAULT_WATCHDOG_STATE_KEYS = [
 /**
  * A Wipe Account task as Shikari writes one -- all 38 on the main instance are this: no
  * settings, no target kind, no products, no mailbox. Used when the backup has none to copy,
- * which after one export is every backup with nothing pending: the old ones are cleared.
+ * which is any backup whose wipes have all been run and cleared (the 2026-12-12 main instance
+ * had none at all).
  */
 const DEFAULT_WIPE = {
   type: "Wipe Account",
@@ -387,6 +389,8 @@ class InstanceBuilder {
   private plans: TaskGroupPlan[] = [];
   /** Each raffle's task group, once claimed or made, and its entries in member order. */
   private readonly raffleGroups: { id: number; order: number[] }[] = [];
+  /** "Target - Profile Updates", once the wipes are in it, and its wipes in member order. */
+  private wipeGroup: { id: number; order: number[] } | null = null;
   /** A task's id now -> the id the backup gave it, for each task orderGroupTasks moved. */
   private readonly renumbered = new Map<number, number>();
 
@@ -443,7 +447,7 @@ class InstanceBuilder {
       },
       watchdogs: { before: [], after: [], remote: { before: 0, after: 0 } },
       misc: null,
-      wipes: { added: [], removed: 0, template: null },
+      wipes: { added: [], kept: [], removed: 0, template: null },
       raffles: { groups: [], removed: [], missingProfile: [], template: null },
       warnings: [],
     };
@@ -502,6 +506,7 @@ class InstanceBuilder {
     // everything above finds them by the id the backup gave them.
     for (const plan of this.plans) this.orderGroupTasks(plan.id, plan.order);
     for (const group of this.raffleGroups) this.orderGroupTasks(group.id, group.order);
+    if (this.wipeGroup) this.orderGroupTasks(this.wipeGroup.id, this.wipeGroup.order);
 
     this.sortProfiles();
     this.checkIntegrity();
@@ -1825,23 +1830,54 @@ class InstanceBuilder {
   }
 
   // -------------------------------------------------------------------------
-  // "Target - Profile Updates": a Wipe Account task per profile with pending changes
+  // "Target - Profile Updates": a Wipe Account task per profile whose details moved
   // -------------------------------------------------------------------------
 
   /**
-   * Rebuilt from scratch on every export: the group only ever holds this drop's wipes.
+   * Why one of this instance's profiles is due a wipe, in the review's words -- or null when
+   * it isn't. Due when this export ADDS it to the backup -- new on the site, switched back on (a
+   * switched-off profile is deleted from the backup), or moved over from the other instance --
+   * since whatever its Target account has saved was never put there by this backup; when this
+   * export CHANGES its card, an address, or the login it signs in with -- everything
+   * updateProfile reports but the profile's name in Shikari, a label Target never sees; or
+   * while a change to it is UNCONFIRMED on the site, since an edit an earlier export already
+   * wrote shows in nothing this backup holds.
+   */
+  private wipeReason(d: DesiredProfile): string[] | null {
+    if (this.created.has(d.key)) return ["new to this backup"];
+    const changed = (this.changed.get(d.key) ?? []).filter((field) => field !== "profile name");
+    if (changed.length > 0) return changed;
+    if (d.pending) {
+      return [
+        d.pending.fields.length > 0 ? `unconfirmed: ${d.pending.fields.join(", ")}` : "unconfirmed",
+      ];
+    }
+    return null;
+  }
+
+  /**
+   * A Wipe Account task for each profile whose details on the Target account are out of date
+   * (wipeReason), so the old card and addresses come off it before a checkout signs in.
    *
-   * Every OLD wipe of this instance's profiles goes first, wherever it is -- last export's in
-   * this group, and the ones made by hand before there was one ("Target Wipe Account" on the
-   * main instance). A change confirmed since needs no wipe; one still pending gets a new one.
+   * Until 2026-12-12 only an UNCONFIRMED change earned one. A queue confirmed before the export
+   * was built -- or a change confirmed after an earlier export had written it -- left the
+   * group empty, however many cards and addresses the export had just rewritten. What the
+   * export itself changes now counts as well, whoever confirmed what, and when.
+   *
+   * KEPT until Shikari runs it: a wipe in the group, of one of this instance's profiles, that
+   * Shikari has never touched (untouched) stays exactly as it is, and its profile gets no second
+   * one. The backups are rebuilt daily now, and clearing a wipe the day after it was made would
+   * leave the old card on the account for good once the change behind it was confirmed. Every
+   * other wipe of this instance's profiles goes, wherever it is -- the ones Shikari has had, and
+   * those made by hand before there was a group ("Target Wipe Account" on the main instance) --
+   * and so does anything else in the group. The group reads in member order, like "Target".
    *
    * Each new one is a COPY of a Wipe Account task the backup has -- on the main instance,
    * type "Wipe Account", flow "wipe_account", target_kind NULL, options and generic data
    * "{}", no mailbox, no products -- so a Shikari update that changes the shape is picked up
    * from the backup itself. Whatever the template leaves unset (its mailbox, its pinned
    * proxy) the copy leaves unset too, and a browser group that no longer exists is swapped
-   * for the checkout one. With nothing to copy -- every export clears the old ones, so a
-   * backup whose last export had nothing pending has none -- the built-in shape is the same.
+   * for the checkout one. With nothing to copy, the built-in shape is the same.
    */
   private syncWipes() {
     const report = this.report.wipes;
@@ -1858,24 +1894,28 @@ class InstanceBuilder {
       null;
 
     const ours = new Set(this.profileIdByKey.values());
+    /** Profile id -> its wipe still waiting to be run, kept where it is. */
+    const waiting = new Map<number, number>();
     for (const task of this.s.tasks) {
-      const old =
-        (owned !== undefined && task.groupId === owned.id) ||
-        (isWipe(task) &&
-          task.websiteId === target &&
-          task.profileId !== null &&
-          ours.has(task.profileId));
-      if (old && this.deleteTask(task.id)) report.removed += 1;
+      const inGroup = owned !== undefined && task.groupId === owned.id;
+      const mine =
+        isWipe(task) &&
+        task.websiteId === target &&
+        task.profileId !== null &&
+        ours.has(task.profileId);
+      if (!inGroup && !mine) continue;
+      if (inGroup && mine && untouched(task) && !waiting.has(task.profileId!)) {
+        waiting.set(task.profileId!, task.id);
+        continue;
+      }
+      if (this.deleteTask(task.id)) report.removed += 1;
     }
 
-    // Made in the order the "Target" group reads. The group starts empty and each new task
-    // goes in at the bottom, so that is the order Shikari lists them in.
-    const pending = this.byMember.filter((d) => d.pending);
-    // Nothing pending and no group yet: the backup isn't given an empty group it never had.
-    if (pending.length === 0 && !owned) return;
+    const due = this.byMember.filter((d) => this.wipeReason(d) !== null);
+    // Nothing due and no group yet: the backup isn't given an empty group it never had. (Any
+    // wipe kept is in the group, so there is one.)
+    if (due.length === 0 && !owned) return;
     const groupId = owned?.id ?? this.ensureGroup("task_group", UPDATES_GROUP, UPDATES_COLOR);
-    if (pending.length === 0) return;
-    report.template = template ? "copied" : "built-in";
 
     const shape = template ?? DEFAULT_WIPE;
     const templateBrowser = template ? this.s.browsers.get(template.browserId) : undefined;
@@ -1887,14 +1927,25 @@ class InstanceBuilder {
       ? this.s.products.filter((p) => p.taskId === template.id)
       : [];
     const generic = jsonObject(shape.genericData);
-    for (const d of pending) {
+    // The group's wipes in the order the "Target" group reads, kept and new alike.
+    const order: number[] = [];
+    for (const d of this.byMember) {
+      const why = this.wipeReason(d);
       const profileId = this.profileIdByKey.get(d.key);
+      const kept = profileId === undefined ? undefined : waiting.get(profileId);
+      if (kept !== undefined) {
+        order.push(kept);
+        report.kept.push({ name: d.name, owner: d.ownerName, ...(why ? { fields: why } : {}) });
+        continue;
+      }
+      if (why === null) continue;
       if (profileId === undefined) {
         this.report.warnings.push(
           `${d.name} has pending changes but isn't a profile in this backup, so it got no wipe.`,
         );
         continue;
       }
+      report.template = template ? "copied" : "built-in";
       const data = { ...generic };
       if ("ios_device_data" in data) {
         data.ios_device_data = freshDeviceData(
@@ -1930,8 +1981,10 @@ class InstanceBuilder {
           (sku) => qty.get(sku) ?? null,
         );
       }
-      report.added.push({ name: d.name, owner: d.ownerName, fields: d.pending?.fields });
+      order.push(id);
+      report.added.push({ name: d.name, owner: d.ownerName, fields: why });
     }
+    this.wipeGroup = { id: groupId, order };
   }
 
   // -------------------------------------------------------------------------

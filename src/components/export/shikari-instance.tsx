@@ -90,7 +90,7 @@ const SECTIONS: { key: keyof Sections; label: string; hint: string; within?: key
   {
     key: "wipes",
     label: "Profile updates",
-    hint: "A Wipe Account task for each profile with a pending change; old ones are cleared.",
+    hint: "A Wipe Account task for each profile that's new to this backup, gets a new card, address or login, or has an unconfirmed change. Wipes Shikari hasn't run yet are kept until it has.",
   },
   {
     key: "raffles",

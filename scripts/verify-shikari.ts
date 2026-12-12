@@ -42,7 +42,12 @@
  *   it went in, with no second entry made for a profile the site still holds as entered.
  *
  *   3. AGAIN. The drop's output exported once more with the same state: a clean backup must
- *      stay as it is -- nothing more to remove, nothing activated or deactivated.
+ *      stay as it is -- nothing more to remove, nothing activated or deactivated -- and the
+ *      drop's wipes, which nobody has run, must be kept as they are.
+ *
+ *   4. THE WIPES RUN. The same again, after marking the drop's wipes as Shikari marks a task it
+ *      has had: they must all go, and only a profile whose change is still unconfirmed gets
+ *      a new one.
  *
  * This file reads members' cards and passwords. It NEVER prints them: every line of output
  * is a count, a table name or a profile name. Keep it that way.
@@ -379,7 +384,8 @@ function describe(report: BuildReport) {
     `  checkout +${report.checkout.added.length} ~${report.checkout.changed.length} (${moved.length} moved in) ` +
       `-${report.checkout.removed.length} =${report.checkout.unchanged} untouched ${report.checkout.untouched.length}; ` +
       `watchdogs ${report.watchdogs.before.length} -> ${report.watchdogs.after.length}, remote ${report.watchdogs.remote.after}; ` +
-      `wipes +${report.wipes.added.length} -${report.wipes.removed} (template: ${report.wipes.template})`,
+      `wipes +${report.wipes.added.length} =${report.wipes.kept.length} kept -${report.wipes.removed} ` +
+      `(template: ${report.wipes.template})`,
   );
   if (report.misc) {
     const m = report.misc;
@@ -1082,6 +1088,22 @@ async function main() {
       "the wipe's browser is in a proxy group that exists",
     );
   }
+  // A wipe for every profile the drop added, or whose card, address or login it changed, and
+  // every one with an unconfirmed change -- and no other.
+  const dueWipes = new Set([
+    ...drop.report.profiles.added.map((line) => line.name),
+    ...drop.report.profiles.updated
+      .filter((line) =>
+        (line.fields ?? []).some((f) => f !== "profile name" && !f.startsWith("moved from")),
+      )
+      .map((line) => line.name),
+    ...edited.profiles.filter((p) => p.pending).map((p) => p.name),
+  ]);
+  const madeWipes = drop.report.wipes.added.map((line) => line.name);
+  check(
+    madeWipes.length === dueWipes.size && madeWipes.every((name) => dueWipes.has(name)),
+    `a wipe for each profile added, changed or unconfirmed, and no other (${madeWipes.join(", ") || "none"})`,
+  );
   const qtyChanges = drop.report.checkout.changed.flatMap((t) =>
     t.qty.map((q) => ({ profile: t.profile, ...q })),
   );
@@ -1127,10 +1149,11 @@ async function main() {
     "nothing left to clean up",
   );
   check(
-    a.wipes.added.length === drop.report.wipes.added.length &&
-      a.wipes.removed === drop.report.wipes.added.length &&
-      (a.wipes.added.length === 0 || a.wipes.template === "copied"),
-    "the pending wipe is rebuilt from the last one",
+    a.wipes.added.length === 0 &&
+      a.wipes.removed === 0 &&
+      a.wipes.kept.map((line) => line.name).join("|") ===
+        drop.report.wipes.added.map((line) => line.name).join("|"),
+    `the drop's wipes, not run yet, kept as they were (${a.wipes.kept.length})`,
   );
   const aMisc = a.misc
     ? a.misc.checkout.added.length + a.misc.checkout.changed.length + a.misc.checkout.removed.length
@@ -1154,7 +1177,37 @@ async function main() {
     stillEntering === drop.report.raffles.groups.reduce((n, g) => n + g.entering, 0),
     `entries nobody has run yet still set to enter (${stillEntering})`,
   );
+
+  // --- 4. the wipes run -------------------------------------------------------
+  console.log("\n4. Again, once Shikari has run the wipes");
+  const updates = findGroup(readSnapshot(again.open.db).taskGroups, UPDATES_GROUP);
+  // What Shikari does to a task it starts: stamps the row, and keeps what it picked up.
+  const ran = updates
+    ? again.open.db.run(
+        `UPDATE task SET updated_at = '2026-12-12 20:00:00.000000', state = '{"ffid": "run"}'
+          WHERE task_group_id = ?`,
+        [updates.id],
+      )
+    : 0;
+  const afterRun = buildFrom(SQL, backupBytes(again.open), edited, {
+    ...dropOptions,
+    proxyLists: [],
+  });
   again.open.db.close();
+  describe(afterRun.report);
+  const w = afterRun.report.wipes;
+  const sorted = (names: string[]) => [...names].sort().join("|");
+  const stillUnconfirmed = edited.profiles.filter((p) => p.pending).map((p) => p.name);
+  check(
+    w.removed === ran && w.kept.length === 0,
+    `every wipe Shikari has run cleared (${w.removed} of ${ran})`,
+  );
+  check(
+    sorted(w.added.map((line) => line.name)) === sorted(stillUnconfirmed) &&
+      (w.added.length === 0 || w.template === "copied"),
+    `a new one only where a change is still unconfirmed (${w.added.map((line) => line.name).join(", ") || "none"})`,
+  );
+  afterRun.open.db.close();
 
   if (OUT) {
     writeFileSync(OUT, out);
