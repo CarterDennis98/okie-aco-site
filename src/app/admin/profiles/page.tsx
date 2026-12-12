@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { AdminNav } from "@/components/admin-nav";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { Status } from "@/components/ui/status";
@@ -28,11 +29,18 @@ import { AccountsExport } from "@/components/vault/accounts-export";
 import { ProfilesExport } from "@/components/vault/profiles-export";
 import { AdminMemberPicker } from "@/components/vault/admin-member-picker";
 import { AdminPendingChanges } from "@/components/vault/admin-pending-changes";
+import {
+  ProfileErrorFlag,
+  ProfileErrorNote,
+  ProfileErrorRow,
+  ProfileErrorsEditor,
+  type SavedError,
+} from "@/components/vault/profile-error-editor";
 import { MoveAll, RunnerSelect } from "@/components/vault/runner-select";
 import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
 import { EVERYONE, coverOf, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { chargeScopeOf, requireAnyAdmin } from "@/lib/auth/guard";
-import { count, plural } from "@/lib/format";
+import { count, plural, relativeTime } from "@/lib/format";
 import {
   siteMembership,
   siteStoresCardCvv,
@@ -245,7 +253,22 @@ export default async function AdminProfilesPage({
     ...unfinished.map((row) => row.assigneeId),
     ...changes.rows.flatMap((row) => (row.assigneeId ? [row.assigneeId] : [])),
     ...coveringWith,
+    // Whoever flagged an open profile error, named under its note.
+    ...profiles.rows.flatMap((row) => (row.error ? [row.error.flaggedBy] : [])),
   ]);
+  // Each profile's open error as the table's editor starts from. See ProfileErrorsEditor.
+  const savedErrors: Record<string, SavedError | null> = Object.fromEntries(
+    profiles.rows.map((p) => [
+      p.id,
+      p.error
+        ? {
+            note: p.error.note,
+            by: names[p.error.flaggedBy] ?? "a runner",
+            when: relativeTime(p.error.flaggedAt),
+          }
+        : null,
+    ]),
+  );
   const runnerOptions = runners.map((r) => ({ id: r.discordUserId, name: r.name }));
   const whose =
     runner === EVERYONE || covering ? "every runner's" : ownView ? "your" : `${names[runner]}'s`;
@@ -423,7 +446,13 @@ export default async function AdminProfilesPage({
           {runnerAppPasswords && (
             <ExportLink href={`${exportBase}&format=imap`} label="App passwords (IMAP)" />
           )}
-          <span className="text-xs text-[var(--color-muted)]">Active {noun}s only.</span>
+          <span className="text-xs text-[var(--color-muted)]">
+            {/* A flagged profile is out of every file until its owner edits it -- said here,
+                where its absence would otherwise be a surprise. See profile-errors.ts. */}
+            {usesProfiles
+              ? "Active profiles only, none flagged with an error."
+              : "Active logins only."}
+          </span>
           {/* The IMAP export used to sit in this row, one file per retailer. A mailbox is
               not a per-retailer thing, so it now lives on its own page and exports once. */}
           {usesEmailCodes && (
@@ -602,7 +631,10 @@ export default async function AdminProfilesPage({
           />
 
           {/* --- member detail --- */}
-          <div>
+          {/* min-w-0: without it this column grows to the table's full width and widens the
+              whole page past the screen, taking the profile-error Save button with it. With it,
+              the table scrolls sideways inside its own panel, as overflow-x-auto intends. */}
+          <div className="min-w-0">
             {!selectedMember ? (
               <p className={`${PANEL} px-5 py-12 text-center text-sm text-[var(--color-muted)]`}>
                 {memberOutOfView
@@ -757,96 +789,122 @@ export default async function AdminProfilesPage({
                     </table>
                   </div>
                 ) : (
-                  <div className={`${PANEL} overflow-x-auto`}>
-                    <table
-                      className={
-                        "w-full text-sm " + (viewer.isAdmin ? "min-w-[62rem]" : "min-w-[52rem]")
-                      }
-                    >
-                      <thead>
-                        <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
-                          <th className={cell}>Profile</th>
-                          {/* "Account" is wrong on a guest-checkout retailer: the column holds
+                  // The profile-error ticks and notes, saved together by one button under the
+                  // table -- one DM per save, however many are flagged. Keyed by member, so
+                  // opening someone else drops anything left unsaved rather than carrying it
+                  // onto their rows. See profile-error-editor.tsx.
+                  <ProfileErrorsEditor
+                    key={`${siteKey}:${selectedMember.discordUserId}`}
+                    siteKey={siteKey}
+                    memberId={selectedMember.discordUserId}
+                    memberName={selectedMember.displayName}
+                    saved={savedErrors}
+                    names={Object.fromEntries(profiles.rows.map((p) => [p.id, p.name]))}
+                  >
+                    <div className={`${PANEL} overflow-x-auto`}>
+                      <table
+                        className={
+                          "w-full text-sm " + (viewer.isAdmin ? "min-w-[62rem]" : "min-w-[52rem]")
+                        }
+                      >
+                        <thead>
+                          <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
+                            <th className={cell}>Profile</th>
+                            {/* "Account" is wrong on a guest-checkout retailer: the column holds
                               the email the order confirmation goes to, and there is no login
                               behind it. Matches the member's own form, which says the same. */}
-                          <th className={cell}>{usesAccounts ? "Account" : "Checkout email"}</th>
-                          <th className={cell}>Name</th>
-                          <th className={cell}>Card</th>
-                          <th className={cell}>Ships to</th>
-                          {/* A runner's own table is all theirs, so the column would say one
+                            <th className={cell}>{usesAccounts ? "Account" : "Checkout email"}</th>
+                            <th className={cell}>Name</th>
+                            <th className={cell}>Card</th>
+                            <th className={cell}>Ships to</th>
+                            {/* A runner's own table is all theirs, so the column would say one
                               name forty times. A full admin gets it, with the move control. */}
-                          {viewer.isAdmin && <th className={cell}>Runner</th>}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--color-edge)]">
-                        {profiles.rows.map((p) => (
-                          <tr key={p.id} className={p.active ? "" : "opacity-50"}>
-                            <td className={cell}>
-                              <span className="font-medium text-white">{p.name}</span>
-                              <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                                {!p.active && <Status tone="neutral">Disabled</Status>}
-                                {p.onBackup && <Status tone="neutral">Backup bot</Status>}
-                                {/* Which of the two exports it goes out in. */}
-                                {membership && p.hasMembership && (
-                                  <Status tone="neutral">{membership.short}</Status>
-                                )}
-                              </span>
-                            </td>
-                            <td className={cell}>
-                              <span className="text-[var(--color-fg)]">{p.email}</span>
-                              <span className="mt-1 block">
-                                <RevealAppPassword
-                                  email={p.email}
-                                  mailbox={p.mailbox}
-                                  usesEmailCodes={usesEmailCodes}
-                                  action={revealAppPasswordForAdmin}
-                                />
-                              </span>
-                            </td>
-                            <td className={cell}>
-                              <span className="text-[var(--color-fg)]">{p.fullName}</span>
-                              {p.phone && (
-                                <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
-                                  {p.phone}
-                                </span>
-                              )}
-                            </td>
-                            <td className={cell}>
-                              <span className="text-[var(--color-fg)]">{p.cardLabel}</span>
-                              {/* The date stays muted metadata; an expired card adds a status
+                            {viewer.isAdmin && <th className={cell}>Runner</th>}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--color-edge)]">
+                          {profiles.rows.map((p) => (
+                            <Fragment key={p.id}>
+                              <ProfileErrorRow
+                                profileId={p.id}
+                                className={p.active ? "" : "opacity-50"}
+                              >
+                                <td className={cell}>
+                                  <span className="font-medium text-white">{p.name}</span>
+                                  <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                                    {!p.active && <Status tone="neutral">Disabled</Status>}
+                                    {p.onBackup && <Status tone="neutral">Backup bot</Status>}
+                                    {/* Which of the two exports it goes out in. */}
+                                    {membership && p.hasMembership && (
+                                      <Status tone="neutral">{membership.short}</Status>
+                                    )}
+                                  </span>
+                                  <ProfileErrorFlag profileId={p.id} name={p.name} />
+                                </td>
+                                <td className={cell}>
+                                  <span className="text-[var(--color-fg)]">{p.email}</span>
+                                  <span className="mt-1 block">
+                                    <RevealAppPassword
+                                      email={p.email}
+                                      mailbox={p.mailbox}
+                                      usesEmailCodes={usesEmailCodes}
+                                      action={revealAppPasswordForAdmin}
+                                    />
+                                  </span>
+                                </td>
+                                <td className={cell}>
+                                  <span className="text-[var(--color-fg)]">{p.fullName}</span>
+                                  {p.phone && (
+                                    <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
+                                      {p.phone}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className={cell}>
+                                  <span className="text-[var(--color-fg)]">{p.cardLabel}</span>
+                                  {/* The date stays muted metadata; an expired card adds a status
                                   beside it -- a red dot and a word, since red text is too dark
                                   to read at this size. */}
-                              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-muted)]">
-                                Exp {p.cardExpiry}
-                                {p.cardExpired && <Status tone="brand">Expired</Status>}
-                              </span>
-                            </td>
-                            <td className={cell}>
-                              <span className="text-xs text-[var(--color-fg)]">{p.shipping}</span>
-                              {p.billing && (
-                                <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
-                                  Bills to {p.billing}
-                                </span>
-                              )}
-                            </td>
-                            {viewer.isAdmin && (
-                              <td className={cell}>
-                                <RunnerSelect
-                                  // Reset once the move lands and the row re-renders.
-                                  key={p.assigneeId}
-                                  siteKey={siteKey}
-                                  accountId={p.accountId}
-                                  current={p.assigneeId}
-                                  runners={runnerOptions}
-                                  names={names}
-                                />
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                                  <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--color-muted)]">
+                                    Exp {p.cardExpiry}
+                                    {p.cardExpired && <Status tone="brand">Expired</Status>}
+                                  </span>
+                                </td>
+                                <td className={cell}>
+                                  <span className="text-xs text-[var(--color-fg)]">
+                                    {p.shipping}
+                                  </span>
+                                  {p.billing && (
+                                    <span className="mt-0.5 block text-xs text-[var(--color-muted)]">
+                                      Bills to {p.billing}
+                                    </span>
+                                  )}
+                                </td>
+                                {viewer.isAdmin && (
+                                  <td className={cell}>
+                                    <RunnerSelect
+                                      // Reset once the move lands and the row re-renders.
+                                      key={p.assigneeId}
+                                      siteKey={siteKey}
+                                      accountId={p.accountId}
+                                      current={p.assigneeId}
+                                      runners={runnerOptions}
+                                      names={names}
+                                    />
+                                  </td>
+                                )}
+                              </ProfileErrorRow>
+                              <ProfileErrorNote
+                                profileId={p.id}
+                                name={p.name}
+                                colSpan={viewer.isAdmin ? 6 : 5}
+                              />
+                            </Fragment>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </ProfileErrorsEditor>
                 )}
               </>
             )}

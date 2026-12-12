@@ -222,6 +222,7 @@ const DEFAULT_WIPE = {
 const ABSENT: Record<AbsentReason, string> = {
   inactive: "switched off",
   runner: "another runner's",
+  error: "flagged with a profile error",
   main: "runs on the main bot",
   backup: "runs on a backup bot",
   member: "member not on this instance",

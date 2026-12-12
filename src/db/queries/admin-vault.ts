@@ -9,6 +9,7 @@ import { loadMailboxCoverage, mailboxFor } from "@/db/queries/email-coverage";
 import { VaultEntity, type VaultAction } from "@/generated/prisma/enums";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
 import { providerForEmail } from "@/lib/vault/email-providers";
+import { OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { normalizePhone } from "@/lib/vault/profile-input";
 import { siteRequiresPhone, siteStoresCardCvv, siteStyle, siteUsesProfiles } from "@/lib/sites";
 import { EMAIL_BUCKET } from "@/lib/vault/pending-filter";
@@ -70,8 +71,12 @@ function accountsIn(scope: VaultScope | undefined): Prisma.VaultAccountWhereInpu
   return parts.length > 0 ? { AND: parts } : {};
 }
 
-/** A scope's profiles, which are assigned through their account. See changesIn. */
-function profilesIn(scope: VaultScope | undefined): Prisma.VaultProfileWhereInput {
+/**
+ * A scope's profiles, which are assigned through their account. See changesIn. Exported for the
+ * actions that take a profile id from a page (profile-error-actions.ts), which must narrow it to
+ * the same reach the page was drawn with.
+ */
+export function profilesIn(scope: VaultScope | undefined): Prisma.VaultProfileWhereInput {
   const parts: Prisma.VaultProfileWhereInput[] = [];
   if (scope?.sites) parts.push({ siteKey: { in: [...scope.sites] } });
   if (scope?.assigneeId) {
@@ -137,6 +142,11 @@ export type AdminMemberRow = {
    */
   missingCvv: number;
   /**
+   * Profiles flagged with an open error (lib/vault/profile-errors.ts): out of every export until
+   * their owner changes them. Always 0 on a login-only retailer, which has no profiles to flag.
+   */
+  errorCount: number;
+  /**
    * How many of this member's profiles match the search / active filter.
    *
    * Equal to `profileCount` when no filter is set. The counts above stay UNFILTERED on
@@ -198,6 +208,8 @@ export async function getMembersForSite(
         shipCity: true,
         shipState: true,
         account: { select: { email: true, assigneeId: true } },
+        // Whether it's flagged with an error: counted, and left out of the main-bot slots.
+        errors: { where: { clearedAt: null }, select: { id: true }, take: 1 },
       },
     }),
     prisma.discordMember.findMany({
@@ -223,6 +235,10 @@ export async function getMembersForSite(
     list.sort((a, b) => collator.compare(a.name, b.name));
 
     const active = list.filter((p) => p.active);
+    // What the exports take: active, and not flagged with an error. The main-bot slots are
+    // filled from these, so a flagged profile gives its slot to the next one, as a switched-off
+    // one does.
+    const running = active.filter((p) => p.errors.length === 0);
     const member = nameById.get(discordUserId);
     const runners = runnersOf(list.map((p) => p.account));
 
@@ -247,10 +263,11 @@ export async function getMembersForSite(
           : runners.reduce(
               (sum, runner) =>
                 sum +
-                Math.max(0, active.filter((p) => p.account.assigneeId === runner).length - cap),
+                Math.max(0, running.filter((p) => p.account.assigneeId === runner).length - cap),
               0,
             ),
       expiredCards: list.filter((p) => isExpired(p.cardExpMonth, p.cardExpYear)).length,
+      errorCount: list.filter((p) => p.errors.length > 0).length,
       // Counted over ACTIVE profiles only: a disabled one isn't running, so it isn't
       // failing orders and isn't the thing to chase.
       missingPhone: siteRequiresPhone(siteKey)
@@ -349,6 +366,7 @@ async function membersWithLogins(
       expiredCards: 0,
       missingPhone: 0,
       missingCvv: cvvlessByMember.get(discordUserId) ?? 0,
+      errorCount: 0,
       missingAppPasswords: usesEmailCodes
         ? new Set(
             list.map((a) => a.email.toLowerCase()).filter((e) => mailboxFor(coverage, e) === null),
@@ -382,6 +400,11 @@ export type AdminProfileRow = {
   onBackup: boolean;
   /** The retailer's paid membership (Mattel's Red Line Club), per the member. See sites.ts. */
   hasMembership: boolean;
+  /**
+   * The error a runner flagged it with, while its owner hasn't changed it since: it is out of
+   * every export until then. `flaggedBy` is a Discord id. See lib/vault/profile-errors.ts.
+   */
+  error: { note: string | null; flaggedAt: Date; flaggedBy: string } | null;
 };
 
 function formatAddress(parts: (string | null)[]): string {
@@ -402,6 +425,10 @@ function formatAddress(parts: (string | null)[]): string {
  * member with four profiles on one runner and three on another fills two separate main
  * bots. `scope` is applied after that count for the same reason as the search is -- a
  * runner's view of their share must not renumber the slots.
+ *
+ * Only what the exports take holds a slot: active, and not flagged with an error. A flagged
+ * profile gives its slot to the next one in line, as a switched-off one does, so the "Backup
+ * bot" statuses here match the backup the export would build.
  */
 export async function getMemberVaultForAdmin(
   siteKey: string,
@@ -411,13 +438,16 @@ export async function getMemberVaultForAdmin(
 ): Promise<{
   rows: AdminProfileRow[];
   total: number;
-  /** Active profiles in the share, by the retailer's membership. See below. */
+  /** Exported profiles in the share, by the retailer's membership. See below. */
   membership: { with: number; without: number };
 }> {
   const [profiles, coverage] = await Promise.all([
     prisma.vaultProfile.findMany({
       where: { siteKey, discordUserId },
-      include: { account: { select: { email: true, assigneeId: true, hasMembership: true } } },
+      include: {
+        account: { select: { email: true, assigneeId: true, hasMembership: true } },
+        errors: OPEN_ERROR,
+      },
     }),
     loadMailboxCoverage(discordUserId),
   ]);
@@ -429,7 +459,9 @@ export async function getMemberVaultForAdmin(
 
   const all = profiles.map((p) => {
     const runner = p.account.assigneeId;
-    if (p.active) slots.set(runner, (slots.get(runner) ?? 0) + 1);
+    const error = p.errors[0] ?? null;
+    const exported = p.active && !error;
+    if (exported) slots.set(runner, (slots.get(runner) ?? 0) + 1);
     const slot = slots.get(runner) ?? 0;
     return {
       id: p.id,
@@ -457,8 +489,11 @@ export async function getMemberVaultForAdmin(
           ]),
       mailbox: mailboxFor(coverage, p.account.email),
       updatedAt: p.updatedAt,
-      onBackup: cap !== undefined && p.active && slot > cap,
+      onBackup: cap !== undefined && exported && slot > cap,
       hasMembership: p.account.hasMembership,
+      error: error
+        ? { note: error.note, flaggedAt: error.flaggedAt, flaggedBy: error.flaggedBy }
+        : null,
     };
   });
 
@@ -474,12 +509,12 @@ export async function getMemberVaultForAdmin(
       )
     : inScope;
 
-  // What each half of a membership split holds for this member: ACTIVE rows in the share,
-  // counted before the search, because that is exactly what the export reads. Lets the page
-  // disable the half that would come out empty. See membership in sites.ts.
+  // What each half of a membership split holds for this member: ACTIVE rows in the share with
+  // no open error, counted before the search, because that is exactly what the export reads.
+  // Lets the page disable the half that would come out empty. See membership in sites.ts.
   const membership = { with: 0, without: 0 };
   for (const { row } of inScope) {
-    if (row.active) membership[row.hasMembership ? "with" : "without"] += 1;
+    if (row.active && !row.error) membership[row.hasMembership ? "with" : "without"] += 1;
   }
 
   return { rows: shown.map(({ row }) => row), total: inScope.length, membership };

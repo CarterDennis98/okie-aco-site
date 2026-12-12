@@ -217,6 +217,36 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     expect(result.raffleGaps).toEqual([]);
   });
 
+  it("leaves a profile flagged with an error off every instance, and gives its slot to the next", async () => {
+    const two = await prisma.vaultProfile.findFirstOrThrow({
+      where: { name: `${PREFIX}op - 2` },
+      select: { id: true },
+    });
+    await prisma.vaultProfileError.create({
+      data: { profileId: two.id, note: "Bad zip", flaggedBy: OPERATOR },
+    });
+    try {
+      const result = await buildShikariPayload(OPERATOR, {
+        instances: [instance(1, "main", [OPERATOR]), instance(2, "backup", [OPERATOR])],
+      });
+      if (!result.ok) throw new Error(result.error);
+      const [main, backup] = result.instances;
+      const names = (list: { name: string }[]) => list.map((p) => p.name);
+
+      // Out like a switched-off profile: the sixth moves up onto the main bot.
+      expect(names(main.profiles)).toEqual([1, 3, 4, 5, 6].map((i) => `${PREFIX}op - ${i}`));
+      expect(names(backup.profiles)).toEqual([`${PREFIX}op - 7`]);
+      // And the review says why it's gone, on both.
+      for (const desired of result.instances) {
+        expect(desired.known.find((p) => p.name === `${PREFIX}op - 2`)).toMatchObject({
+          why: "error",
+        });
+      }
+    } finally {
+      await prisma.vaultProfileError.deleteMany({ where: { profileId: two.id } });
+    }
+  });
+
   describe("and the Miscellaneous line", () => {
     /** The line, when this test had to make it: the local database may already have one. */
     let madeLine: string | null = null;

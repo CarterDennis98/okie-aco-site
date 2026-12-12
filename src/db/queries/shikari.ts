@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/db/client";
 import { readInstanceConfig, type ShikariInstanceConfig } from "@/lib/shikari/config";
 import { siteStyle } from "@/lib/sites";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 
 /**
  * Reads for the Shikari export page. The operator's only -- the page checks before calling.
@@ -17,7 +18,10 @@ export type ShikariMember = {
   discordUserId: string;
   username: string;
   displayName: string;
-  /** Active Target profiles assigned to the operator. */
+  /**
+   * Active Target profiles assigned to the operator, without the ones flagged with an error --
+   * what the build takes (lib/shikari/payload.ts).
+   */
   active: number;
   /** How many of those the main bot runs, and how many spill onto a backup. */
   main: number;
@@ -35,7 +39,12 @@ export async function getShikariMembers(operatorId: string): Promise<ShikariMemb
   const [profiles, members] = await Promise.all([
     prisma.vaultProfile.groupBy({
       by: ["discordUserId"],
-      where: { siteKey: SHIKARI_SITE, active: true, account: { assigneeId: operatorId } },
+      where: {
+        siteKey: SHIKARI_SITE,
+        active: true,
+        ...NO_OPEN_ERROR,
+        account: { assigneeId: operatorId },
+      },
       _count: { _all: true },
     }),
     prisma.discordMember.findMany({

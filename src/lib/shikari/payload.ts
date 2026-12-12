@@ -25,6 +25,7 @@ import { profilesForBot } from "@/lib/vault/bot-split";
 import { normalizeExpiry } from "@/lib/vault/card";
 import { decrypt } from "@/lib/vault/crypto";
 import { providerForEmail } from "@/lib/vault/email-providers";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { normalizePhone } from "@/lib/vault/profile-input";
 
 /**
@@ -72,6 +73,9 @@ export async function buildShikariPayload(
     where: {
       siteKey: SHIKARI_SITE,
       active: true,
+      // Not one flagged with an error until its member fixes it: it leaves the backup the way a
+      // switched-off one does, and the review says why. See lib/vault/profile-errors.ts.
+      ...NO_OPEN_ERROR,
       discordUserId: { in: memberIds },
       account: { assigneeId: operatorId },
     },
@@ -176,6 +180,8 @@ export async function buildShikariPayload(
           active: true,
           discordUserId: true,
           account: { select: { email: true, assigneeId: true } },
+          // Whether it has an open error: one more reason it isn't on an instance.
+          errors: { where: { clearedAt: null }, select: { id: true }, take: 1 },
         },
       }),
       // The Miscellaneous line's sets: their products go only where the line runs.
@@ -210,6 +216,8 @@ export async function buildShikariPayload(
           where: {
             siteKey: SHIKARI_SITE,
             active: true,
+            // A flagged profile is left out on purpose, so its entries are no gap.
+            ...NO_OPEN_ERROR,
             discordUserId: { in: entrants },
             account: { assigneeId: operatorId },
           },
@@ -373,14 +381,15 @@ export async function buildShikariPayload(
       }));
 
   // Why each profile the site holds is or isn't on an instance, in the order the reasons are
-  // checked: switched off, another runner's, its member not picked, or -- its member picked,
-  // its profile not -- the other side of the main/backup split.
+  // checked: switched off, another runner's, flagged with an error, its member not picked, or
+  // -- its member picked, its profile not -- the other side of the main/backup split.
   const whyNot = (
     profile: (typeof known)[number],
     config: ExportRequest["instances"][number]["config"],
   ): AbsentReason => {
     if (!profile.active) return "inactive";
     if (profile.account.assigneeId !== operatorId) return "runner";
+    if (profile.errors.length > 0) return "error";
     if (!config.memberIds.includes(profile.discordUserId)) return "member";
     return config.bot === "backup" ? "main" : "backup";
   };

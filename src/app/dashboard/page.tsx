@@ -51,23 +51,31 @@ export default async function DashboardPage() {
   // Full admins and runners both get the admin links; each badge counts only what that admin
   // handles -- the changes waiting on their own bot, and the charges owed to them.
   const showAdmin = hasAdminArea(viewer.adminSites);
-  const [data, fees, profileGroups, needingAppPassword, pendingConfirmation, pendingChanges, drops, openGen] =
-    await Promise.all([
-      getMemberDashboard(viewer.discordUserId),
-      // Generation and Marketplace fees: owed to a person, not billed by /pas.
-      getMemberFees(viewer.discordUserId),
-      getMemberProfiles(viewer.discordUserId),
-      getEmailsNeedingAppPassword(viewer.discordUserId),
-      // Only admins see these badges, and only they pay for the queries.
-      showAdmin ? getPendingConfirmationCount(chargeScopeOf(viewer)) : Promise.resolve(0),
-      showAdmin ? getPendingChangeCount(vaultScopeFor(viewer).scope) : Promise.resolve(0),
-      // The operator's house profiles are never billed, so they have no charges and no
-      // per-drop breakdown. This is that breakdown, and it replaces the balance box they
-      // could only ever see $0 in.
-      viewer.isAdmin ? getMemberDropCheckouts(viewer.discordUserId) : Promise.resolve(null),
-      // Generation requests nobody has claimed: the Services team's badge.
-      viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
-    ]);
+  const [
+    data,
+    fees,
+    profileGroups,
+    needingAppPassword,
+    pendingConfirmation,
+    pendingChanges,
+    drops,
+    openGen,
+  ] = await Promise.all([
+    getMemberDashboard(viewer.discordUserId),
+    // Generation and Marketplace fees: owed to a person, not billed by /pas.
+    getMemberFees(viewer.discordUserId),
+    getMemberProfiles(viewer.discordUserId),
+    getEmailsNeedingAppPassword(viewer.discordUserId),
+    // Only admins see these badges, and only they pay for the queries.
+    showAdmin ? getPendingConfirmationCount(chargeScopeOf(viewer)) : Promise.resolve(0),
+    showAdmin ? getPendingChangeCount(vaultScopeFor(viewer).scope) : Promise.resolve(0),
+    // The operator's house profiles are never billed, so they have no charges and no
+    // per-drop breakdown. This is that breakdown, and it replaces the balance box they
+    // could only ever see $0 in.
+    viewer.isAdmin ? getMemberDropCheckouts(viewer.discordUserId) : Promise.resolve(null),
+    // Generation requests nobody has claimed: the Services team's badge.
+    viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
+  ]);
 
   const allProfiles = profileGroups.flatMap((g) => g.profiles);
   const activeProfiles = allProfiles.filter((p) => p.active).length;
@@ -75,6 +83,8 @@ export default async function DashboardPage() {
   // Failed checkouts since they were last changed -- see lib/vault/failure-flags.ts.
   const flaggedProfiles = allProfiles.filter((p) => p.failures).length;
   const highRiskProfiles = allProfiles.filter((p) => p.failures?.risk === "high").length;
+  // Flagged by a runner, out of the bot until changed -- see lib/vault/profile-errors.ts.
+  const profileErrors = allProfiles.filter((p) => p.error).length;
 
   // Generation and Marketplace fees still owed -- marked sent or not, like a PAS charge: it's
   // owed until the person it's owed to says it arrived. Each goes to whoever took it on, so
@@ -95,11 +105,15 @@ export default async function DashboardPage() {
   // whom: one total and one payment button would send Chess's Crunchyroll fees -- or a
   // seller's Marketplace fee -- to the operator. The operator's share keeps its Discord
   // payment link, exactly as before.
-  const owedToOthers = data.owedByPayee.some((entry) => otherPayee(entry.payeeId)) || feesOwed.length > 0;
+  const owedToOthers =
+    data.owedByPayee.some((entry) => otherPayee(entry.payeeId)) || feesOwed.length > 0;
   const owesOperator = data.owedByPayee.some((entry) => !otherPayee(entry.payeeId));
 
   // One list, newest first: PAS charges by their drop, fees by the day they became owed.
-  const chargeList: ({ kind: "pas"; date: Date; charge: MemberChargeSummary } | { kind: "fee"; date: Date; fee: FeeRow })[] = [
+  const chargeList: (
+    | { kind: "pas"; date: Date; charge: MemberChargeSummary }
+    | { kind: "fee"; date: Date; fee: FeeRow }
+  )[] = [
     ...data.charges.map((charge) => ({ kind: "pas" as const, date: charge.windowStart, charge })),
     ...fees.map((fee) => ({ kind: "fee" as const, date: fee.date, fee })),
   ].sort((a, b) => b.date.getTime() - a.date.getTime());
@@ -296,10 +310,14 @@ export default async function DashboardPage() {
                   {/* Paid to the person, by the handles on each fee's own page. */}
                   {feesOwedByPayee.map((entry) => (
                     <li key={`fee-${entry.payeeId}`}>
-                      <span className="font-semibold text-white tabular-nums">{money(entry.cents)}</span> to{" "}
-                      {entry.name}
+                      <span className="font-semibold text-white tabular-nums">
+                        {money(entry.cents)}
+                      </span>{" "}
+                      to {entry.name}
                       <span className="block text-xs text-[var(--color-muted)]">
-                        {[...entry.kinds].map((kind) => (kind === "generation" ? "Generation" : "Marketplace")).join(" and ")}{" "}
+                        {[...entry.kinds]
+                          .map((kind) => (kind === "generation" ? "Generation" : "Marketplace"))
+                          .join(" and ")}{" "}
                         — how to pay is on each below.
                       </span>
                     </li>
@@ -381,93 +399,96 @@ export default async function DashboardPage() {
           ) : (
             <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
               {chargeList.map((item) => {
-                if (item.kind === "fee") return <FeeChargeRow key={`${item.fee.kind}-${item.fee.id}`} fee={item.fee} />;
+                if (item.kind === "fee")
+                  return <FeeChargeRow key={`${item.fee.kind}-${item.fee.id}`} fee={item.fee} />;
                 const { charge } = item;
                 return (
-                <li key={charge.id}>
-                  {/* `group` so the chevron can respond to a hover anywhere on the row,
+                  <li key={charge.id}>
+                    {/* `group` so the chevron can respond to a hover anywhere on the row,
                       not just on itself. */}
-                  <Link
-                    href={`/dashboard/charges/${charge.id}`}
-                    className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-[var(--color-elevated)]/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                        {charge.dropLabel}
-                        {/* A dot and a word for each state, so the colour is never the only
+                    <Link
+                      href={`/dashboard/charges/${charge.id}`}
+                      className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-[var(--color-elevated)]/40"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-2 text-sm font-semibold text-white">
+                          {charge.dropLabel}
+                          {/* A dot and a word for each state, so the colour is never the only
                             signal. */}
-                        {charge.paidAt ? (
-                          <Status tone="good">Paid</Status>
-                        ) : charge.paidCents > 0 ? (
-                          // Part-paid outranks the sent claim: money actually received is
-                          // a firmer fact than a claim about money, and it is what changes
-                          // the number they owe.
-                          <Status
-                            tone="warn"
-                            title={`${money(charge.paidCents)} of ${money(charge.totalCents)} received`}
-                          >
-                            Part paid
-                          </Status>
-                        ) : charge.paidClaimedAt ? (
-                          <Status
-                            tone="warn"
-                            title="You marked this sent — waiting on confirmation"
-                          >
-                            Sent
-                          </Status>
-                        ) : (
-                          <Status tone="brand">Unpaid</Status>
-                        )}
-                        {/* Who it goes to, when it isn't the operator: the one thing that
+                          {charge.paidAt ? (
+                            <Status tone="good">Paid</Status>
+                          ) : charge.paidCents > 0 ? (
+                            // Part-paid outranks the sent claim: money actually received is
+                            // a firmer fact than a claim about money, and it is what changes
+                            // the number they owe.
+                            <Status
+                              tone="warn"
+                              title={`${money(charge.paidCents)} of ${money(charge.totalCents)} received`}
+                            >
+                              Part paid
+                            </Status>
+                          ) : charge.paidClaimedAt ? (
+                            <Status
+                              tone="warn"
+                              title="You marked this sent — waiting on confirmation"
+                            >
+                              Sent
+                            </Status>
+                          ) : (
+                            <Status tone="brand">Unpaid</Status>
+                          )}
+                          {/* Who it goes to, when it isn't the operator: the one thing that
                             changes where the money is sent. */}
-                        {otherPayee(charge.payeeId) && (
-                          <span className="text-xs font-medium text-[var(--color-muted)]">
-                            to {otherPayee(charge.payeeId)!.name}
-                          </span>
-                        )}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--color-muted)]">
-                        {formatDate(charge.windowStart)} · {count(charge.unitCount)}{" "}
-                        {plural(charge.unitCount, "unit")} across {charge.lineCount}{" "}
-                        {plural(charge.lineCount, "product")}
-                        {/* Deliberately says nothing about OG or a rate -- the discount's
+                          {otherPayee(charge.payeeId) && (
+                            <span className="text-xs font-medium text-[var(--color-muted)]">
+                              to {otherPayee(charge.payeeId)!.name}
+                            </span>
+                          )}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--color-muted)]">
+                          {formatDate(charge.windowStart)} · {count(charge.unitCount)}{" "}
+                          {plural(charge.unitCount, "unit")} across {charge.lineCount}{" "}
+                          {plural(charge.lineCount, "product")}
+                          {/* Deliberately says nothing about OG or a rate -- the discount's
                             existence is not public. The amount is on the charge page. */}
-                        {charge.discountCents > 0 && " · discount applied"}
-                        {charge.creditCents > 0 &&
-                          (charge.totalCents === 0
-                            ? " · covered by ACO credit"
-                            : " · ACO credit applied")}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-lg font-bold text-white tabular-nums">
-                        {/* What is LEFT once something has been received. The full total
+                          {charge.discountCents > 0 && " · discount applied"}
+                          {charge.creditCents > 0 &&
+                            (charge.totalCents === 0
+                              ? " · covered by ACO credit"
+                              : " · ACO credit applied")}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-lg font-bold text-white tabular-nums">
+                          {/* What is LEFT once something has been received. The full total
                             is on the charge page; the number here is the one that answers
                             "what do I still owe". */}
-                        {money(
-                          charge.paidAt ? charge.totalCents : charge.totalCents - charge.paidCents,
-                        )}
-                      </span>
-                      {/* The row's only standing "this opens something" cue -- a hover
+                          {money(
+                            charge.paidAt
+                              ? charge.totalCents
+                              : charge.totalCents - charge.paidCents,
+                          )}
+                        </span>
+                        {/* The row's only standing "this opens something" cue -- a hover
                           background alone says nothing until you're already on it. Muted
                           at rest so it reads as affordance rather than decoration, and
                           it brightens and nudges right on hover. Decorative, so
                           aria-hidden: the link's own text is the accessible name. */}
-                      <svg
-                        aria-hidden
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="size-4 shrink-0 text-[var(--color-muted)] transition-[color,transform] duration-200 group-hover:text-[var(--color-fg)] motion-safe:group-hover:translate-x-0.5"
-                      >
-                        <path d="m9 18 6-6-6-6" />
-                      </svg>
-                    </div>
-                  </Link>
-                </li>
+                        <svg
+                          aria-hidden
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="size-4 shrink-0 text-[var(--color-muted)] transition-[color,transform] duration-200 group-hover:text-[var(--color-fg)] motion-safe:group-hover:translate-x-0.5"
+                        >
+                          <path d="m9 18 6-6-6-6" />
+                        </svg>
+                      </div>
+                    </Link>
+                  </li>
                 );
               })}
             </ul>
@@ -512,8 +533,19 @@ export default async function DashboardPage() {
                 Addresses, cards, and logins. Update them here instead of sending details over.
               </p>
 
-              {(expiredCards > 0 || needingAppPassword.length > 0 || flaggedProfiles > 0) && (
+              {(expiredCards > 0 ||
+                needingAppPassword.length > 0 ||
+                flaggedProfiles > 0 ||
+                profileErrors > 0) && (
                 <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                  {/* First: these are already out of the bot, not just at risk. */}
+                  {profileErrors > 0 && (
+                    <span className={FAILURE_CHIP.high}>
+                      <StatusDot tone="brand" />
+                      {count(profileErrors)} {plural(profileErrors, "profile")} flagged with an
+                      error
+                    </span>
+                  )}
                   {flaggedProfiles > 0 && (
                     <span className={FAILURE_CHIP[highRiskProfiles > 0 ? "high" : "flagged"]}>
                       <StatusDot tone={FAILURE_TONE[highRiskProfiles > 0 ? "high" : "flagged"]} />

@@ -9,6 +9,7 @@ import type {
 import { relativeTime } from "@/lib/format";
 import { siteMembership, siteStyle } from "@/lib/sites";
 import { EMPTY_ADDRESS_BOOK, type AddressBook } from "@/lib/vault/address-book";
+import { errorDetail } from "@/lib/vault/profile-errors";
 import {
   deleteProfiles,
   loadProfileForEdit,
@@ -18,7 +19,7 @@ import {
   type ActionResult,
 } from "@/lib/vault/actions";
 import { SiteChip } from "@/components/site-chip";
-import { Status, StatusDot } from "@/components/ui/status";
+import { LeadDot, Status, StatusDot } from "@/components/ui/status";
 import {
   BUTTON_DANGER,
   BUTTON_OUTLINE,
@@ -191,7 +192,13 @@ function ProfileRow({
       className={
         "flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5 " +
         (selected ? "bg-[var(--color-brand)]/5 " : "") +
-        (profile.failures ? FAILURE_ROW_ACCENT[profile.failures.risk] : "")
+        // A runner's profile error takes the red bar a third failure does: both mean this
+        // profile won't check out until its owner changes it.
+        (profile.error
+          ? FAILURE_ROW_ACCENT.high
+          : profile.failures
+            ? FAILURE_ROW_ACCENT[profile.failures.risk]
+            : "")
       }
     >
       {/* Both controls sit in one fixed-height box so the checkbox and the toggle share a
@@ -229,6 +236,12 @@ function ProfileRow({
               onToggle={() => setHistoryOpen((v) => !v)}
               controls={historyId}
             />
+          )}
+          {/* A runner flagged it: first of the problems, since it is the one that has already
+              taken the profile out of the bot. Who and when on tap; the note is on its own
+              line below, where it needn't be tapped for. See lib/vault/profile-errors.ts. */}
+          {profile.error && (
+            <HintChip label="Profile error" detail={errorDetail(profile.error)} tone="brand" />
           )}
           {profile.cardExpired && <Status tone="brand">Card expired</Status>}
           {/* Failed checkouts since it was last changed: orange, red at three. Beside the
@@ -301,6 +314,12 @@ function ProfileRow({
           {profile.email} · {profile.cardLabel} · exp {profile.cardExpMonth}/
           {profile.cardExpYear.slice(-2)} · {profile.shipCity}, {profile.shipState}
         </p>
+        {/* The runner's words, as they wrote them: what's wrong and what to change. */}
+        {profile.error?.note && (
+          <p className="mt-1 text-xs break-words text-[var(--color-fg)]">
+            &ldquo;{profile.error.note}&rdquo;
+          </p>
+        )}
         <RevealAppPassword
           email={profile.email}
           mailbox={profile.mailbox}
@@ -581,6 +600,8 @@ export function ProfileManager({
   const pendingCount = profiles.filter((p) => p.pendingSince !== null).length;
   const flaggedCount = profiles.filter((p) => p.failures).length;
   const highRiskCount = profiles.filter((p) => p.failures?.risk === "high").length;
+  // Flagged by a runner with an error: out of the bot until changed. See profile-errors.ts.
+  const errorCount = profiles.filter((p) => p.error).length;
   // The retailer's record since failure tracking began, or null when no profile has one.
   const totals = profiles.some((p) => p.activity)
     ? profiles.reduce(
@@ -595,18 +616,21 @@ export function ProfileManager({
 
   // Soft cap: the first N ACTIVE profiles run on the main bot, the rest on a backup.
   // Disabled profiles aren't running, so they don't hold a slot -- which means toggling
-  // one off promotes the next in line, and the "Backup bot" statuses move accordingly.
+  // one off promotes the next in line, and the "Backup bot" statuses move accordingly. A
+  // profile flagged with an error isn't running either, so it gives up its slot the same way
+  // (the admin table and the exports count them like this too -- admin-vault.ts).
   const cap = style.profileSoftCap;
   const backupIds = new Set<string>();
   if (cap !== undefined) {
     let slot = 0;
     for (const profile of profiles) {
-      if (!profile.active) continue;
+      if (!profile.active || profile.error) continue;
       slot += 1;
       if (slot > cap) backupIds.add(profile.id);
     }
   }
-  const onMain = cap === undefined ? activeCount : Math.min(activeCount, cap);
+  const runningCount = profiles.filter((p) => p.active && !p.error).length;
+  const onMain = cap === undefined ? runningCount : Math.min(runningCount, cap);
 
   async function onEdit(id: string) {
     setLoading(id);
@@ -753,6 +777,21 @@ export function ProfileManager({
       {editing && (
         <div className="mb-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
           <p className="mb-4 text-sm font-semibold text-white">Editing {editing.name}</p>
+          {/* The runner's note again, where the fixing happens -- and the rule, since a save
+              with nothing changed is the one thing that won't clear it. */}
+          {editing.error && (
+            <p className="-mt-2 mb-4 flex gap-2 text-xs text-[var(--color-muted)]">
+              <LeadDot tone="brand" />
+              <span>
+                <span className="font-medium text-[var(--color-fg)]">
+                  Flagged with a profile error
+                  {editing.error.note ? `: “${editing.error.note}”` : "."}
+                </span>{" "}
+                Change what&rsquo;s wrong and save — a saved change clears it and puts this profile
+                back in the bot. Saving it unchanged won&rsquo;t.
+              </span>
+            </p>
+          )}
           {/* KEYED ON THE PROFILE ID, and it is load-bearing. Clicking Edit on a second row
               while one is already open swaps this prop, and without a key React keeps the
               same form instance: its `useState(profile?.firstName)` initialisers don't re-run
@@ -804,6 +843,20 @@ export function ProfileManager({
                 {totals.failed} failed
               </span>
               . Tap a profile&rsquo;s count for its history.
+            </p>
+          )}
+          {/* First of the problems: a runner has already taken these out of the bot. The rows
+              carry each note; this says what to do, once. */}
+          {errorCount > 0 && (
+            <p className="mb-2 px-1 text-xs text-[var(--color-muted)]">
+              <span aria-hidden className="text-[var(--color-brand)]">
+                ⚠{" "}
+              </span>
+              <span className="font-semibold text-white">{errorCount}</span> of these profiles{" "}
+              {errorCount === 1 ? "has" : "have"} been flagged with a profile error and{" "}
+              {errorCount === 1 ? "is" : "are"} left out of the bot until you fix{" "}
+              {errorCount === 1 ? "it" : "them"}. Edit {errorCount === 1 ? "it" : "each one"} as the
+              note says and save — a saved change clears the error.
             </p>
           )}
           {/* Said once for the retailer, like the shared-card line below it. Members were

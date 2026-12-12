@@ -435,6 +435,39 @@ describe.skipIf(!canRun)("exports for a runner", () => {
     });
   });
 
+  /**
+   * A profile a runner flagged with an error is in no file -- profiles, accounts or app
+   * passwords -- until it's cleared. See lib/vault/profile-errors.ts.
+   */
+  describe("profile errors", () => {
+    it("leaves a flagged profile out of every file until its error is cleared", async () => {
+      const a1 = await prisma.vaultProfile.findFirstOrThrow({
+        where: { name: `${PREFIX}a1` },
+        select: { id: true },
+      });
+      const error = await prisma.vaultProfileError.create({
+        data: { profileId: a1.id, note: "Bad zip", flaggedBy: OPERATOR },
+      });
+      try {
+        const profiles = await exportAs(runner, `site=${SITE}&bot=all`);
+        expect(profilesIn(profiles.body)).toEqual([`${PREFIX}a2`]);
+        const accounts = await exportAs(runner, `site=${SITE}&format=accounts`);
+        expect(accounts.body.split("\n").filter((line) => line.startsWith(PREFIX))).toEqual([
+          `${A_ALIAS}:semi;colon`,
+        ]);
+
+        await prisma.vaultProfileError.update({
+          where: { id: error.id },
+          data: { clearedAt: new Date(), clearedBy: MEMBER_A },
+        });
+        const back = await exportAs(runner, `site=${SITE}&bot=all`);
+        expect(profilesIn(back.body)).toEqual([`${PREFIX}a1`, `${PREFIX}a2`]);
+      } finally {
+        await prisma.vaultProfileError.deleteMany({ where: { profileId: a1.id } });
+      }
+    });
+  });
+
   /** Costco's profiles in the file Hidden AIO loads. See hidden.ts for the format itself. */
   describe("Hidden CSV", () => {
     /** This test's rows in a Hidden CSV, each as column name -> value. */

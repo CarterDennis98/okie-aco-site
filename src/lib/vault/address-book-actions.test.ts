@@ -1,6 +1,7 @@
 /**
  * The address book end to end, and the two places it meets a profile: a saved card filling one,
- * and a profile copied into the book. Plus what an edit does to a profile's failure flags.
+ * and a profile copied into the book. Plus what an edit does to a profile's failure flags, and
+ * to a runner's profile error on it.
  *
  * Pinned against the real database, because the bugs worth catching here are all in what gets
  * written: a card that lands in a profile's columns still sealed for the book's (and so can
@@ -307,6 +308,15 @@ describe.skipIf(!canRun)("the address book", () => {
       count: 3,
       risk: "high",
     });
+    // And a runner's profile error on it, which the same real change clears.
+    const error = await prisma.vaultProfileError.create({
+      data: { profileId: profile.id, note: "Bad zip", flaggedBy: OTHER },
+    });
+    const errorNow = () =>
+      prisma.vaultProfileError.findUniqueOrThrow({
+        where: { id: error.id },
+        select: { clearedAt: true, clearedBy: true },
+      });
 
     const edit = {
       profileId: profile.id,
@@ -317,6 +327,7 @@ describe.skipIf(!canRun)("the address book", () => {
     // Saved exactly as it was: three failures and nothing changed is what red is for.
     expect(await saveProfile(profileForm(edit))).toEqual({ ok: true });
     expect((await loadFailureFlags(MEMBER)).get(profile.id)).toMatchObject({ count: 3 });
+    expect(await errorNow()).toEqual({ clearedAt: null, clearedBy: null });
 
     // A real change: the flag goes, and the profile remembers when.
     expect(await saveProfile(profileForm({ ...edit, shipCity: "Broken Arrow" }))).toEqual({
@@ -329,5 +340,7 @@ describe.skipIf(!canRun)("the address book", () => {
     });
     expect(after.shipCity).toBe("Broken Arrow");
     expect(after.failuresClearedAt).not.toBeNull();
+    // Cleared by the member's own edit, at the moment the failures were.
+    expect(await errorNow()).toEqual({ clearedAt: after.failuresClearedAt, clearedBy: MEMBER });
   });
 });

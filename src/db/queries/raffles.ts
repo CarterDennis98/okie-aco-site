@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { rafflesByProfile, type EntryChoice, type EntryRow } from "@/lib/raffles/entries";
 
 /**
@@ -120,7 +121,8 @@ export async function getRaffleCounts(siteKey: string): Promise<Record<string, R
   ]);
   const members = [...new Set(entries.map((e) => e.discordUserId))];
   const profiles = await prisma.vaultProfile.findMany({
-    where: { siteKey, active: true, discordUserId: { in: members } },
+    // As the exports read them: active, and none flagged with an error.
+    where: { siteKey, active: true, ...NO_OPEN_ERROR, discordUserId: { in: members } },
     select: { id: true, discordUserId: true },
   });
   const entered = rafflesByProfile(profiles, entries, raffles);

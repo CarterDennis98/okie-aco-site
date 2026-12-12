@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import {
   qtysByProfile,
   skusByProfile,
@@ -204,7 +205,8 @@ export async function getSelectionCounts(
   ]);
   const members = [...new Set(selections.map((s) => s.discordUserId))];
   const profiles = await prisma.vaultProfile.findMany({
-    where: { siteKey, active: true, discordUserId: { in: members } },
+    // As the exports read them: active, and none flagged with an error.
+    where: { siteKey, active: true, ...NO_OPEN_ERROR, discordUserId: { in: members } },
     select: { id: true, discordUserId: true },
   });
   const skus = skusByProfile(profiles, selections, catalog);

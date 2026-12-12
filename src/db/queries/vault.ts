@@ -8,6 +8,7 @@ import { loadFailureFlags } from "@/db/queries/failures";
 import { cardSignature, isExpired, maskedLabel } from "@/lib/vault/card";
 import type { FailureFlag } from "@/lib/vault/failure-flags";
 import type { ProfileActivity } from "@/lib/vault/profile-activity";
+import { OPEN_ERROR, type OpenError } from "@/lib/vault/profile-errors";
 import { nextProfileName, profileBaseFor, renumberedNames } from "@/lib/vault/profile-input";
 
 /**
@@ -79,6 +80,11 @@ export type VaultProfileSummary = {
    * flags it orange, or red at three -- see lib/vault/failure-flags.ts.
    */
   failures: FailureFlag | null;
+  /**
+   * The error a runner flagged it with, or null: it is out of every export until its owner
+   * changes it, which clears this. See lib/vault/profile-errors.ts.
+   */
+  error: OpenError | null;
   /**
    * Its record since failure tracking began -- checked out, cancelled, failed -- or null with
    * none. Filled in by the Profiles page only (db/queries/profile-activity.ts), so the
@@ -193,6 +199,7 @@ const SUMMARY_SELECT = {
   sameBillingAndShipping: true,
   updatedAt: true,
   account: { select: { email: true, hasMembership: true } },
+  errors: OPEN_ERROR,
 } as const;
 
 type SummaryRow = {
@@ -212,14 +219,32 @@ type SummaryRow = {
   sameBillingAndShipping: boolean;
   updatedAt: Date;
   account: { email: string; hasMembership: boolean };
+  errors: { note: string | null; flaggedBy: string; flaggedAt: Date }[];
 };
+
+/**
+ * Who flagged these rows' open errors, by Discord id, for the line that says so. Only the
+ * names the server knows: a runner who has left the server goes unnamed rather than as a
+ * bare id.
+ */
+async function flaggerNames(rows: SummaryRow[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.flatMap((row) => row.errors.map((e) => e.flaggedBy)))];
+  if (ids.length === 0) return new Map();
+  const members = await prisma.discordMember.findMany({
+    where: { discordUserId: { in: ids } },
+    select: { discordUserId: true, username: true, globalName: true },
+  });
+  return new Map(members.map((m) => [m.discordUserId, m.globalName ?? m.username]));
+}
 
 function toSummary(
   row: SummaryRow,
   coverage?: MailboxCoverage,
   changes?: ChangeState,
   failures?: Map<string, FailureFlag>,
+  flaggers?: Map<string, string>,
 ): VaultProfileSummary {
+  const error = row.errors[0];
   return {
     // Filled in per retailer by whoever assembles the groups; a lone profile shares
     // nothing with anyone.
@@ -227,6 +252,13 @@ function toSummary(
     pendingSince: changes?.pending.get(row.id) ?? null,
     confirmedAt: changes?.confirmed.get(row.id) ?? null,
     failures: failures?.get(row.id) ?? null,
+    error: error
+      ? {
+          note: error.note,
+          flaggedAt: error.flaggedAt,
+          flaggedByName: flaggers?.get(error.flaggedBy) ?? null,
+        }
+      : null,
     id: row.id,
     siteKey: row.siteKey,
     name: row.name,
@@ -265,11 +297,12 @@ export async function getMemberProfiles(
     loadChangeState(discordUserId),
     loadFailureFlags(discordUserId),
   ]);
+  const flaggers = await flaggerNames(rows);
 
   const bySite = new Map<string, VaultProfileSummary[]>();
   for (const row of rows) {
     const list = bySite.get(row.siteKey) ?? [];
-    list.push(toSummary(row, coverage, changes, failures));
+    list.push(toSummary(row, coverage, changes, failures, flaggers));
     bySite.set(row.siteKey, list);
   }
 
@@ -393,14 +426,15 @@ export async function getMemberProfile(
   // Resolved here rather than left null: a detail row that silently disagreed with the
   // summary about coverage -- or about whether an edit is still waiting -- would be a trap
   // for the next caller.
-  const [coverage, changes, failures] = await Promise.all([
+  const [coverage, changes, failures, flaggers] = await Promise.all([
     loadMailboxCoverage(discordUserId),
     loadChangeState(discordUserId),
     loadFailureFlags(discordUserId, profileId),
+    flaggerNames([row]),
   ]);
 
   return {
-    ...toSummary(row, coverage, changes, failures),
+    ...toSummary(row, coverage, changes, failures, flaggers),
     accountId: row.accountId,
     shipLine1: row.shipLine1,
     shipLine2: row.shipLine2,

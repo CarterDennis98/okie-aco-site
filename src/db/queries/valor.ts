@@ -5,6 +5,7 @@ import { getSetsInLine, getSkusForProfiles } from "@/db/queries/products";
 import { MISC_LINE } from "@/lib/products/misc-line";
 import { siteStyle } from "@/lib/sites";
 import { VALOR_PKC_SITE, VALOR_TARGET_SITE, splitPkc } from "@/lib/valor/split";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 
 /**
  * Counts for the Export page's Valor section: who each instance would run, by the same rule
@@ -26,6 +27,8 @@ export async function getValorOverview(operatorId: string): Promise<ValorOvervie
       where: {
         siteKey: VALOR_PKC_SITE,
         active: true,
+        // As the build reads them: none flagged with an error (lib/vault/profile-errors.ts).
+        ...NO_OPEN_ERROR,
         account: { assigneeId: operatorId },
         NOT: { discordUserId: operatorId },
       },
@@ -35,7 +38,12 @@ export async function getValorOverview(operatorId: string): Promise<ValorOvervie
       where: { siteKey: VALOR_PKC_SITE, active: true, discordUserId: operatorId },
     }),
     prisma.vaultProfile.findMany({
-      where: { siteKey: VALOR_TARGET_SITE, active: true, account: { assigneeId: operatorId } },
+      where: {
+        siteKey: VALOR_TARGET_SITE,
+        active: true,
+        ...NO_OPEN_ERROR,
+        account: { assigneeId: operatorId },
+      },
       select: { id: true, discordUserId: true },
     }),
     getSetsInLine(VALOR_TARGET_SITE, MISC_LINE),

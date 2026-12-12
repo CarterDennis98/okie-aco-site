@@ -321,6 +321,16 @@ export function AdminMemberPicker({
                     <Status tone="brand">{m.missingCvv} no CVV</Status>
                   </>
                 )}
+                {/* Profiles a runner flagged, out of every export until the member edits
+                    them -- so who is waiting on a fix shows without opening each member. */}
+                {m.errorCount > 0 && (
+                  <>
+                    {" · "}
+                    <Status tone="brand">
+                      {m.errorCount} {m.errorCount === 1 ? "error" : "errors"}
+                    </Status>
+                  </>
+                )}
               </p>
               {/* Who runs them. More than one name is a member split between bots, which is
                   worth seeing before exporting or moving them. */}

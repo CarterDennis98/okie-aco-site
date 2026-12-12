@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/db/client";
 import { clearFailures } from "@/db/queries/failures";
+import { clearProfileErrors } from "@/db/queries/profile-errors";
 import { defaultAssignee } from "@/db/queries/runners";
 import { getMemberProfile, type VaultProfileDetail } from "@/db/queries/vault";
 import { VaultAction, VaultEntity } from "@/generated/prisma/enums";
@@ -433,8 +434,10 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
       if (membership && membershipChanged) changed.push(`${membership.short} membership`);
 
       // A real change is the member acting on whatever failed: its failed checkouts stop
-      // counting from here, and the flag on it goes (lib/vault/failure-flags.ts). Saving it
-      // unchanged clears nothing -- that is the case three failures in a row are red for.
+      // counting from here, and the flag on it goes (lib/vault/failure-flags.ts) -- and so does
+      // a profile error a runner put on it, which lets it back into the exports
+      // (lib/vault/profile-errors.ts). Saving it unchanged clears nothing -- that is the case
+      // three failures in a row are red for, and an error left as it was stays an error.
       const changedAt = changed.length ? new Date() : null;
 
       // `fields` carries no name, so the existing one -- and its key -- are untouched.
@@ -449,7 +452,12 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
             ...(changedAt ? { failuresClearedAt: changedAt } : {}),
           },
         }),
-        ...(changedAt ? [clearFailures([existing.id], changedAt)] : []),
+        ...(changedAt
+          ? [
+              clearFailures([existing.id], changedAt),
+              clearProfileErrors([existing.id], changedAt, viewer.discordUserId),
+            ]
+          : []),
       ]);
 
       if (password || email !== existing.account.email || membershipChanged) {

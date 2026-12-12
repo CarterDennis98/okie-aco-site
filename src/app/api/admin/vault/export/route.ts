@@ -13,6 +13,7 @@ import { loadMailboxCoverage, mailboxFor } from "@/db/queries/email-coverage";
 import { DEFAULT_ACCOUNT_FORMAT, isAccountFormat } from "@/lib/vault/account-format";
 import { toAccountList } from "@/lib/vault/aycd";
 import { profilesForBot, type BotScope } from "@/lib/vault/bot-split";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { decrypt } from "@/lib/vault/crypto";
 import { aycdFile, fileResponse, hiddenFile } from "@/lib/vault/export-file";
 import {
@@ -282,6 +283,9 @@ export async function GET(request: Request) {
       where: {
         siteKey,
         active: true,
+        // Nor one a runner has flagged with an error, until its owner fixes it: the bot would
+        // only fail it again. See lib/vault/profile-errors.ts.
+        ...NO_OPEN_ERROR,
         ...(memberIds.length > 0 ? { discordUserId: { in: memberIds } } : {}),
         account: { ...runnerFilter, ...membershipFilter },
       },

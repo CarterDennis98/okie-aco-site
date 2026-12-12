@@ -97,11 +97,13 @@ export type DesiredRaffle = {
  *
  *   inactive  its member switched it off
  *   runner    it is assigned to another runner's bot
+ *   error     a runner flagged it with an error its member hasn't fixed yet
+ *             (lib/vault/profile-errors.ts)
  *   main      it is one of its member's first five, so it runs on the main bot
  *   backup    it is past its member's first five, so it runs on a backup bot
  *   member    its member isn't one this instance runs
  */
-export type AbsentReason = "inactive" | "runner" | "main" | "backup" | "member";
+export type AbsentReason = "inactive" | "runner" | "error" | "main" | "backup" | "member";
 
 /**
  * One Target profile the site holds, on any runner, and why it isn't here (null: it is).

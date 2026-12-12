@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/db/client";
 import { clearFailures } from "@/db/queries/failures";
+import { clearProfileErrors } from "@/db/queries/profile-errors";
 import { defaultAssignee } from "@/db/queries/runners";
 import { VaultAction, VaultEntity } from "@/generated/prisma/enums";
 import { requireMember } from "@/lib/auth/guard";
@@ -199,7 +200,8 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
     : null;
 
   // An import over a profile rewrites its details from the file, which is the member changing
-  // it: its failed checkouts stop counting, as they do for an edit (lib/vault/failure-flags.ts).
+  // it: its failed checkouts stop counting, as they do for an edit (lib/vault/failure-flags.ts),
+  // and a runner's error on it clears (lib/vault/profile-errors.ts).
   const importedAt = new Date();
   for (const update of plan.updates) {
     const [row] = await prisma.$transaction([
@@ -209,6 +211,7 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
         select: { id: true, name: true },
       }),
       clearFailures([update.profileId], importedAt),
+      clearProfileErrors([update.profileId], importedAt, viewer.discordUserId),
     ]);
     if (update.password) {
       await prisma.vaultAccount.update({

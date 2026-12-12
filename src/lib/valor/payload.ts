@@ -25,6 +25,7 @@ import { exportPhone } from "@/lib/vault/aycd";
 import { normalizeExpiry } from "@/lib/vault/card";
 import { decrypt } from "@/lib/vault/crypto";
 import { providerForEmail } from "@/lib/vault/email-providers";
+import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 
 /**
  * What each Valor instance should hold, according to the vault -- secrets included.
@@ -56,6 +57,9 @@ function loadProfiles(site: string, operatorId: string, { ownToo }: { ownToo: bo
     where: {
       siteKey: site,
       active: true,
+      // Not one flagged with an error until its member fixes it -- it leaves the backup the
+      // way a switched-off one does. See lib/vault/profile-errors.ts.
+      ...NO_OPEN_ERROR,
       account: { assigneeId: operatorId },
       ...(ownToo ? {} : { NOT: { discordUserId: operatorId } }),
     },
@@ -83,6 +87,8 @@ async function loadKnown(site: string) {
       active: true,
       discordUserId: true,
       account: { select: { email: true, assigneeId: true } },
+      // Whether it has an open error: one more reason it isn't on an instance.
+      errors: { where: { clearedAt: null }, select: { id: true }, take: 1 },
     },
   });
   return profiles.filter((profile) => profile.account !== null);
@@ -174,6 +180,7 @@ export async function buildValorPayload(
     if (on === position) return null;
     if (!profile.active) return "switched off";
     if (profile.account.assigneeId !== operatorId) return "another runner's";
+    if (profile.errors.length > 0) return "flagged with a profile error";
     if (profile.discordUserId === operatorId) return "your own — left out of the export";
     return on ? `runs on Instance ${on}` : "not on this instance";
   };
@@ -301,7 +308,9 @@ export async function buildValorPayload(
           ? "switched off"
           : profile.account.assigneeId !== operatorId
             ? "another runner's"
-            : `picked nothing from the ${MISC_LINE} line`,
+            : profile.errors.length > 0
+              ? "flagged with a profile error"
+              : `picked nothing from the ${MISC_LINE} line`,
     }));
 
   return {

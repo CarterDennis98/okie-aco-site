@@ -751,12 +751,58 @@ model VaultProfile {
   raffleEntries     RaffleEntryProfile[]
   // Marketplace claims copied from it, which its edits follow onto until they're ordered.
   marketClaims      MarketClaim[]
+  // Its runners' flags on it: something wrong that only its owner can fix. An open one keeps it
+  // out of every export until they change it. See VaultProfileError.
+  errors            VaultProfileError[]
 
   @@unique([siteKey, name])
   @@index([discordUserId, siteKey])
   @@index([profileKey])
   @@index([siteKey, active])
   @@map("vault_profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Profile errors
+// ---------------------------------------------------------------------------
+// A runner's flag on a profile: something about it is wrong that only its owner can fix -- the
+// retailer disabled the account, the address is in a form the retailer refuses. Set on the admin
+// Profiles page by a full admin, or by a runner on a profile in their own reach
+// (lib/auth/admin-scope.ts), with an optional note. The member gets ONE DM per save, listing
+// every profile that save flagged (lib/vault/profile-error-actions.ts).
+//
+// OPEN (cleared_at null) keeps the profile out of every export -- the AYCD and accounts files,
+// the Shikari and Valor backups -- exactly as switching it off would, and each backup's review
+// says why (NO_OPEN_ERROR in lib/vault/profile-errors.ts). It clears by itself when its owner
+// changes the profile, in the same write and on the same rule that clears its failed checkouts
+// (saveProfile); a runner can clear it too. Rows stay once cleared, so what was flagged, by
+// whom, and how it ended is on file for as long as the profile is.
+model VaultProfileError {
+  id        String @id @default(uuid())
+  profileId String @map("profile_id")
+
+  // What's wrong, in the runner's words, as the member's DM and Profiles page show it.
+  note String?
+
+  // Discord ids, like every other actor column.
+  flaggedBy String   @map("flagged_by")
+  flaggedAt DateTime @default(now()) @map("flagged_at") @db.Timestamptz(3)
+  // Moves when the note is edited, and when it clears.
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  // Null while open. `clearedBy` is the profile's owner when their own change cleared it, or
+  // the runner who cleared it by hand.
+  clearedAt DateTime? @map("cleared_at") @db.Timestamptz(3)
+  clearedBy String?   @map("cleared_by")
+
+  profile VaultProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  // One OPEN error per profile, held by the database: two runners flagging one profile at once
+  // can't leave two open rows. Partial, so findUnique can't use it: use findFirst with
+  // `clearedAt: null`.
+  @@unique([profileId], map: "vault_profile_errors_open_key", where: raw("cleared_at IS NULL"))
+  @@map("vault_profile_errors")
 }
 
 // ---------------------------------------------------------------------------
