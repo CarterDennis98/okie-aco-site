@@ -199,14 +199,11 @@ export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
     update: { ...login, ...(existing && existing.imapHost !== server.host ? { readThrough: null } : {}) },
   });
   revalidatePath(MARKET_PATH);
-  const where = server.provider ? `this ${server.provider.label} inbox` : `${server.host}`;
+  // Its spam folder too: retailer mail often lands there (imap-read.ts).
+  const where = server.provider ? `this ${server.provider.label} inbox and its spam folder` : "its inbox and spam folder";
   return {
     ok: true,
-    message: existing
-      ? `Updated ${email}. Order emails in ${where} are read every hour.`
-      : server.provider
-        ? `Connected ${email}. Order emails in this ${server.provider.label} inbox are read every hour.`
-        : `Connected ${email} on ${server.host}. Order emails in this inbox are read every hour.`,
+    message: `${existing ? "Updated" : "Connected"} ${email}${server.provider ? "" : ` on ${server.host}`}. Order emails in ${where} are read every hour.`,
   };
 }
 

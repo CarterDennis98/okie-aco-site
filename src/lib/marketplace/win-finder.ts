@@ -19,10 +19,10 @@ import {
  * Fetch orders: the seller's new wins, found in their own inboxes, for them to list in a few
  * clicks instead of typing each one in.
  *
- * Only when the seller presses it. It reads every inbox they connected, the same read-only way
- * tracking does (imap-read.ts: EXAMINE, BODY.PEEK, nothing marked read): mail from Target,
- * Pokémon Center and Premium Bandai in the last WIN_LOOKBACK_DAYS, the newest first, downloading
- * only messages whose subject might be a win -- and keeps nothing. What it found goes back to the
+ * Only when the seller presses it. It reads every inbox they connected, and its spam folder, the
+ * same read-only way tracking does (imap-read.ts: EXAMINE, BODY.PEEK, nothing marked read): mail
+ * from Target, Pokémon Center and Premium Bandai in the last WIN_LOOKBACK_DAYS, the newest first,
+ * downloading only messages whose subject might be a win -- and keeps nothing. What it found goes back to the
  * seller's browser: the retailer, the winning account, the product it most likely is, how many,
  * when it has to be bought by, and the subject line, so the seller can tell. Only a win they then
  * list leaves a trace -- its listing, with a fingerprint of the email (winEmailKey) so it's shown
@@ -31,9 +31,9 @@ import {
 
 /** How far back a win is looked for. Purchase windows run a day or three; a week and a bit covers a late look. */
 export const WIN_LOOKBACK_DAYS = 10;
-/** The newest this many retailer emails per inbox are looked at, by their headers. */
+/** The newest this many retailer emails in each folder -- an inbox, then its spam -- are looked at, by their headers. */
 const MAX_HEADERS = 1500;
-/** And at most this many that might be wins are downloaded, newest first. */
+/** And at most this many in each that might be wins are downloaded, newest first. */
 const MAX_MESSAGES = 40;
 
 export type FoundWin = {

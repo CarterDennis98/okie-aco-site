@@ -39,6 +39,9 @@ export const metadata: Metadata = {
  *   "read-only, unread"   lib/marketplace/imap-read.ts: EXAMINE and BODY.PEEK, retailer senders
  *                         only, since the oldest open claim and 45 days at most (tracking.ts), or
  *                         the last WIN_LOOKBACK_DAYS for Fetch orders (win-finder.ts)
+ *   "the spam folder"     imap-read.ts again: one LIST of the folder names, none kept, to find the
+ *                         folder marked \Junk or named Spam/Junk/Bulk (spamFolderOf); its name is
+ *                         kept only as the key of its read mark (seller_mailboxes.read_through)
  *   "up to ten"           MAX_SELLER_MAILBOXES (lib/marketplace/tracking.ts)
  *   "what it keeps"       market_claims order fields + market_claim_events; never the email
  *   "only then"           fetchSellerWins (lib/marketplace/win-actions.ts) is the only caller of
@@ -53,7 +56,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="5 December 2026">
+    <LegalPage title="Privacy" lastUpdated="12 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -213,28 +216,31 @@ export default function PrivacyPage() {
         accounts&rsquo; emails arrive in — up to ten — each with an app password (or, for a mailbox
         on the seller&rsquo;s own mail server, that mailbox&rsquo;s password) that is encrypted like
         yours and never shown again. About once an hour, when the seller presses Update tracking, or
-        when you press Check for updates on your claim, the site reads those mailboxes read-only: it
-        asks each mail server only for mail from Target and Pokémon Center since the seller&rsquo;s
-        oldest open claim (45 days back at most), opens only the ones that look like order emails,
-        and leaves them all unread.
+        when you press Check for updates on your claim, the site reads each mailbox&rsquo;s inbox
+        and spam folder (retailer mail often lands in spam) read-only: it asks each mail server only
+        for mail from Target and Pokémon Center since the seller&rsquo;s oldest open claim (45 days
+        back at most), opens only the ones that look like order emails, and leaves them all unread.
+        To find the spam folder it asks for the mailbox&rsquo;s list of folder names, and keeps none
+        of them.
         To tell which claim an email is
         about, it compares it with the claim&rsquo;s order and tracking numbers, the winning account,
         and the ship-to last name, house number, and ZIP code. From each email it keeps the order
         number, carrier, tracking number and link, the subject line, the date, how far the order has
         got, when it&rsquo;s due (&ldquo;Arrives Thu, Nov 12&rdquo;), and whether Target called it a
         preorder — never the email itself. To pick up where it left off, it also keeps how far into
-        each mailbox it has read. That history is visible to you, the seller, and Okie admins.
+        each mailbox&rsquo;s inbox and spam folder it has read. That history is visible to you, the
+        seller, and Okie admins.
         Premium Bandai&rsquo;s order emails aren&rsquo;t read: its seller updates those claims by hand.
       </p>
       <p>
         <strong>Finding wins to list.</strong> When a seller presses Fetch orders — and only then —
-        the site reads the same mailboxes the same read-only way, for mail from Target, Pokémon
-        Center and Premium Bandai from the last 10 days, opens only the emails whose subject looks
-        like a win, and leaves them all unread. What it finds — the retailer, the winning account,
-        the product, how many, when it has to be bought by, and the subject line — is shown to that
-        seller alone, and isn&rsquo;t kept. Only a win the seller then lists is: as its listing, with
-        the winning account just as if they&rsquo;d typed it in, and a fingerprint of the email so the
-        same win can&rsquo;t be listed twice.
+        the site reads the same mailboxes, inbox and spam folder, the same read-only way, for mail
+        from Target, Pokémon Center and Premium Bandai from the last 10 days, opens only the emails
+        whose subject looks like a win, and leaves them all unread. What it finds — the retailer,
+        the winning account, the product, how many, when it has to be bought by, and the subject
+        line — is shown to that seller alone, and isn&rsquo;t kept. Only a win the seller then
+        lists is: as its listing, with the winning account just as if they&rsquo;d typed it in,
+        and a fingerprint of the email so the same win can&rsquo;t be listed twice.
       </p>
 
       <h2>Messages from the Okie bot</h2>

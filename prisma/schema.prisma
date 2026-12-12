@@ -1745,8 +1745,11 @@ model SellerMailbox {
   verifiedAt     DateTime? @map("verified_at") @db.Timestamptz(3)
   lastError      String?   @map("last_error")
   lastCheckedAt  DateTime? @map("last_checked_at") @db.Timestamptz(3)
-  // How far the reads have got: "<UIDVALIDITY>:<last UID dealt with>", so each read starts
-  // where the last stopped (lib/marketplace/imap-read.ts). Text, as both can pass 2^31.
+  // How far the reads have got in each folder -- the inbox, and its spam folder by the server's
+  // name for it: {"INBOX":"<UIDVALIDITY>:<last UID dealt with>","[Gmail]/Spam":"…"}, so each read
+  // starts where the last stopped (parseReadMarks, lib/marketplace/imap-read.ts). Before 12 Dec
+  // 2026 the inbox's alone, bare: "<UIDVALIDITY>:<UID>", which still reads. Text, as both can
+  // pass 2^31.
   readThrough    String?   @map("read_through")
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

@@ -86,7 +86,7 @@ export function SellerMailboxes({
           Connect the inboxes your winning accounts&rsquo; emails land in — up to {max}, one per mail login. Then Fetch
           orders finds your new raffle wins and invites in them, ready to list in a few clicks, and each claim follows its
           order by itself: ordered, shipped, delivered, with tracking. Only Target, Pokémon Center and Premium Bandai emails
-          are read — never anything else — and they&rsquo;re left unread.
+          are read, in each inbox and its spam folder — never anything else — and they&rsquo;re left unread.
         </p>
         <MailboxForm providers={providers} onSaved={(text) => setMessage({ tone: "ok", text })} />
         {note && <div className="mt-2">{note}</div>}
@@ -103,7 +103,8 @@ export function SellerMailboxes({
           <p className="mt-0.5 max-w-xl text-xs text-[var(--color-muted)]">
             <span className="text-[var(--color-fg)]">Fetch orders</span> finds new wins and invites in them for you to list.{" "}
             <span className="text-[var(--color-fg)]">Update tracking</span> follows your claims&rsquo; orders — it also runs
-            every hour while you have orders open{checkedLabel ? `, last ${checkedLabel}` : ""}.
+            every hour while you have orders open{checkedLabel ? `, last ${checkedLabel}` : ""}. Both look in each
+            inbox&rsquo;s spam folder too.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -4,7 +4,7 @@
  *
  * The properties with something behind them: only a seller can look, and only in their own
  * inboxes, read-only, keeping nothing -- no place in the inbox, no record of what was found; every
- * inbox is read with its own login, and an email two of them hold is one win; losses, order
+ * inbox is read with its own login, its spam folder too, and an email two of them hold is one win; losses, order
  * emails and wins older than the window are left out; a win is listed once however often it's
  * pressed, which the database holds too, and shows as listed next time, as does one the seller
  * typed in by hand; what comes back is checked like List wins, payment info included; an inbox
@@ -366,5 +366,28 @@ describe.skipIf(!canRun)("Fetch orders", () => {
       ok: false,
       error: `Couldn't read any of your inboxes: seller@gmail.com (${REFUSED}); winners@yahoo.com (${REFUSED}).`,
     });
+  });
+
+  it("finds a win Gmail put in spam, read the same read-only way, and keeps no place there either", async () => {
+    later();
+    const gmail = fakeImap({
+      messages: [{ uid: 2, raw: emails.w1() }],
+      folders: [
+        { name: "[Gmail]", attributes: "\\HasChildren \\Noselect", messages: [] },
+        { name: "[Gmail]/Spam", attributes: "\\HasNoChildren \\Junk", messages: [{ uid: 1, raw: targetWin("w5@icloud.com", "<w5-1701@em.target.com>", 2) }] },
+      ],
+    });
+    mail.byHost = { "imap.gmail.com": gmail.connect, "imap.mail.yahoo.com": fakeImap({ messages: [] }).connect };
+    const result = found(await fetchSellerWins());
+    // The new one first, from spam; w1, from the inbox, listed earlier.
+    expect(result.wins.map((w) => [w.account, w.inbox, w.listed])).toEqual([
+      ["w5@icloud.com", "seller@gmail.com", false],
+      ["w1@icloud.com", "seller@gmail.com", true],
+    ]);
+    const sent = gmail.commands();
+    expect(sent).toContain('r7 EXAMINE "[Gmail]/Spam"');
+    expect(sent.some((c) => /\b(?:SELECT|STORE|COPY|MOVE|EXPUNGE)\b/.test(c))).toBe(false);
+    expect(sent.filter((c) => c.includes("UID FETCH")).every((c) => c.includes("BODY.PEEK"))).toBe(true);
+    expect((await prisma.sellerMailbox.findMany({ where: { sellerId: SELLER } })).map((m) => m.readThrough)).toEqual([null, null]);
   });
 });

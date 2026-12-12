@@ -5,11 +5,13 @@ import { sendRecordedDm } from "@/lib/discord/dm";
 import { siteUrl } from "@/lib/discord/webhook";
 import { trackingLink } from "@/lib/marketplace/carriers";
 import {
+  formatReadMarks,
+  parseReadMarks,
   readRetailerMail,
   type ByteConnect,
   type FetchedMessage,
   type MailHeaders,
-  type MailReadMark,
+  type MailReadMarks,
   type MailReadOptions,
 } from "@/lib/marketplace/imap-read";
 import { marketSiteLabel } from "@/lib/marketplace/listing-input";
@@ -38,8 +40,9 @@ import { decrypt } from "@/lib/vault/crypto";
  * Each seller connects the mailboxes their winning accounts' mail lands in -- up to
  * MAX_SELLER_MAILBOXES, each with its own login. Hourly, from the bot's tick, and whenever
  * someone on a claim presses Check for updates (or the seller, Update tracking), this reads every
- * one of those inboxes' Target and Pokémon Center mail since the seller's oldest open claim --
- * each from where its last read stopped (imap-read.ts), the claims' own mail first -- keeps the
+ * one of those inboxes' Target and Pokémon Center mail since the seller's oldest open claim, in
+ * the inbox and then its spam folder, where retailer mail often lands -- each folder from where
+ * its last read stopped (imap-read.ts), the claims' own mail first -- keeps the
  * order emails (order-emails.ts), decides which claim each is about (match.ts), and moves those
  * claims along (progress.ts), logging every email it used on the claim's history, once. An inbox
  * that can't be read is recorded on itself and doesn't hold up the others.
@@ -161,7 +164,7 @@ export function sellerMailboxes(sellerId: string): Promise<Mailbox[]> {
 }
 
 export type InboxRead =
-  | { ok: true; mailbox: Mailbox; messages: FetchedMessage[]; mark: MailReadMark | null }
+  | { ok: true; mailbox: Mailbox; messages: FetchedMessage[]; marks: MailReadMarks | null }
   | {
       ok: false;
       mailbox: Mailbox;
@@ -173,10 +176,11 @@ export type InboxRead =
     };
 
 /**
- * One inbox, read with its own login: from its own read mark when `resume` is set, else the
- * whole window. Never throws for a mail problem. A refused or unreadable password is recorded on
- * the mailbox, where its seller sees it; a read that worked clears that. An unreachable server
- * says nothing about the password, so nothing is recorded against it.
+ * One inbox -- and its spam folder -- read with its own login: from its own read marks when
+ * `resume` is set, else the whole window. Never throws for a mail problem. A refused or
+ * unreadable password is recorded on the mailbox, where its seller sees it; a read that worked
+ * clears that. An unreachable server says nothing about the password, so nothing is recorded
+ * against it; nor does a spam folder that couldn't be read this time, since the inbox was.
  */
 export async function readSellerInbox(
   mailbox: Mailbox,
@@ -207,7 +211,7 @@ export async function readSellerInbox(
     port: mailbox.imapPort,
     user: mailbox.email,
     password,
-    resume: resume ? parseMark(mailbox.readThrough) : null,
+    resume: resume ? parseReadMarks(mailbox.readThrough) : null,
   });
   if (!result.ok) {
     if (result.kind === "network") {
@@ -238,18 +242,12 @@ export async function readSellerInbox(
         }
       : { ok: false, mailbox, kind: "mailbox", error: "The seller's inbox wouldn't open.", reason: "its inbox wouldn't open" };
   }
+  if (result.spamTrouble) {
+    // The inbox was read; its spam folder waits for the next read. Host and reason only.
+    console.warn(`marketplace mail spam folder unread: ${mailbox.imapHost} — ${result.spamTrouble}`);
+  }
   await prisma.sellerMailbox.update({ where: { id: mailbox.id }, data: { lastError: null, verifiedAt: now } });
-  return { ok: true, mailbox, messages: result.messages, mark: result.mark };
-}
-
-/** The mailbox's read mark, "<UIDVALIDITY>:<UID>", and back. */
-function parseMark(value: string | null): MailReadMark | null {
-  const found = /^(\d+):(\d+)$/.exec(value ?? "");
-  return found ? { uidValidity: Number(found[1]), lastUid: Number(found[2]) } : null;
-}
-
-function formatMark(mark: MailReadMark | null): string | null {
-  return mark ? `${mark.uidValidity}:${mark.lastUid}` : null;
+  return { ok: true, mailbox, messages: result.messages, marks: result.marks };
 }
 
 function firstTracking(email: OrderEmail): FoundTracking | null {
@@ -511,9 +509,9 @@ export async function checkSellerMail(
   for (const [claimId, note] of notes) {
     await prisma.marketClaim.update({ where: { id: claimId }, data: { lastCheckedAt: now, checkNote: note } });
   }
-  // Only now that what it read is written: each inbox's next read starts after it.
+  // Only now that what it read is written: each inbox's next read starts after it, in each folder.
   for (const read of done) {
-    await prisma.sellerMailbox.update({ where: { id: read.mailbox.id }, data: { readThrough: formatMark(read.mark) } });
+    await prisma.sellerMailbox.update({ where: { id: read.mailbox.id }, data: { readThrough: formatReadMarks(read.marks) } });
   }
 
   await tellBuyers(reached, byId);

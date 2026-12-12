@@ -1,18 +1,44 @@
 import type { ByteSocket } from "@/lib/marketplace/imap-read";
 
 /**
- * A scripted IMAP server for the mailbox reader: answers LOGIN, EXAMINE, UID SEARCH (with every
- * message, whatever was asked -- the reader checks its own mark) and the two UID FETCHes the way
- * Gmail does, with each message's bytes as a `{n}` literal -- and can cut
+ * A scripted IMAP server for the mailbox reader: answers LOGIN, LIST, EXAMINE, UID SEARCH (with
+ * every message in the folder, whatever was asked -- the reader checks its own mark) and the two
+ * UID FETCHes the way Gmail does, with each message's bytes as a `{n}` literal -- and can cut
  * its answers into small chunks, so a literal or a CRLF arrives split across reads.
+ *
+ * The inbox is `messages`. Other folders -- a spam folder, Gmail's "[Gmail]" above it -- are
+ * `folders`, which LIST names after INBOX; with none, LIST names INBOX alone.
  */
 
 export type FakeMessage = { uid: number; raw: string | Buffer };
 
+export type FakeFolder = {
+  /** Its name on the server: "[Gmail]/Spam", "Junk", "INBOX.spam". */
+  name: string;
+  /** As LIST gives them. "\\HasNoChildren" when unset. */
+  attributes?: string;
+  /** The hierarchy delimiter LIST gives: "/" when unset, null for NIL. */
+  delimiter?: string | null;
+  messages: FakeMessage[];
+  /** 5 when unset. */
+  uidValidity?: number;
+  /** "no" won't open it, the way Gmail answers a folder it can't. */
+  examine?: "ok" | "no";
+  /** Name it in LIST as a `{n}` literal, the way some servers send an awkward name. */
+  literal?: boolean;
+};
+
 export type FakeImapScript = {
+  /** The inbox. */
   messages: FakeMessage[];
   /** The inbox's UIDVALIDITY, which a rebuilt inbox changes. 3 when unset. */
   uidValidity?: number;
+  /** Folders besides the inbox. */
+  folders?: FakeFolder[];
+  /** "bad" refuses LIST. */
+  list?: "ok" | "bad";
+  /** Hang up when a command starting with this arrives: a server dropping out part-way. */
+  hangUpOn?: string;
   greeting?: string;
   /** "no" answers the login the way Gmail does a wrong app password. */
   login?: "ok" | "no";
@@ -54,12 +80,18 @@ function headerFields(raw: Buffer): Buffer {
   return Buffer.from(`${kept.join("\r\n")}\r\n\r\n`, "latin1");
 }
 
+const quote = (value: string) => `"${value.replace(/[\\"]/g, "\\$&")}"`;
+const bytesOf = (messages: FakeMessage[]) =>
+  messages.map((m) => ({ uid: m.uid, raw: Buffer.isBuffer(m.raw) ? m.raw : Buffer.from(m.raw, "utf8") }));
+
 export function fakeImap(script: FakeImapScript) {
   const written: string[] = [];
   const onData: ((chunk: Buffer) => void)[] = [];
   const onClose: (() => void)[] = [];
   let closed = false;
-  const messages = script.messages.map((m) => ({ uid: m.uid, raw: Buffer.isBuffer(m.raw) ? m.raw : Buffer.from(m.raw, "utf8") }));
+  const inbox = { name: "INBOX", uidValidity: script.uidValidity ?? 3, messages: bytesOf(script.messages) };
+  const folders = (script.folders ?? []).map((folder) => ({ ...folder, uidValidity: folder.uidValidity ?? 5, messages: bytesOf(folder.messages) }));
+  let selected = inbox;
 
   const send = (...parts: (string | Buffer)[]) => {
     const payload = Buffer.concat(parts.map((p) => (Buffer.isBuffer(p) ? p : Buffer.from(p, "latin1"))));
@@ -85,22 +117,43 @@ export function fakeImap(script: FakeImapScript) {
       const [tag, ...rest] = data.replace(/\r\n$/, "").split(" ");
       const command = rest.join(" ");
 
-      if (command.startsWith("LOGIN ")) {
+      if (script.hangUpOn && command.startsWith(script.hangUpOn)) {
+        setTimeout(() => socket.destroy(), 0);
+      } else if (command.startsWith("LOGIN ")) {
         send(
           script.login === "no"
             ? `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n`
             : `* CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS\r\n${tag} OK seller@gmail.com authenticated (Success)\r\n`,
         );
-      } else if (command === "EXAMINE INBOX") {
-        send(`* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* ${messages.length} EXISTS\r\n* OK [UIDVALIDITY ${script.uidValidity ?? 3}] UIDs valid.\r\n${tag} OK [READ-ONLY] INBOX selected. (Success)\r\n`);
+      } else if (command.startsWith("LIST ")) {
+        if (script.list === "bad") {
+          send(`${tag} BAD Could not parse command\r\n`);
+          return;
+        }
+        const lines: string[] = ['* LIST (\\HasNoChildren) "/" "INBOX"\r\n'];
+        for (const folder of folders) {
+          const head = `* LIST (${folder.attributes ?? "\\HasNoChildren"}) ${folder.delimiter === null ? "NIL" : quote(folder.delimiter ?? "/")} `;
+          lines.push(folder.literal ? `${head}{${Buffer.byteLength(folder.name, "latin1")}}\r\n${folder.name}\r\n` : `${head}${quote(folder.name)}\r\n`);
+        }
+        send(...lines, `${tag} OK Success\r\n`);
+      } else if (command.startsWith("EXAMINE ")) {
+        const asked = command.slice("EXAMINE ".length);
+        const name = asked.startsWith('"') ? asked.slice(1, -1).replace(/\\(.)/g, "$1") : asked;
+        const folder = name.toUpperCase() === "INBOX" ? inbox : folders.find((f) => f.name === name && f.examine !== "no");
+        if (!folder) {
+          send(`${tag} NO [NONEXISTENT] Unknown Mailbox: ${name} (Failure)\r\n`);
+          return;
+        }
+        selected = folder;
+        send(`* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n* ${folder.messages.length} EXISTS\r\n* OK [UIDVALIDITY ${folder.uidValidity}] UIDs valid.\r\n${tag} OK [READ-ONLY] ${name} selected. (Success)\r\n`);
       } else if (command.startsWith("UID SEARCH ")) {
-        send(`* SEARCH ${messages.map((m) => m.uid).join(" ")}\r\n${tag} OK SEARCH completed (Success)\r\n`);
+        send(`* SEARCH ${selected.messages.map((m) => m.uid).join(" ")}\r\n${tag} OK SEARCH completed (Success)\r\n`);
       } else if (command.startsWith("UID FETCH ")) {
         const [, set, rest2] = /^UID FETCH ([\d,:]+) (.*)$/.exec(command) ?? [];
         const wanted = uidsIn(set ?? "");
         const partial = /BODY\.PEEK\[\]<0\.(\d+)>/.exec(rest2 ?? "");
         const parts: (string | Buffer)[] = [];
-        messages.forEach((message, index) => {
+        selected.messages.forEach((message, index) => {
           if (!wanted.has(message.uid)) return;
           if (partial) {
             parts.push(...fetchResponse(index + 1, message.uid, "BODY[]<0>", message.raw.subarray(0, Number(partial[1]))));
