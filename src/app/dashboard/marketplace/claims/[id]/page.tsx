@@ -2,12 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { ClaimFeePanel } from "@/components/marketplace/claim-fee-panel";
+import { ClaimHeader } from "@/components/marketplace/claim-header";
 import { ClaimStatusBadge } from "@/components/marketplace/claim-status";
 import { ChangeCheckout, ClaimProgress, RevealCard } from "@/components/marketplace/claim-tools";
 import { RefreshTracking } from "@/components/marketplace/tracking-tools";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { LeadDot, Status } from "@/components/ui/status";
-import { BUTTON_OUTLINE_SM, PAGE_TITLE, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { BUTTON_OUTLINE_SM, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import {
   getCheckoutChoices,
   getClaimBatchFor,
@@ -20,6 +21,7 @@ import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
 import { WINS_PER_ADDRESS } from "@/lib/marketplace/address-limit";
 import { trackingLink } from "@/lib/marketplace/carriers";
+import { dueLine, winsLine } from "@/lib/marketplace/claim-lines";
 import { marketSiteLabel, productTitle, tracksOrderEmails } from "@/lib/marketplace/listing-input";
 import { paymentLine } from "@/lib/staff/payment";
 
@@ -135,27 +137,15 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
           ← {isBuyer ? "My claims" : "Your listings"}
         </Link>
 
-        <header className="mt-5 flex items-center gap-4 sm:gap-5">
-          {/* The listing's picture, on white like the Marketplace card's. */}
-          {first.listing.imageUrl && (
-            <div className="size-20 shrink-0 overflow-hidden rounded-panel border border-[var(--color-edge)] bg-white sm:size-28">
-              {/* A plain <img>, as on the Marketplace: retailer hosts aren't set up for next/image. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={first.listing.imageUrl} alt="" className="size-full object-contain p-2" />
-            </div>
-          )}
-          <div className="min-w-0">
-            <h1 className={PAGE_TITLE}>
-              {batch.claims.length > 1 ? `${batch.claims.length} wins of ` : ""}
-              {first.listing.qty > 1 ? `${first.listing.qty} × ` : ""}
-              {productTitle(first.listing)}
-            </h1>
-            <p className="mt-2 text-sm text-[var(--color-muted)]">
-              {marketSiteLabel(first.listing.siteKey)} ·{" "}
-              {isBuyer ? `from ${batch.sellerName}` : `claimed by ${batch.buyerName}`} · {when(first.createdAt)}
-            </p>
-          </div>
-        </header>
+        <ClaimHeader
+          imageUrl={first.listing.imageUrl}
+          title={productTitle(first.listing)}
+          quantity={winsLine(batch.claims.length, first.listing.qty, batch.claims.length - live.length)}
+          site={marketSiteLabel(first.listing.siteKey)}
+          sellerName={isSeller ? null : batch.sellerName}
+          buyerName={isBuyer ? null : batch.buyerName}
+          claimed={when(first.createdAt)}
+        />
 
         {/* The fee: owed from the moment of claiming, and due by the listing's deadline. */}
         <div className="mt-6">
@@ -205,7 +195,7 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
                     )}
                     {claim.orderNumber && <Row label="Order">{claim.orderNumber}</Row>}
                     {claim.estimate && (claim.status === "ORDERED" || claim.status === "SHIPPED") && (
-                      <Row label="Due">{claim.estimate}</Row>
+                      <Row label={dueLine(claim.estimate).label}>{dueLine(claim.estimate).date}</Row>
                     )}
                     {claim.trackingNumber && (
                       <Row label="Tracking">

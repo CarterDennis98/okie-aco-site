@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AllClaims } from "@/components/marketplace/all-claims";
-import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
+import { ClaimList } from "@/components/marketplace/claim-list";
 import { FetchOrders } from "@/components/marketplace/fetch-orders";
 import { LISTING_GRID, ListingCard } from "@/components/marketplace/listing-card";
 import { ListingForm } from "@/components/marketplace/listing-form";
@@ -38,7 +38,6 @@ import {
   getSellerMailboxes,
   getSellerTodoCount,
   mailboxStatus,
-  type ClaimRow,
   type ListingGroup,
 } from "@/db/queries/marketplace";
 import { getStaffPayment, getStaffPayments } from "@/db/queries/staff";
@@ -46,11 +45,9 @@ import { operatorId } from "@/lib/auth/admin-scope";
 import { requireMember } from "@/lib/auth/guard";
 import { relativeTime } from "@/lib/format";
 import { SAME_RAFFLE_MS, sameRaffle } from "@/lib/marketplace/address-limit";
-import { MARKET_SITES, isMarketSite, marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { MARKET_SITES, isMarketSite } from "@/lib/marketplace/listing-input";
 import { CLAIM_STATES, type ClaimState } from "@/lib/marketplace/oversight";
 import { MAX_SELLER_MAILBOXES } from "@/lib/marketplace/tracking";
-import { money } from "@/lib/money";
-import { raffleTimeLabel } from "@/lib/raffles/time";
 import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
 import { EMAIL_PROVIDERS, isKnownImapHost } from "@/lib/vault/email-providers";
 
@@ -333,77 +330,5 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
 
       <SiteFooter />
     </>
-  );
-}
-
-/** The buyer's claims, a claim batch to a row. */
-function ClaimList({ claims }: { claims: ClaimRow[] }) {
-  if (claims.length === 0) {
-    return (
-      <p className={`${PANEL} px-5 py-6 text-sm text-[var(--color-muted)]`}>
-        You haven&rsquo;t claimed anything yet.
-      </p>
-    );
-  }
-  const batches = new Map<string, ClaimRow[]>();
-  for (const claim of claims) batches.set(claim.batchId, [...(batches.get(claim.batchId) ?? []), claim]);
-  return (
-    <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
-      {[...batches.entries()].map(([batchId, rows]) => {
-        const first = rows[0];
-        const live = rows.filter((r) => r.status !== "CANCELLED");
-        const owing = live.filter((r) => !r.feePaidAt);
-        const unpaid = owing.reduce((sum, r) => sum + r.feeCents, 0);
-        // Marked paid by the buyer, waiting on the seller to say it arrived.
-        const sent = owing.length > 0 && owing.every((r) => r.buyerPaidAt);
-        // Due by the listing's deadline, while the seller still has an order to place.
-        const payBy = unpaid > 0 && !sent && live.some((r) => r.status === "CLAIMED") ? first.listing.deadline : null;
-        // The furthest-behind live claim speaks for the batch: "Waiting" until all are ordered.
-        const order = ["CLAIMED", "ORDERED", "SHIPPED", "DELIVERED"] as const;
-        const status = live.length
-          ? order.find((s) => live.some((r) => r.status === s)) ?? "CANCELLED"
-          : "CANCELLED";
-        // Target's word, from its emails: whether it's a preorder, and when it's due.
-        const preorder = live.some((r) => r.preorder);
-        const due = live.find((r) => (r.status === "ORDERED" || r.status === "SHIPPED") && r.estimate)?.estimate;
-        // What the seller checks out with: one for all, or a profile per win, Win 1's first
-        // (rows come newest first; a batch's wins are made a millisecond apart, in order).
-        const sources = [
-          ...new Set(
-            [...(live.length ? live : rows)]
-              .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-              .map((r) => r.sourceLabel),
-          ),
-        ];
-        const checkout = sources.length > 1 ? `${sources[0]} + ${sources.length - 1} more` : sources[0];
-        return (
-          <li key={batchId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
-            <div className="min-w-0 flex-1">
-              <Link
-                href={`/dashboard/marketplace/claims/${batchId}`}
-                className="text-sm font-semibold text-white underline-offset-2 hover:underline"
-              >
-                {rows.length > 1 ? `${rows.length} wins of ` : ""}
-                {first.listing.qty > 1 ? `${first.listing.qty} × ` : ""}
-                {productTitle(first.listing)}
-              </Link>
-              <p className="mt-0.5 text-xs text-[var(--color-muted)]">
-                {marketSiteLabel(first.listing.siteKey)} · from {first.sellerName} · {checkout}
-                {preorder ? " · preorder" : ""}
-                {due ? ` · ${due}` : ""}
-              </p>
-            </div>
-            {unpaid > 0 && !sent && (
-              <span className="text-right text-xs tabular-nums text-[var(--color-warn)]">
-                {money(unpaid)} owed
-                {payBy && <span className="block text-[var(--color-muted)]">pay by {raffleTimeLabel(payBy)}</span>}
-              </span>
-            )}
-            {live.length > 0 && <FeeBadge paid={unpaid === 0} sent={sent} />}
-            <ClaimStatusBadge status={status} />
-          </li>
-        );
-      })}
-    </ul>
   );
 }
