@@ -11,6 +11,7 @@ import {
   flagLabel,
   flagsByProfile,
   HIGH_RISK_AT,
+  isItemCarted,
   isRaffleEntry,
   matchFailureProfile,
   riskFor,
@@ -115,6 +116,31 @@ describe("countsTowardFlag", () => {
     ]);
     expect(flags.get("r")).toMatchObject({ count: 1, lastReason: "Payment Declined" });
     expect(flagsByProfile([raffled(8, "Raffle Entered")]).size).toBe(0);
+  });
+
+  it("never counts an item carted that a bot reported as a failure, but counts a failure to cart", () => {
+    expect(isItemCarted("Item Carted")).toBe(true);
+    expect(isItemCarted("**Item Carted!**")).toBe(true);
+    expect(isItemCarted("Failed to cart")).toBe(false);
+    expect(isItemCarted("Cart Failed")).toBe(false);
+    expect(isItemCarted(null)).toBe(false);
+
+    expect(countsTowardFlag("costco", "Item Carted")).toBe(false);
+    expect(countsTowardFlag(null, "Item Carted")).toBe(false);
+    expect(countsTowardFlag("costco", "Failed to cart")).toBe(true);
+    const carted = (day: number, reason: string) => ({
+      vaultProfileId: "c",
+      siteKey: "costco",
+      occurredAt: at(`2026-12-0${day}T15:00:00Z`),
+      reason,
+      productRaw: null,
+    });
+    // Carted twice in one drop and never declined: no flag at all.
+    expect(flagsByProfile([carted(9, "Item Carted"), carted(9, "Item Carted")]).size).toBe(0);
+    // Declined the day before: one failure, and its reason is the decline's.
+    expect(
+      flagsByProfile([carted(8, "Payment Declined"), carted(9, "Item Carted")]).get("c"),
+    ).toMatchObject({ count: 1, lastReason: "Payment Declined" });
   });
 });
 

@@ -52,6 +52,7 @@ const ALLOWED_FIELDS = new Set([
  * Explicitly named so the reason is on the record rather than implied by absence.
  *
  *   Email / Account          the retailer login
+ *   Password                 the retailer login's password, in plaintext (Hayha's, on Costco)
  *   Profile Email            the retailer login's address (Alpine)
  *   Payment                  card details
  *   Proxy*, Checkout Proxy   proxy host, port, user, password
@@ -61,6 +62,7 @@ const KNOWN_SENSITIVE = new Set([
   "email",
   "profile email",
   "account",
+  "password",
   "payment",
   "proxy",
   "proxy details",

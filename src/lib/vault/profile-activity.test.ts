@@ -160,6 +160,16 @@ describe("activityEvents", () => {
     expect(summarizeActivity([], failures)).toMatchObject({ failed: 1 });
     expect(summarizeActivity([], [failure({ reason: "Raffle Entered" })])).toBeNull();
   });
+
+  it("leaves out an item carted that a bot reported as a failure, and doesn't count it", () => {
+    const failures = [
+      failure({ id: "carted", reason: "Item Carted" }),
+      failure({ id: "declined", occurredAt: at("2026-11-08T02:00:00Z") }),
+    ];
+    expect(activityEvents([], failures).map((e) => e.id)).toEqual(["declined"]);
+    expect(summarizeActivity([], failures)).toMatchObject({ failed: 1 });
+    expect(summarizeActivity([], [failure({ reason: "Item Carted" })])).toBeNull();
+  });
 });
 
 describe("summarizeActivity", () => {

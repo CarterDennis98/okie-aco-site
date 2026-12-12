@@ -90,12 +90,28 @@ export function isRaffleEntry(reason: string | null | undefined): boolean {
 }
 
 /**
+ * An item carted that a bot reported as a failure -- Hayha's "Item Carted" on Costco: the item
+ * was in the member's cart for them to check out by hand, and nothing had failed. The mirror
+ * sends these to #queue-passes-and-carts instead now (hayha.js in its parsers); the ones that
+ * arrived before that are still on file, and this keeps them out of every flag and every count,
+ * as isRaffleEntry does. "Failed to cart" is a failure, and still counts.
+ */
+export function isItemCarted(reason: string | null | undefined): boolean {
+  return /\bcarted\b/i.test(tidyReason(reason) ?? "");
+}
+
+/** Reported as a failure, but never one: a raffle entry, or an item carted. */
+export function isNotAFailure(reason: string | null | undefined): boolean {
+  return isRaffleEntry(reason) || isItemCarted(reason);
+}
+
+/**
  * Whether this failure counts toward a flag. Every failure does, except a cancellation whose
  * policy its retailer doesn't flag -- see `flaggedCancellations` in sites.ts -- and a raffle
- * entry, which was never a failure at all.
+ * entry or an item carted, neither of which was ever a failure at all.
  */
 export function countsTowardFlag(siteKey: string | null, reason: string | null): boolean {
-  if (isRaffleEntry(reason)) return false;
+  if (isNotAFailure(reason)) return false;
   const flagged = siteFlaggedCancellations(siteKey);
   if (!flagged) return true;
   const policy = cancellationReason(reason);

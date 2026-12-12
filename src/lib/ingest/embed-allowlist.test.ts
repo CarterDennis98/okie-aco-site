@@ -181,6 +181,32 @@ describe("sanitizeEmbed", () => {
     expect(droppedSensitive).toEqual(["Proxy"]);
   });
 
+  it("drops Hayha's Costco login and its password, and says both were sensitive", () => {
+    // Shaped like a real Hayha post on Costco, values replaced: its Account and Password are
+    // the member's retailer login, in plaintext.
+    const { embed, dropped, droppedSensitive } = sanitizeEmbed({
+      title: "Successful Checkout!",
+      fields: [
+        { name: "Site", value: "Costco (US)" },
+        { name: "Mode", value: "Safe" },
+        { name: "Account", value: "||buyer@example.com||" },
+        { name: "Password", value: "||hunter2costco||" },
+        { name: "Profile Name", value: "||zebra.okie - 2||" },
+        { name: "Proxy", value: "||1.2.3.4:8080:user:pass||" },
+        { name: "Order Number", value: "||1300000001||" },
+        { name: "User", value: "licenceholder" },
+      ],
+    });
+    expect((embed?.fields as { name: string }[]).map((f) => f.name)).toEqual([
+      "Site",
+      "Mode",
+      "Order Number",
+    ]);
+    expect(JSON.stringify(embed)).not.toContain("hunter2costco");
+    expect(dropped.sort()).toEqual(["Account", "Password", "Profile Name", "Proxy", "User"]);
+    expect(droppedSensitive.sort()).toEqual(["Account", "Password", "Proxy"]);
+  });
+
   it("stores no email address from any field it keeps", () => {
     // The whole line goes, not just the address: whatever shares a line with a login's
     // address is likelier to be the rest of that login than anything worth keeping.
