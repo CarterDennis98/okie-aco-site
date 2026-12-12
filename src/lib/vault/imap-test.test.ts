@@ -104,9 +104,10 @@ describe.skipIf(!canRun)("testCredential", () => {
   afterAll(cleanup);
 
   it("records a pass, and clears a previous failure", async () => {
+    // Order tracking's read refused it too (lib/orders/tracking.ts), and stopped reading it.
     await prisma.emailCredential.update({
       where: { email: EMAIL },
-      data: { lastError: "something old", lastCheckedAt: null },
+      data: { lastError: "something old", lastCheckedAt: null, ordersRefusedAt: new Date() },
     });
 
     const outcome = await testCredential(await credentialRow(), async () =>
@@ -118,6 +119,10 @@ describe.skipIf(!canRun)("testCredential", () => {
     expect(row.verifiedAt).not.toBeNull();
     expect(row.lastError).toBeNull();
     expect(row.lastCheckedAt).not.toBeNull();
+    // A password that signs in again is read again for order tracking.
+    expect(
+      (await prisma.emailCredential.findUniqueOrThrow({ where: { email: EMAIL } })).ordersRefusedAt,
+    ).toBeNull();
   });
 
   it("records an auth failure against the credential", async () => {

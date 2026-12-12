@@ -366,6 +366,9 @@ describe.skipIf(!canRun)("Fetch orders", () => {
       ok: false,
       error: `Couldn't read any of your inboxes: seller@gmail.com (${REFUSED}); winners@yahoo.com (${REFUSED}).`,
     });
+    // A refused password isn't tried again until the seller saves another (tracking.test.ts). As if
+    // they had, for the next test:
+    await prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { refusedAt: null } });
   });
 
   it("finds a win Gmail put in spam, read the same read-only way, and keeps no place there either", async () => {

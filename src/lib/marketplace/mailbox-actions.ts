@@ -190,6 +190,9 @@ export async function saveSellerMailbox(raw: unknown): Promise<MailboxResult> {
     imapPort: server.port,
     verifiedAt: now,
     lastError: null,
+    // A password that just signed in: reads start again (tracking.ts holds off a refused one).
+    refusedAt: null,
+    waitUntil: null,
   };
   await prisma.sellerMailbox.upsert({
     where: { sellerId_email: { sellerId, email } },

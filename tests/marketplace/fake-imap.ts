@@ -40,8 +40,11 @@ export type FakeImapScript = {
   /** Hang up when a command starting with this arrives: a server dropping out part-way. */
   hangUpOn?: string;
   greeting?: string;
-  /** "no" answers the login the way Gmail does a wrong app password. */
-  login?: "ok" | "no";
+  /**
+   * "no" answers the login the way Gmail does a wrong app password; "busy", the way it does a
+   * mailbox with too many connections open.
+   */
+  login?: "ok" | "no" | "busy";
   /** Bytes per chunk the answers are sent in. Whole answers when unset. */
   chunk?: number;
   /** Put UID after the body literal, as some servers order a FETCH's items. */
@@ -123,7 +126,9 @@ export function fakeImap(script: FakeImapScript) {
         send(
           script.login === "no"
             ? `${tag} NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)\r\n`
-            : `* CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS\r\n${tag} OK seller@gmail.com authenticated (Success)\r\n`,
+            : script.login === "busy"
+              ? `${tag} NO [ALERT] Too many simultaneous connections. (Failure)\r\n`
+              : `* CAPABILITY IMAP4rev1 UNSELECT IDLE NAMESPACE QUOTA ID XLIST CHILDREN X-GM-EXT-1 UIDPLUS\r\n${tag} OK seller@gmail.com authenticated (Success)\r\n`,
         );
       } else if (command.startsWith("LIST ")) {
         if (script.list === "bad") {

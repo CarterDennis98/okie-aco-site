@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/db/client";
 import { getMemberAcoCredit } from "@/db/queries/aco-credit";
 import { productLabel } from "@/lib/normalize";
+import { orderStatus, type OrderStatus } from "@/lib/orders/status";
 import { resolveSiteLogo } from "@/lib/site-logo";
 
 /**
@@ -36,6 +37,11 @@ export type MemberCheckout = {
    * all four checkouts were on the same one.
    */
   profileName: string | null;
+  /**
+   * Where the order is, from the retailer's emails in the member's own mailbox (lib/orders):
+   * Target and Pokémon Center orders only, once an email about it has been read. Null otherwise.
+   */
+  order: OrderStatus | null;
 };
 
 export type MemberChargeSummary = {
@@ -142,6 +148,18 @@ export async function getMemberDashboard(discordUserId: string): Promise<MemberD
         profileRaw: true,
         item: { select: { label: true, imageUrl: true } },
         profile: { select: { displayName: true } },
+        order: {
+          select: {
+            step: true,
+            stepAt: true,
+            latestKind: true,
+            preorder: true,
+            estimate: true,
+            carrier: true,
+            trackingNumber: true,
+            trackingUrl: true,
+          },
+        },
       },
     }),
 
@@ -201,6 +219,7 @@ export async function getMemberDashboard(discordUserId: string): Promise<MemberD
       // Falls back to the joined row only for checkouts ingested before profileRaw was
       // recorded; those are the ones with nothing more precise to show.
       profileName: row.profileRaw ?? row.profile?.displayName ?? null,
+      order: row.order ? orderStatus(row.order) : null,
     })),
   };
 }

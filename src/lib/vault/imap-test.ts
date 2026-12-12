@@ -147,7 +147,9 @@ export async function testCredential(
   if (result.ok) {
     await prisma.emailCredential.update({
       where: { id: credential.id },
-      data: { verifiedAt: lastCheckedAt, lastError: null, lastCheckedAt },
+      // A password that signs in again is read again by order tracking, which held off after a
+      // refusal (lib/orders/tracking.ts).
+      data: { verifiedAt: lastCheckedAt, lastError: null, lastCheckedAt, ordersRefusedAt: null },
     });
     return {
       ok: true,

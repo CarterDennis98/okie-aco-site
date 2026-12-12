@@ -3,6 +3,7 @@ import Link from "next/link";
 import { DropCheckouts } from "@/components/drop-checkouts";
 import { FeeChargeRow } from "@/components/billing/fee-charge-row";
 import { MemberCheckoutList } from "@/components/member-checkout-list";
+import { OrderTrackingBar } from "@/components/orders/order-tracking-bar";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { Status, StatusDot } from "@/components/ui/status";
 import {
@@ -19,10 +20,11 @@ import { getPendingChangeCount } from "@/db/queries/admin-vault";
 import { getMemberDropCheckouts } from "@/db/queries/drop-checkouts";
 import { getMemberFees, type FeeRow } from "@/db/queries/fees";
 import { getMemberDashboard, type MemberChargeSummary } from "@/db/queries/member";
+import { getOrderTracking } from "@/db/queries/order-tracking";
 import { getOpenGenCount } from "@/db/queries/services";
 import { getEmailsNeedingAppPassword, getMemberProfiles } from "@/db/queries/vault";
 import { otherPayee, payHint } from "@/lib/billing/payees";
-import { count, plural } from "@/lib/format";
+import { count, plural, relativeTime } from "@/lib/format";
 import { money } from "@/lib/money";
 import { signOutOfSite } from "@/lib/auth/actions";
 import { hasAdminArea, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
@@ -44,6 +46,12 @@ function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("en-US", DATE_FORMAT).format(date);
 }
 
+/** When a mailbox that asked us to slow down is read again: "in about 5 hours". No timezone to get wrong. */
+function untilLabel(until: Date, now = new Date()): string {
+  const hours = Math.ceil((until.getTime() - now.getTime()) / 3_600_000);
+  return hours <= 1 ? "within the hour" : `in about ${hours} hours`;
+}
+
 export default async function DashboardPage() {
   // The guard lives in the page, not the layout, and its return value is the ONLY
   // source of the id below. Nothing here reads an id from the URL.
@@ -60,6 +68,7 @@ export default async function DashboardPage() {
     pendingChanges,
     drops,
     openGen,
+    tracking,
   ] = await Promise.all([
     getMemberDashboard(viewer.discordUserId),
     // Generation and Marketplace fees: owed to a person, not billed by /pas.
@@ -75,6 +84,8 @@ export default async function DashboardPage() {
     viewer.isAdmin ? getMemberDropCheckouts(viewer.discordUserId) : Promise.resolve(null),
     // Generation requests nobody has claimed: the Services team's badge.
     viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
+    // Order tracking's bar above their checkouts (lib/orders).
+    getOrderTracking(viewer.discordUserId),
   ]);
 
   const allProfiles = profileGroups.flatMap((g) => g.profiles);
@@ -495,11 +506,27 @@ export default async function DashboardPage() {
           )}
         </section>
 
-        <section className="mt-12">
+        {/* #orders: where the order-update DMs link to. scroll-mt clears the sticky header. */}
+        <section id="orders" className="mt-12 scroll-mt-24">
           <h2 className={`${SECTION_TITLE} mb-4`}>
             <span aria-hidden className={SECTION_BAR} />
             Your checkouts
           </h2>
+          {/* Only for members with Target or Pokémon Center logins or orders: the two retailers
+              whose order emails are read. */}
+          {tracking.relevant && (
+            <OrderTrackingBar
+              on={tracking.on}
+              following={tracking.following}
+              checkedLabel={tracking.lastCheckedAt ? relativeTime(tracking.lastCheckedAt) : null}
+              refused={tracking.refused}
+              waiting={tracking.waiting.map(({ email, until }) => ({
+                email,
+                untilLabel: untilLabel(until),
+              }))}
+              uncovered={tracking.uncovered}
+            />
+          )}
           <MemberCheckoutList checkouts={data.recentCheckouts} />
           {/* Say so when the list is a subset. Silently stopping at the cap reads as
               "this is everything", which for a heavy account is off by hundreds. */}

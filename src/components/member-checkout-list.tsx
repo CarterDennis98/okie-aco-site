@@ -1,12 +1,51 @@
 import Image from "next/image";
 import { FeedScroller } from "@/components/feed-scroller";
+import { Status } from "@/components/ui/status";
 import type { MemberCheckout } from "@/db/queries/member";
 import { relativeTime } from "@/lib/format";
+import type { OrderStatus } from "@/lib/orders/status";
 import { siteStyle } from "@/lib/sites";
+
+const TRACKING_LINK =
+  "font-medium text-[var(--color-fg)] underline underline-offset-2 transition-colors hover:text-white";
+
+/** "UPS ···6784", to the carrier's own page for it when there is one. */
+function Tracking({ tracking }: { tracking: NonNullable<OrderStatus["tracking"]> }) {
+  const title = tracking.title ?? undefined;
+  return tracking.href ? (
+    <a
+      href={tracking.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={title}
+      className={TRACKING_LINK}
+    >
+      {tracking.text}
+    </a>
+  ) : (
+    <span title={title}>{tracking.text}</span>
+  );
+}
+
+/** When it's due and where it is, after the status word: "Arrives Thu, Dec 18 · UPS ···6784". */
+function OrderDetail({ order }: { order: OrderStatus }) {
+  if (!order.detail && !order.tracking) return null;
+  return (
+    <>
+      {order.detail && <span>{order.detail}</span>}
+      {order.detail && order.tracking && <span aria-hidden>·</span>}
+      {order.tracking && <Tracking tracking={order.tracking} />}
+    </>
+  );
+}
 
 /**
  * The member's own checkouts. Unlike the public feed this is named and undelayed --
  * it's their data, so there is nothing to anonymize and no reason to withhold it.
+ *
+ * A Target or Pokémon Center order the retailer has emailed about says where it is (lib/orders):
+ * on the right from `sm` up, and on a line of its own on a phone, where the right would squeeze
+ * the product's name to nothing.
  *
  * Shares the public feed's scroll pane so both lists behave identically, including the
  * edge fades that signal there is more above or below.
@@ -80,7 +119,25 @@ export function MemberCheckoutList({ checkouts }: { checkouts: MemberCheckout[] 
                   </>
                 )}
               </p>
+              {checkout.order && (
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--color-muted)] sm:hidden">
+                  <Status tone={checkout.order.tone}>{checkout.order.label}</Status>
+                  {(checkout.order.detail || checkout.order.tracking) && <span aria-hidden>·</span>}
+                  <OrderDetail order={checkout.order} />
+                </p>
+              )}
             </div>
+
+            {checkout.order && (
+              <div className="hidden max-w-[16rem] shrink-0 flex-col items-end gap-1 text-right sm:flex">
+                <Status tone={checkout.order.tone}>{checkout.order.label}</Status>
+                {(checkout.order.detail || checkout.order.tracking) && (
+                  <p className="flex flex-wrap items-center justify-end gap-x-1.5 text-xs text-[var(--color-muted)]">
+                    <OrderDetail order={checkout.order} />
+                  </p>
+                )}
+              </div>
+            )}
           </li>
         );
       })}

@@ -1129,7 +1129,7 @@ export async function saveEmailCredential(form: FormData): Promise<ActionResult>
 
   const existing = await prisma.emailCredential.findUnique({
     where: { email },
-    select: { id: true, discordUserId: true },
+    select: { id: true, discordUserId: true, imapHost: true },
   });
   if (existing && existing.discordUserId !== viewer.discordUserId) {
     // Deliberately the same wording as a success would not be -- but it must not
@@ -1166,6 +1166,12 @@ export async function saveEmailCredential(form: FormData): Promise<ActionResult>
       // immediately is the RIGHT thing. Someone who just fixed a typo should not be told
       // to wait a minute before finding out whether it worked.
       lastCheckedAt: null,
+      // Order tracking (lib/orders/tracking.ts) holds off a refused password until a new one is
+      // saved -- this is that. Another server's UIDs mean nothing here: a moved mailbox is read
+      // afresh, and quietly, as a first read is.
+      ordersRefusedAt: null,
+      ordersWaitUntil: null,
+      ...(existing && existing.imapHost !== imap.imapHost ? { ordersReadThrough: null } : {}),
     },
     select: { id: true },
   });

@@ -52,6 +52,24 @@ export type MailFolder = "inbox" | "spam";
 export type FetchedMessage = { uid: number; raw: Buffer; folder: MailFolder };
 
 export type MailReadFailure = "auth" | "mailbox" | "network";
+
+/**
+ * A server saying "not now" rather than "wrong password": Gmail's "[ALERT] Too many simultaneous
+ * connections" and "Account exceeded command or bandwidth limits", RFC 5530's [UNAVAILABLE] and
+ * [LIMIT], "Temporary authentication failure", "try again later". However the read failed --
+ * at the login, in a folder, or in the greeting's BYE -- a mailbox that says this is left alone
+ * for hours rather than counted as refusing its password.
+ */
+const SLOW_DOWN =
+  /\[(?:UNAVAILABLE|LIMIT|INUSE|THROTTLED|OVERQUOTA)\]|too many|try (?:again )?later|temporar|throttl|rate.?limit|bandwidth|exceeded|slow down/i;
+
+export function askedToWait(detail: string | null | undefined): boolean {
+  return SLOW_DOWN.test(detail ?? "");
+}
+
+/** How long a mailbox that asked us to slow down is left alone. */
+export const WAIT_AFTER_SLOW_DOWN_MS = 6 * 3_600_000;
+
 /** Everything up to `lastUid` has been dealt with, while the folder's UIDVALIDITY stays the same. */
 export type MailReadMark = { uidValidity: number; lastUid: number };
 /**

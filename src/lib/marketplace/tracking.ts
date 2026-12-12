@@ -5,9 +5,11 @@ import { sendRecordedDm } from "@/lib/discord/dm";
 import { siteUrl } from "@/lib/discord/webhook";
 import { trackingLink } from "@/lib/marketplace/carriers";
 import {
+  askedToWait,
   formatReadMarks,
   parseReadMarks,
   readRetailerMail,
+  WAIT_AFTER_SLOW_DOWN_MS,
   type ByteConnect,
   type FetchedMessage,
   type MailHeaders,
@@ -150,9 +152,37 @@ const MAILBOX_SELECT = {
   imapHost: true,
   imapPort: true,
   readThrough: true,
+  refusedAt: true,
+  waitUntil: true,
 } as const;
 
-type Mailbox = { id: string; email: string; appPasswordEnc: string; imapHost: string; imapPort: number; readThrough: string | null };
+type Mailbox = {
+  id: string;
+  email: string;
+  appPasswordEnc: string;
+  imapHost: string;
+  imapPort: number;
+  readThrough: string | null;
+  refusedAt: Date | null;
+  waitUntil: Date | null;
+};
+
+/** Whether a mailbox may be read now: not refused since its password was saved, not asked to wait. */
+export function readable(mailbox: Pick<Mailbox, "refusedAt" | "waitUntil">, now: Date): boolean {
+  return !mailbox.refusedAt && !(mailbox.waitUntil && mailbox.waitUntil > now);
+}
+
+const REFUSED = {
+  kind: "auth",
+  error: "The seller's mail app password stopped working.",
+  reason: "its password was refused — enter it again with Change",
+} as const;
+
+const SLOWED = {
+  kind: "network",
+  error: "The seller's mail server asked us to slow down. It'll be read again in a few hours.",
+  reason: "its mail server asked us to slow down — it's left alone for a few hours",
+} as const;
 
 /** The mailboxes a seller has connected, oldest first. */
 export function sellerMailboxes(sellerId: string): Promise<Mailbox[]> {
@@ -181,19 +211,26 @@ export type InboxRead =
  * unreadable password is recorded on the mailbox, where its seller sees it; a read that worked
  * clears that. An unreachable server says nothing about the password, so nothing is recorded
  * against it; nor does a spam folder that couldn't be read this time, since the inbox was.
+ *
+ * A REFUSED PASSWORD IS NOT TRIED AGAIN -- not by the hourly sweep, a Check for updates or
+ * Fetch orders -- until the seller saves one with Change: the same wrong password every hour is
+ * what gets a mailbox locked. A server that asks us to slow down is left alone for six hours.
  */
 export async function readSellerInbox(
   mailbox: Mailbox,
   now: Date,
   options: Omit<MailReadOptions, "host" | "port" | "user" | "password" | "resume"> & { resume: boolean },
 ): Promise<InboxRead> {
+  if (mailbox.refusedAt) return { ok: false, mailbox, ...REFUSED };
+  if (mailbox.waitUntil && mailbox.waitUntil > now) return { ok: false, mailbox, ...SLOWED };
+
   let password: string;
   try {
     password = decrypt(mailbox.appPasswordEnc, MAILBOX_BINDING);
   } catch {
     await prisma.sellerMailbox.update({
       where: { id: mailbox.id },
-      data: { lastError: "The saved app password can't be read any more. Enter it again." },
+      data: { lastError: "The saved app password can't be read any more. Enter it again.", refusedAt: now },
     });
     return {
       ok: false,
@@ -214,6 +251,16 @@ export async function readSellerInbox(
     resume: resume ? parseReadMarks(mailbox.readThrough) : null,
   });
   if (!result.ok) {
+    // "Too many connections", "try again later": however it failed, a server saying that is left
+    // alone, and its password isn't blamed.
+    if (askedToWait(result.detail)) {
+      console.warn(`marketplace mail asked to wait: ${mailbox.imapHost} — ${result.detail}`);
+      await prisma.sellerMailbox.update({
+        where: { id: mailbox.id },
+        data: { waitUntil: new Date(now.getTime() + WAIT_AFTER_SLOW_DOWN_MS) },
+      });
+      return { ok: false, mailbox, ...SLOWED };
+    }
     if (result.kind === "network") {
       // Host and reason only: no address, no password.
       console.warn(`marketplace mail unreachable: ${mailbox.imapHost} — ${result.detail}`);
@@ -229,24 +276,21 @@ export async function readSellerInbox(
       where: { id: mailbox.id },
       data: {
         lastError: result.detail || "The mail server refused the login.",
-        ...(result.kind === "auth" ? { verifiedAt: null } : {}),
+        ...(result.kind === "auth" ? { verifiedAt: null, refusedAt: now } : {}),
       },
     });
     return result.kind === "auth"
-      ? {
-          ok: false,
-          mailbox,
-          kind: "auth",
-          error: "The seller's mail app password stopped working.",
-          reason: "its password was refused — enter it again with Change",
-        }
+      ? { ok: false, mailbox, ...REFUSED }
       : { ok: false, mailbox, kind: "mailbox", error: "The seller's inbox wouldn't open.", reason: "its inbox wouldn't open" };
   }
   if (result.spamTrouble) {
     // The inbox was read; its spam folder waits for the next read. Host and reason only.
     console.warn(`marketplace mail spam folder unread: ${mailbox.imapHost} — ${result.spamTrouble}`);
   }
-  await prisma.sellerMailbox.update({ where: { id: mailbox.id }, data: { lastError: null, verifiedAt: now } });
+  await prisma.sellerMailbox.update({
+    where: { id: mailbox.id },
+    data: { lastError: null, verifiedAt: now, refusedAt: null, waitUntil: null },
+  });
   return { ok: true, mailbox, messages: result.messages, marks: result.marks };
 }
 
@@ -322,8 +366,12 @@ export async function checkSellerMail(
   const now = options.now ?? new Date();
   const mailboxes = await sellerMailboxes(sellerId);
   if (mailboxes.length === 0) return { ok: false, kind: "none", error: "The seller hasn't connected their order emails yet." };
-  // Stamped first: the cooldown is on attempts, and a failed one still opened a connection.
-  await prisma.sellerMailbox.updateMany({ where: { id: { in: mailboxes.map((m) => m.id) } }, data: { lastCheckedAt: now } });
+  // Stamped first: the cooldown is on attempts, and a failed one still opened a connection. One
+  // that's refused or asked us to wait isn't opened (readSellerInbox), so it isn't stamped.
+  const opening = mailboxes.filter((m) => readable(m, now)).map((m) => m.id);
+  if (opening.length > 0) {
+    await prisma.sellerMailbox.updateMany({ where: { id: { in: opening } }, data: { lastCheckedAt: now } });
+  }
 
   const claims = await prisma.marketClaim.findMany({
     where: { status: { in: [...OPEN] }, listing: { sellerId, siteKey: { in: [...TRACKED_SITES] } } },
@@ -616,13 +664,18 @@ async function tellBuyersNews(
 /**
  * The hourly pass: every connected seller with an open claim whose inbox wasn't read in the
  * last hour, least recently read first, until the time budget runs out -- whoever's left goes
- * first next time.
+ * first next time. An inbox whose password was refused waits for a new one; one whose server
+ * asked us to slow down waits its six hours.
  */
 export async function sweepSellerMail(budgetMs: number, now = new Date()): Promise<{ checked: number; failed: number; skipped: number }> {
   const started = Date.now();
   const due = await prisma.sellerMailbox.findMany({
     where: {
-      OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: new Date(now.getTime() - SWEEP_EVERY_MS) } }],
+      refusedAt: null,
+      AND: [
+        { OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: new Date(now.getTime() - SWEEP_EVERY_MS) } }] },
+        { OR: [{ waitUntil: null }, { waitUntil: { lte: now } }] },
+      ],
     },
     orderBy: [{ lastCheckedAt: { sort: "asc", nulls: "first" } }],
     select: { sellerId: true },

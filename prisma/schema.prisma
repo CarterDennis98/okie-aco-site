@@ -113,6 +113,12 @@ model DiscordMember {
   leftAt        DateTime? @map("left_at") @db.Timestamptz(3)
   syncedAt      DateTime  @default(now()) @map("synced_at") @db.Timestamptz(3)
 
+  // Order tracking (lib/orders/tracking.ts) is on for every member with an app password until
+  // they switch it off: when they did, null while it's on.
+  orderTrackingOffAt DateTime? @map("order_tracking_off_at") @db.Timestamptz(3)
+  // When they last pressed Check for updates on their orders: its five-minute cooldown.
+  ordersRefreshedAt  DateTime? @map("orders_refreshed_at") @db.Timestamptz(3)
+
   user              User?
   profiles          Profile[]
   pasBills          PasBill[]
@@ -267,12 +273,73 @@ model Checkout {
 
   item    Item?    @relation(fields: [itemId], references: [id])
   profile Profile? @relation(fields: [profileKey], references: [profileKey])
+  // Where the order is, once a retailer email about it has been read (lib/orders/tracking.ts).
+  order   CheckoutOrder?
 
   @@unique([sourceBot, orderId])
   @@index([occurredAt(sort: Desc)])
   @@index([profileKey])
   @@index([itemId])
   @@map("checkouts")
+}
+
+// ---------------------------------------------------------------------------
+// Order tracking
+// ---------------------------------------------------------------------------
+// Where a member's ACO order is, read from the retailer's emails in the mailboxes their logins
+// land in -- Target and Pokémon Center, matched to a checkout by its order number. See
+// lib/orders/tracking.ts. Nothing of an email is kept beyond what's here.
+
+enum OrderStep {
+  ORDERED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+
+  @@map("order_step")
+}
+
+model CheckoutOrder {
+  checkoutId String    @id @map("checkout_id")
+  step       OrderStep
+  // When it reached that step, by the date of the email that said so.
+  stepAt     DateTime  @map("step_at") @db.Timestamptz(3)
+  // What the newest email was ("delayed", "out_for_delivery", ...): order-emails.ts's kinds.
+  latestKind String    @map("latest_kind")
+  latestAt   DateTime  @map("latest_at") @db.Timestamptz(3)
+  // Target called it a preorder. Never unset.
+  preorder   Boolean   @default(false)
+  // When it's due, as the newest email that said had it: "Arrives Thu, Dec 18".
+  estimate   String?
+
+  carrier        String?
+  trackingNumber String? @map("tracking_number")
+  trackingUrl    String? @map("tracking_url")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  checkout Checkout             @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  emails   CheckoutOrderEmail[]
+
+  @@index([step])
+  @@map("checkout_orders")
+}
+
+// Each email used on an order, once: so a copy forwarded into a second mailbox, or a folder
+// read again, changes nothing and sends no second DM. Its Message-ID, kind and date only.
+model CheckoutOrderEmail {
+  id         String   @id @default(uuid())
+  checkoutId String   @map("checkout_id")
+  messageId  String   @map("message_id")
+  kind       String
+  at         DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  order CheckoutOrder @relation(fields: [checkoutId], references: [checkoutId], onDelete: Cascade)
+
+  @@unique([checkoutId, messageId])
+  @@map("checkout_order_emails")
 }
 
 // ---------------------------------------------------------------------------
@@ -918,6 +985,17 @@ model EmailCredential {
   // able to lock themselves out of their own mailbox mid-drop. And it is what lets the UI
   // say "checked 5 minutes ago" instead of an undated "Working" that might be from March.
   lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(3)
+
+  // Order tracking's reads of this mailbox (lib/orders/tracking.ts), apart from the Test
+  // button's above. How far they've got in each folder, as SellerMailbox.readThrough.
+  ordersReadThrough String?   @map("orders_read_through")
+  // When one last started: every three hours while an order is on its way.
+  ordersCheckedAt   DateTime? @map("orders_checked_at") @db.Timestamptz(3)
+  // Its login was refused on a read: no more until a new password is saved, or a Test passes --
+  // a password tried again and again is what gets a mailbox locked.
+  ordersRefusedAt   DateTime? @map("orders_refused_at") @db.Timestamptz(3)
+  // Its server asked us to slow down: not read again before this.
+  ordersWaitUntil   DateTime? @map("orders_wait_until") @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1797,6 +1875,11 @@ model SellerMailbox {
   // 2026 the inbox's alone, bare: "<UIDVALIDITY>:<UID>", which still reads. Text, as both can
   // pass 2^31.
   readThrough    String?   @map("read_through")
+  // Its login was refused: not tried again until the seller saves a password (Change), since a
+  // password retried every hour is what gets a mailbox locked. Until then it's skipped.
+  refusedAt      DateTime? @map("refused_at") @db.Timestamptz(3)
+  // Its server asked us to slow down: not read again before this.
+  waitUntil      DateTime? @map("wait_until") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 

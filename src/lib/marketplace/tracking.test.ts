@@ -29,7 +29,7 @@ import {
   removeSellerMailbox,
   saveSellerMailbox,
 } from "@/lib/marketplace/mailbox-actions";
-import { checkSellerMail, MAILBOX_BINDING } from "@/lib/marketplace/tracking";
+import { checkSellerMail, MAILBOX_BINDING, sweepSellerMail } from "@/lib/marketplace/tracking";
 import { sealCard } from "@/lib/vault/card-secrets";
 import { decrypt, encrypt } from "@/lib/vault/crypto";
 import {
@@ -181,7 +181,7 @@ async function listingAndClaim(accountEmail: string | null, over: Record<string,
   return claim.id;
 }
 
-function serve(messages: FakeMessage[], script: { login?: "ok" | "no" } = {}) {
+function serve(messages: FakeMessage[], script: { login?: "ok" | "no" | "busy" } = {}) {
   const server = fakeImap({ messages, ...script });
   mail.connect = server.connect;
   return server;
@@ -501,14 +501,22 @@ describe.skipIf(!canRun)("order tracking", () => {
       expect(await gmailRow()).toMatchObject({
         lastError: expect.stringContaining("AUTHENTICATIONFAILED"),
         verifiedAt: null,
+        refusedAt: expect.any(Date),
         readThrough: '{"INBOX":"3:14"}',
       });
-      expect(await prisma.sellerMailbox.findUniqueOrThrow({ where: { id: yahoo.id } })).toMatchObject({ lastError: null, readThrough: '{"INBOX":"9:2"}' });
+      expect(await prisma.sellerMailbox.findUniqueOrThrow({ where: { id: yahoo.id } })).toMatchObject({
+        lastError: null,
+        refusedAt: null,
+        readThrough: '{"INBOX":"9:2"}',
+      });
 
-      // The seller is told which inbox; the buyer, refreshing the same claim, isn't.
+      // The seller is told which inbox; the buyer, refreshing the same claim, isn't. And the refused
+      // Gmail isn't tried again: its password stays refused until the seller saves another.
+      const gmailAgain: ReturnType<typeof fakeImap>[] = [];
       const again = () => {
+        gmailAgain.push(fakeImap({ messages: [], login: "no" }));
         mail.byHost = {
-          "imap.gmail.com": fakeImap({ messages: [], login: "no" }).connect,
+          "imap.gmail.com": gmailAgain[gmailAgain.length - 1].connect,
           "imap.mail.yahoo.com": fakeImap({ uidValidity: 9, messages: [] }).connect,
         };
         return prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { lastCheckedAt: new Date(Date.now() - 10 * 60_000) } });
@@ -522,6 +530,7 @@ describe.skipIf(!canRun)("order tracking", () => {
       await again();
       as(BUYER);
       expect(await refreshClaimTracking({ claimBatchId: TWO_INBOX_BATCH })).toEqual({ ok: true, message: "Read the order emails — nothing new." });
+      expect(gmailAgain.flatMap((server) => server.commands())).toEqual([]);
 
       // Both refused: nothing read, and each named to the seller.
       await again();
@@ -537,11 +546,61 @@ describe.skipIf(!canRun)("order tracking", () => {
     }
   });
 
-  it("records a refused password on the mailbox, where the seller sees it", async () => {
-    serve([], { login: "no" });
+  it("records a refused password where the seller sees it, and doesn't try it again until they save another", async () => {
+    // From the start: the last test left this inbox refused.
+    await prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { refusedAt: null, lastError: null } });
+    const refusing = serve([], { login: "no" });
     expect(await checkSellerMail(SELLER)).toMatchObject({ ok: false, kind: "auth" });
+    expect(refusing.commands()[0]).toBe('r1 LOGIN "seller@gmail.com" ***');
     const mailbox = await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } });
-    expect(mailbox).toMatchObject({ lastError: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)", verifiedAt: null });
+    expect(mailbox).toMatchObject({
+      lastError: "[AUTHENTICATIONFAILED] Invalid credentials (Failure)",
+      verifiedAt: null,
+      refusedAt: expect.any(Date),
+    });
+
+    // Not by a refresh, nor by the hourly sweep -- even once the server would take it, and an hour on.
+    const later = serve([]);
+    await prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { lastCheckedAt: new Date(Date.now() - 2 * 3_600_000) } });
+    expect(await checkSellerMail(SELLER)).toMatchObject({ ok: false, kind: "auth", error: "The seller's mail app password stopped working." });
+    await sweepSellerMail(10_000);
+    // (The sweep is everyone's: only this seller's logins are looked for.)
+    expect(later.commands().filter((command) => command.includes("seller@gmail.com"))).toEqual([]);
+
+    // A new password, saved with Change: read again.
+    as(SELLER);
+    expect(await saveSellerMailbox({ email: "seller@gmail.com", appPassword: "abcd efgh ijkl mnop" })).toMatchObject({ ok: true });
+    expect(await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER, email: "seller@gmail.com" } })).toMatchObject({
+      refusedAt: null,
+      lastError: null,
+    });
+    const fixed = serve([]);
+    expect(await checkSellerMail(SELLER)).toMatchObject({ ok: true, failed: [] });
+    expect(fixed.commands()[0]).toBe('r1 LOGIN "seller@gmail.com" ***');
+  });
+
+  it("leaves an inbox alone for six hours when its server asks us to slow down, without blaming the password", async () => {
+    const busy = serve([], { login: "busy" });
+    expect(await checkSellerMail(SELLER)).toEqual({
+      ok: false,
+      kind: "network",
+      error: "The seller's mail server asked us to slow down. It'll be read again in a few hours.",
+      failed: [{ email: "seller@gmail.com", reason: "its mail server asked us to slow down — it's left alone for a few hours" }],
+    });
+    expect(busy.commands()).toHaveLength(1);
+    const row = await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } });
+    expect(row).toMatchObject({ lastError: null, refusedAt: null });
+    expect(row.verifiedAt).not.toBeNull();
+    expect(row.waitUntil!.getTime()).toBeGreaterThan(Date.now() + 5.9 * 3_600_000);
+
+    // Not read while it waits, by anyone; read again after.
+    const after = serve([]);
+    await prisma.sellerMailbox.updateMany({ where: { sellerId: SELLER }, data: { lastCheckedAt: new Date(Date.now() - 2 * 3_600_000) } });
+    expect(await checkSellerMail(SELLER)).toMatchObject({ ok: false, kind: "network" });
+    expect(after.commands()).toEqual([]);
+    expect(await checkSellerMail(SELLER, { now: new Date(Date.now() + 6.1 * 3_600_000) })).toMatchObject({ ok: true });
+    expect(after.commands()[0]).toBe('r1 LOGIN "seller@gmail.com" ***');
+    expect(await prisma.sellerMailbox.findFirstOrThrow({ where: { sellerId: SELLER } })).toMatchObject({ waitUntil: null });
   });
 
   it("lets the claim's two sides refresh it, once every five minutes", async () => {

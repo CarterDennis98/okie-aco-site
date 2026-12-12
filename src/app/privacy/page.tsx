@@ -49,6 +49,14 @@ export const metadata: Metadata = {
  *   "a fingerprint"       market_listings.win_email_key: winEmailKey (win-finder.ts), a hash of
  *                         the email's Message-ID, written only by listFoundWins
  *   "DMs kept"            discord_dms, written by sendRecordedDm (lib/discord/dm.ts)
+ *   "your ACO orders"     lib/orders/tracking.ts: the mailboxes of the member's Target and Pokémon
+ *                         Center logins (trackedMailboxes), read by imap-read.ts as above; a Target
+ *                         email is downloaded only when its subject names one of the member's open
+ *                         orders (chooseOrderEmails); kept in checkout_orders + checkout_order_emails
+ *   "switch it off"       setOrderTracking (lib/orders/actions.ts): deletes checkout_orders and the
+ *                         read marks (email_credentials.orders_read_through)
+ *   "isn't tried again"   email_credentials.orders_refused_at / orders_wait_until, and
+ *                         seller_mailboxes.refused_at / wait_until (readSellerInbox)
  *
  * The vault section below replaced a flat "we never store card numbers", which stopped
  * being true the moment profile storage shipped. If what is stored changes again, this
@@ -131,11 +139,38 @@ export default function PrivacyPage() {
 
       <h2>Email app passwords</h2>
       <p>
-        If you add an app password for your email, it is encrypted the same way and used for one
-        purpose: reading the verification codes retailers send during a checkout, so nobody has to
-        chase you for a code mid-drop. An app password is separate from your real password and you
-        can revoke it at any time from your email provider, without changing anything else about
-        your account.
+        If you add an app password for your email, it is encrypted the same way and used for two
+        things: reading the verification codes retailers send during a checkout, so nobody has to
+        chase you for a code mid-drop; and following your ACO orders, below. An app password is
+        separate from your real password and you can revoke it at any time from your email
+        provider, without changing anything else about your account.
+      </p>
+
+      <h2>Following your ACO orders</h2>
+      <p>
+        Your dashboard shows where your Target and Pokémon Center orders are — ordered, shipped,
+        delivered — from the retailers&rsquo; own emails. It reads the mailboxes your Target and
+        Pokémon Center logins&rsquo; emails arrive in (the ones with an app password here, or that
+        they forward into) every three hours while one of those orders is on its way, and whenever
+        you press Check for updates. Each read is read-only: it asks your mail server only for mail
+        from Target and Pokémon Center since your oldest open order (45 days back at most), in your
+        inbox and spam folder, opens only the order emails — from Target, only the ones about orders
+        our bots placed for you — and leaves them all unread. To find the spam folder it asks for
+        your mailbox&rsquo;s list of folder names, and keeps none of them.
+      </p>
+      <p>
+        From each email it keeps how far the order has got, the carrier, tracking number and link,
+        when it&rsquo;s due (&ldquo;Arrives Thu, Nov 12&rdquo;), whether Target called it a preorder,
+        and the email&rsquo;s date and ID so it is never used twice — never the email itself. To pick
+        up where it left off, it also keeps how far into each mailbox&rsquo;s inbox and spam folder
+        it has read. It is shown to you, on your dashboard. When an order ships, is delivered, or runs late, the Okie bot DMs
+        you.
+      </p>
+      <p>
+        It is on for every member with an app password, and you can switch it off on your
+        dashboard: nothing more is read for it, no more DMs are sent, and what it found is deleted.
+        If your mail server refuses the app password, it isn&rsquo;t tried again until you save a
+        new one; if the server asks us to slow down, it&rsquo;s left alone for a few hours.
       </p>
 
       <h2>What we collect when you check out</h2>
@@ -231,6 +266,7 @@ export default function PrivacyPage() {
         each mailbox&rsquo;s inbox and spam folder it has read. That history is visible to you, the
         seller, and Okie admins.
         Premium Bandai&rsquo;s order emails aren&rsquo;t read: its seller updates those claims by hand.
+        A mailbox whose password is refused isn&rsquo;t tried again until the seller saves a new one.
       </p>
       <p>
         <strong>Finding wins to list.</strong> When a seller presses Fetch orders — and only then —
@@ -247,9 +283,10 @@ export default function PrivacyPage() {
       <p>
         For generation requests and Marketplace claims, the Okie bot sends you DMs: when someone
         claims your request and how to pay them, when it is done, when your order is placed, and —
-        if the seller&rsquo;s order emails are connected — when it ships and arrives. We keep the
-        exact text of each, who it went to, and whether Discord delivered it, for the same reason we
-        keep billing messages.
+        if the seller&rsquo;s order emails are connected — when it ships and arrives. While order
+        tracking is on, it also DMs you when one of your ACO orders ships, is delivered, or runs
+        late. We keep the exact text of each, who it went to, and whether Discord delivered it, for
+        the same reason we keep billing messages.
       </p>
       <p>
         If you are on the team or sell on the Marketplace, the payment handles you save are shown to
