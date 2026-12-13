@@ -5,7 +5,7 @@ import { ImportProfiles } from "@/components/vault/import-profiles";
 import { GenerationServices } from "@/components/services/generation-services";
 import { SiteSwitcher } from "@/components/vault/site-switcher";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { PANEL } from "@/components/ui/styles";
+import { PAGE_WIDTH, PANEL } from "@/components/ui/styles";
 import { getAddressBook } from "@/db/queries/address-book";
 import { getProfileActivity } from "@/db/queries/profile-activity";
 import {
@@ -96,7 +96,7 @@ export default async function ProfilesPage() {
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <Link
           href="/dashboard"
           className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"

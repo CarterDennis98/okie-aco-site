@@ -3,7 +3,7 @@ import { GenPricingEditor } from "@/components/services/gen-pricing-editor";
 import { GenRequestList } from "@/components/services/gen-request-list";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
-import { COUNT_NEUTRAL, COUNT_WARN, PAGE_TITLE, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { COUNT_NEUTRAL, COUNT_WARN, PAGE_TITLE, PAGE_WIDTH, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import { getGenPricing, getGenQueue, getGenSpecials } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
 import { requireServices } from "@/lib/auth/guard";
@@ -35,7 +35,7 @@ export default async function ServicesPage() {
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <Link
           href="/dashboard"
           className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"

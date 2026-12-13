@@ -14,6 +14,7 @@ import {
   BUTTON_OUTLINE_SM,
   COUNT_NEUTRAL,
   PANEL,
+  ROWS_TWO_UP,
   SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
@@ -114,7 +115,7 @@ export function PkcProducts({
       )}
 
       {products.length > 0 ? (
-        <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
+        <ul className={`${PANEL} ${ROWS_TWO_UP} overflow-hidden`}>
           {products.map((product) => {
             const choice = choices[product.id];
             const busy = saving.has(product.id);

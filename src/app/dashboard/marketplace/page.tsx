@@ -19,6 +19,7 @@ import {
   FILTER_OFF,
   FILTER_ON,
   PAGE_TITLE,
+  PAGE_WIDTH,
   PANEL,
   SECTION_BAR,
   SECTION_TITLE,
@@ -155,7 +156,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <Link
           href="/dashboard"
           className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"

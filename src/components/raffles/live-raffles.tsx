@@ -15,6 +15,7 @@ import {
   BUTTON_QUIET,
   COUNT_NEUTRAL,
   PANEL,
+  ROWS_TWO_UP,
   SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
@@ -127,7 +128,7 @@ export function LiveRaffles({
       </p>
 
       {open.length > 0 && (
-        <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
+        <ul className={`${PANEL} ${ROWS_TWO_UP} overflow-hidden`}>
           {open.map((raffle) => {
             const entry = entries[raffle.id];
             const busy = saving.has(raffle.id);

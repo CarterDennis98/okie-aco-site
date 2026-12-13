@@ -32,12 +32,16 @@
 export const PAGE_TITLE = "text-2xl font-bold tracking-tight text-white";
 
 /**
- * The admin pages' width, their header and footer included (`<SiteHeader wide />`): on a
- * desktop, room for the profiles table beside its member list with no column scrolled out of
- * sight, and one width for every admin page so the nav doesn't jump between them. Member pages
- * keep their own reading widths, set on each page.
+ * The site's one width: every page's <main>, and the header and footer (site-shell.tsx), so
+ * the logo, the page's own edge and the footer all line up and nothing jumps from page to
+ * page. Wide enough for the admin profiles table to show every column beside its member list.
+ *
+ * Lists, tables and card grids use all of it. What reads badly that wide keeps a measure of
+ * its own inside it, at the page's left edge: paragraphs (max-w-2xl), forms (max-w-4xl), a
+ * charge, claim or request page (max-w-4xl), the privacy policy and terms. Sign-in and
+ * not-a-member stay centred cards.
  */
-export const WIDE_PAGE = "max-w-[100rem]";
+export const PAGE_WIDTH = "max-w-[100rem]";
 
 /** A section's h2: 20px / 700. Pair with SECTION_BAR for the short red mark before it. */
 export const SECTION_TITLE =
@@ -54,6 +58,15 @@ export const LABEL = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
 
 /** A panel: one 1px edge, a 6px corner, the surface fill. Padding is the caller's. */
 export const PANEL = "rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)]";
+
+/**
+ * A PANEL list's rows two to a line from `xl`, where the page (PAGE_WIDTH) is wide enough that a
+ * row across all of it would be mostly empty, and one under another, divided, below that. For
+ * lists of short rows -- products, SKUs, raffles. Goes on the <ul> beside PANEL; the <li>s need
+ * nothing of their own. An odd row out sits on the left, with its right-hand slot left empty.
+ */
+export const ROWS_TWO_UP =
+  "divide-y divide-[var(--color-edge)] xl:grid xl:grid-cols-2 xl:divide-y-0 xl:*:border-[var(--color-edge)] xl:*:nth-[n+3]:border-t xl:*:odd:border-r";
 
 /**
  * A table's column labels, set on the header row: 12px semibold, sentence case, muted. Keep

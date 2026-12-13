@@ -13,9 +13,9 @@ import {
   FILTER_OFF,
   FILTER_ON,
   LABEL,
+  PAGE_WIDTH,
   PANEL,
   TABLE_HEAD,
-  WIDE_PAGE,
 } from "@/components/ui/styles";
 import {
   getMemberLoginsForAdmin,
@@ -160,8 +160,8 @@ export default async function AdminProfilesPage({
     const names = await getRunnerNames(runnerTabs.filter((id) => id !== EVERYONE));
     return (
       <>
-        <SiteHeader signedIn wide />
-        <main className={`mx-auto ${WIDE_PAGE} px-5 py-14`}>
+        <SiteHeader signedIn />
+        <main className={`mx-auto ${PAGE_WIDTH} px-5 py-14`}>
           <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
           <RunnerTabs
             tabs={runnerTabs}
@@ -177,7 +177,7 @@ export default async function AdminProfilesPage({
                 : `Nothing is assigned to ${names[runner] ?? runner}.`}
           </p>
         </main>
-        <SiteFooter wide />
+        <SiteFooter />
       </>
     );
   }
@@ -308,9 +308,9 @@ export default async function AdminProfilesPage({
 
   return (
     <>
-      <SiteHeader signedIn wide />
+      <SiteHeader signedIn />
 
-      <main className={`mx-auto ${WIDE_PAGE} px-5 py-10 sm:py-14`}>
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <AdminNav
           current="profiles"
           showImap={viewer.isAdmin}
@@ -923,7 +923,7 @@ export default async function AdminProfilesPage({
         </div>
       </main>
 
-      <SiteFooter wide />
+      <SiteFooter />
     </>
   );
 }

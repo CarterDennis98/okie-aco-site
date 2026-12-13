@@ -8,8 +8,8 @@ import {
   BUTTON_QUIET,
   FIELD,
   LABEL,
+  PAGE_WIDTH,
   PANEL,
-  WIDE_PAGE,
 } from "@/components/ui/styles";
 import { AdminMemberEmailsPanel } from "@/components/vault/admin-member-emails";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
@@ -78,9 +78,9 @@ export default async function AdminImapPage({
 
   return (
     <>
-      <SiteHeader signedIn wide />
+      <SiteHeader signedIn />
 
-      <main className={`mx-auto ${WIDE_PAGE} px-5 py-10 sm:py-14`}>
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         {/* A full admin's page (requireAdmin), so IMAP is always in the row. */}
         <AdminNav
           current="imap"
@@ -354,7 +354,7 @@ export default async function AdminImapPage({
         )}
       </main>
 
-      <SiteFooter wide />
+      <SiteFooter />
     </>
   );
 }

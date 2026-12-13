@@ -80,7 +80,7 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
           Import a file
         </button>
       ) : (
-        <form action={formAction} className={`${PANEL} p-4 motion-safe:animate-reveal`}>
+        <form action={formAction} className={`${PANEL} max-w-4xl p-4 motion-safe:animate-reveal`}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label htmlFor="siteKey" className={LABEL}>

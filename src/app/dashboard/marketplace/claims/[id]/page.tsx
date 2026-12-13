@@ -8,7 +8,7 @@ import { ChangeCheckout, ClaimProgress, RevealCard } from "@/components/marketpl
 import { RefreshTracking } from "@/components/marketplace/tracking-tools";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { LeadDot, Status } from "@/components/ui/status";
-import { BUTTON_OUTLINE_SM, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { BUTTON_OUTLINE_SM, PAGE_WIDTH, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import {
   getCheckoutChoices,
   getClaimBatchFor,
@@ -129,222 +129,226 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-3xl px-5 py-10 sm:py-14">
-        <Link
-          href={isBuyer ? "/dashboard/marketplace?tab=claims" : "/dashboard/marketplace?tab=selling"}
-          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-        >
-          ← {isBuyer ? "My claims" : "Your listings"}
-        </Link>
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
+        {/* One claim, read top to bottom: kept to a readable width at the page’s left edge,
+            under the logo, rather than stretched across all of it. */}
+        <div className="max-w-4xl">
+          <Link
+            href={isBuyer ? "/dashboard/marketplace?tab=claims" : "/dashboard/marketplace?tab=selling"}
+            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+          >
+            ← {isBuyer ? "My claims" : "Your listings"}
+          </Link>
 
-        <ClaimHeader
-          imageUrl={first.listing.imageUrl}
-          title={productTitle(first.listing)}
-          quantity={winsLine(batch.claims.length, first.listing.qty, batch.claims.length - live.length)}
-          site={marketSiteLabel(first.listing.siteKey)}
-          sellerName={isSeller ? null : batch.sellerName}
-          buyerName={isBuyer ? null : batch.buyerName}
-          claimed={when(first.createdAt)}
-        />
-
-        {/* The fee: owed from the moment of claiming, and due by the listing's deadline. */}
-        <div className="mt-6">
-          <ClaimFeePanel
-            viewerIs={batch.viewerIs}
-            batchId={batch.batchId}
-            sellerName={batch.sellerName}
-            buyerName={batch.buyerName}
-            claims={batch.claims}
-            deadline={first.listing.deadline}
-            now={new Date()}
-            paymentLine={sellerPayment && sellerPayment.handles.length ? paymentLine(sellerPayment) : null}
-            paymentNote={sellerPayment?.note ?? null}
+          <ClaimHeader
+            imageUrl={first.listing.imageUrl}
+            title={productTitle(first.listing)}
+            quantity={winsLine(batch.claims.length, first.listing.qty, batch.claims.length - live.length)}
+            site={marketSiteLabel(first.listing.siteKey)}
+            sellerName={isSeller ? null : batch.sellerName}
+            buyerName={isBuyer ? null : batch.buyerName}
+            claimed={when(first.createdAt)}
           />
-        </div>
 
-        <section className="mt-10">
-          <h2 className={`${SECTION_TITLE} mb-3`}>
-            <span aria-hidden className={SECTION_BAR} />
-            {batch.claims.length > 1 ? "Orders" : "Order"}
-          </h2>
-          {moving && (
-            <div className="mb-3">
-              {mailbox ? <RefreshTracking claimBatchId={batch.batchId}>{statusSource}</RefreshTracking> : statusSource}
-            </div>
-          )}
-          <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
-            {batch.claims.map((claim, index) => {
-              const track = trackingLink(claim);
-              return (
-                <li key={claim.id} className="space-y-2 px-4 py-4 sm:px-5">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <p className="min-w-0 flex-1 text-sm font-semibold text-white">
-                      {batch.claims.length > 1 ? `Win ${index + 1}` : "The win"}
-                      {sellerView && claim.listing.accountEmail && (
-                        <span className="ml-2 font-normal text-[var(--color-muted)]">{claim.listing.accountEmail}</span>
-                      )}
-                    </p>
-                    {claim.preorder && <Status tone="neutral">Preorder</Status>}
-                    <ClaimStatusBadge status={claim.status} />
-                  </div>
-                  <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
-                    {perWin && claim.status !== "CANCELLED" && (
-                      <Row label="Checkout">
-                        {claim.sourceLabel} ({claim.cardLabel})
-                      </Row>
-                    )}
-                    {claim.orderNumber && <Row label="Order">{claim.orderNumber}</Row>}
-                    {claim.estimate && (claim.status === "ORDERED" || claim.status === "SHIPPED") && (
-                      <Row label={dueLine(claim.estimate).label}>{dueLine(claim.estimate).date}</Row>
-                    )}
-                    {claim.trackingNumber && (
-                      <Row label="Tracking">
-                        {claim.carrier ? `${claim.carrier} ` : ""}
-                        {track ? (
-                          <a href={track} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white">
-                            {claim.trackingNumber}
-                          </a>
-                        ) : (
-                          claim.trackingNumber
+          {/* The fee: owed from the moment of claiming, and due by the listing's deadline. */}
+          <div className="mt-6">
+            <ClaimFeePanel
+              viewerIs={batch.viewerIs}
+              batchId={batch.batchId}
+              sellerName={batch.sellerName}
+              buyerName={batch.buyerName}
+              claims={batch.claims}
+              deadline={first.listing.deadline}
+              now={new Date()}
+              paymentLine={sellerPayment && sellerPayment.handles.length ? paymentLine(sellerPayment) : null}
+              paymentNote={sellerPayment?.note ?? null}
+            />
+          </div>
+
+          <section className="mt-10">
+            <h2 className={`${SECTION_TITLE} mb-3`}>
+              <span aria-hidden className={SECTION_BAR} />
+              {batch.claims.length > 1 ? "Orders" : "Order"}
+            </h2>
+            {moving && (
+              <div className="mb-3">
+                {mailbox ? <RefreshTracking claimBatchId={batch.batchId}>{statusSource}</RefreshTracking> : statusSource}
+              </div>
+            )}
+            <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
+              {batch.claims.map((claim, index) => {
+                const track = trackingLink(claim);
+                return (
+                  <li key={claim.id} className="space-y-2 px-4 py-4 sm:px-5">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <p className="min-w-0 flex-1 text-sm font-semibold text-white">
+                        {batch.claims.length > 1 ? `Win ${index + 1}` : "The win"}
+                        {sellerView && claim.listing.accountEmail && (
+                          <span className="ml-2 font-normal text-[var(--color-muted)]">{claim.listing.accountEmail}</span>
                         )}
-                      </Row>
+                      </p>
+                      {claim.preorder && <Status tone="neutral">Preorder</Status>}
+                      <ClaimStatusBadge status={claim.status} />
+                    </div>
+                    <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+                      {perWin && claim.status !== "CANCELLED" && (
+                        <Row label="Checkout">
+                          {claim.sourceLabel} ({claim.cardLabel})
+                        </Row>
+                      )}
+                      {claim.orderNumber && <Row label="Order">{claim.orderNumber}</Row>}
+                      {claim.estimate && (claim.status === "ORDERED" || claim.status === "SHIPPED") && (
+                        <Row label={dueLine(claim.estimate).label}>{dueLine(claim.estimate).date}</Row>
+                      )}
+                      {claim.trackingNumber && (
+                        <Row label="Tracking">
+                          {claim.carrier ? `${claim.carrier} ` : ""}
+                          {track ? (
+                            <a href={track} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white">
+                              {claim.trackingNumber}
+                            </a>
+                          ) : (
+                            claim.trackingNumber
+                          )}
+                        </Row>
+                      )}
+                      {claim.cancelReason && <Row label="Why cancelled">{claim.cancelReason}</Row>}
+                      {claim.checkNote && <Row label="Note">{claim.checkNote}</Row>}
+                    </dl>
+                    {isSeller && (
+                      <ClaimProgress
+                        claimId={claim.id}
+                        status={claim.status}
+                        orderNumber={claim.orderNumber}
+                        carrier={claim.carrier}
+                        trackingNumber={claim.trackingNumber}
+                        feePaid={Boolean(claim.feePaidAt)}
+                        canRelist
+                      />
                     )}
-                    {claim.cancelReason && <Row label="Why cancelled">{claim.cancelReason}</Row>}
-                    {claim.checkNote && <Row label="Note">{claim.checkNote}</Row>}
-                  </dl>
-                  {isSeller && (
-                    <ClaimProgress
-                      claimId={claim.id}
-                      status={claim.status}
-                      orderNumber={claim.orderNumber}
-                      carrier={claim.carrier}
-                      trackingNumber={claim.trackingNumber}
-                      feePaid={Boolean(claim.feePaidAt)}
-                      canRelist
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
 
-        <section className="mt-10">
-          <h2 className={`${SECTION_TITLE} mb-3`}>
-            <span aria-hidden className={SECTION_BAR} />
-            Checkout details
-          </h2>
-          {sellerView && batch.checkouts ? (
-            batch.checkouts.length === 0 ? (
-              <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-muted)]`}>Every claim here was cancelled.</p>
+          <section className="mt-10">
+            <h2 className={`${SECTION_TITLE} mb-3`}>
+              <span aria-hidden className={SECTION_BAR} />
+              Checkout details
+            </h2>
+            {sellerView && batch.checkouts ? (
+              batch.checkouts.length === 0 ? (
+                <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-muted)]`}>Every claim here was cancelled.</p>
+              ) : (
+                <div className="space-y-3">
+                  {/* One panel per different set of details: a buyer can pick a profile per win. */}
+                  {batch.checkouts.map((group, _, groups) => {
+                    const held = waiting.filter((c) => group.claimIds.includes(c.id));
+                    const open = pending.filter((c) => group.claimIds.includes(c.id));
+                    return (
+                      <SellerCheckout
+                        key={group.claimIds[0]}
+                        title={groups.length > 1 ? winsLabel(group.claimIds.map((id) => winOf.get(id) ?? 0)) : null}
+                        checkout={group.checkout}
+                        firstWaiting={isSeller ? (held[0]?.id ?? null) : null}
+                        sourceLabel={group.sourceLabel}
+                        cardNote={
+                          !isSeller
+                            ? `Only ${batch.sellerName} can reveal or export the card.`
+                            : open.length > held.length
+                              ? "Erased after 14 days without an order. The buyer can pick a card again on this page."
+                              : "Erased once ordered or cancelled."
+                        }
+                      />
+                    );
+                  })}
+                  {isSeller && waiting.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <a href={`/api/marketplace/export?batch=${batch.batchId}`} className={`${BUTTON_OUTLINE_SM} inline-flex`}>
+                        Export to AYCD ({waiting.length} profile{waiting.length === 1 ? "" : "s"})
+                      </a>
+                      <p className="text-xs text-[var(--color-muted)]">
+                        {perWin ? "Each win's own details. " : ""}Every export is logged.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )
             ) : (
-              <div className="space-y-3">
-                {/* One panel per different set of details: a buyer can pick a profile per win. */}
-                {batch.checkouts.map((group, _, groups) => {
-                  const held = waiting.filter((c) => group.claimIds.includes(c.id));
-                  const open = pending.filter((c) => group.claimIds.includes(c.id));
-                  return (
-                    <SellerCheckout
-                      key={group.claimIds[0]}
-                      title={groups.length > 1 ? winsLabel(group.claimIds.map((id) => winOf.get(id) ?? 0)) : null}
-                      checkout={group.checkout}
-                      firstWaiting={isSeller ? (held[0]?.id ?? null) : null}
-                      sourceLabel={group.sourceLabel}
-                      cardNote={
-                        !isSeller
-                          ? `Only ${batch.sellerName} can reveal or export the card.`
-                          : open.length > held.length
-                            ? "Erased after 14 days without an order. The buyer can pick a card again on this page."
-                            : "Erased once ordered or cancelled."
-                      }
-                    />
-                  );
-                })}
-                {isSeller && waiting.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <a href={`/api/marketplace/export?batch=${batch.batchId}`} className={`${BUTTON_OUTLINE_SM} inline-flex`}>
-                      Export to AYCD ({waiting.length} profile{waiting.length === 1 ? "" : "s"})
-                    </a>
-                    <p className="text-xs text-[var(--color-muted)]">
-                      {perWin ? "Each win's own details. " : ""}Every export is logged.
-                    </p>
+              <div className={`${PANEL} space-y-3 px-5 py-4`}>
+                {perWin ? (
+                  <div className="text-sm text-[var(--color-fg)]">
+                    <p>{batch.sellerName} checks out with:</p>
+                    <ul className="mt-1 space-y-0.5">
+                      {shown.map((claim) => (
+                        <li key={claim.id}>
+                          Win {winOf.get(claim.id)} — <span className="text-white">{claim.sourceLabel}</span> ({claim.cardLabel})
+                        </li>
+                      ))}
+                    </ul>
                   </div>
+                ) : (
+                  <p className="text-sm text-[var(--color-fg)]">
+                    {batch.sellerName} checks out with <span className="text-white">{shown[0].sourceLabel}</span> ({shown[0].cardLabel}).
+                  </p>
+                )}
+                <p className="text-xs text-[var(--color-muted)]">
+                  {waiting.length > 0
+                    ? perWin
+                      ? "They see each one's name, address, phone and full card until that win is ordered; then its card number is erased from the claim."
+                      : "They see its name, address, phone and full card until it's ordered; then the card number is erased from the claim."
+                    : pending.length > 0
+                      ? "The card was erased after 14 days without an order. If the order's still on, pick one again."
+                      : "The card number has been erased from the claim."}
+                </p>
+                {isBuyer && pending.length > 0 && (
+                  <p className="text-xs text-[var(--color-muted)]">
+                    {pending.every((c) => c.followsSource)
+                      ? `Until it's ordered, edits you save to ${perWin ? "any of them" : "it"} are copied here, and ${batch.sellerName} is told.`
+                      : `Changed ${perWin ? "one of them" : "it"} since you claimed? Pick it again below, so ${batch.sellerName} gets the new details.`}
+                  </p>
+                )}
+                {isBuyer && pending.length > 0 && (
+                  <ChangeCheckout
+                    claimBatchId={batch.batchId}
+                    // A batch of one has nothing to pick between.
+                    wins={
+                      batch.claims.length > 1
+                        ? pending.map((c) => ({ claimId: c.id, win: winOf.get(c.id) ?? 0, sourceLabel: c.sourceLabel }))
+                        : []
+                    }
+                    choices={choices}
+                    siteKey={first.listing.siteKey}
+                    sellerName={batch.sellerName}
+                  />
                 )}
               </div>
-            )
-          ) : (
-            <div className={`${PANEL} space-y-3 px-5 py-4`}>
-              {perWin ? (
-                <div className="text-sm text-[var(--color-fg)]">
-                  <p>{batch.sellerName} checks out with:</p>
-                  <ul className="mt-1 space-y-0.5">
-                    {shown.map((claim) => (
-                      <li key={claim.id}>
-                        Win {winOf.get(claim.id)} — <span className="text-white">{claim.sourceLabel}</span> ({claim.cardLabel})
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : (
-                <p className="text-sm text-[var(--color-fg)]">
-                  {batch.sellerName} checks out with <span className="text-white">{shown[0].sourceLabel}</span> ({shown[0].cardLabel}).
-                </p>
-              )}
-              <p className="text-xs text-[var(--color-muted)]">
-                {waiting.length > 0
-                  ? perWin
-                    ? "They see each one's name, address, phone and full card until that win is ordered; then its card number is erased from the claim."
-                    : "They see its name, address, phone and full card until it's ordered; then the card number is erased from the claim."
-                  : pending.length > 0
-                    ? "The card was erased after 14 days without an order. If the order's still on, pick one again."
-                    : "The card number has been erased from the claim."}
-              </p>
-              {isBuyer && pending.length > 0 && (
-                <p className="text-xs text-[var(--color-muted)]">
-                  {pending.every((c) => c.followsSource)
-                    ? `Until it's ordered, edits you save to ${perWin ? "any of them" : "it"} are copied here, and ${batch.sellerName} is told.`
-                    : `Changed ${perWin ? "one of them" : "it"} since you claimed? Pick it again below, so ${batch.sellerName} gets the new details.`}
-                </p>
-              )}
-              {isBuyer && pending.length > 0 && (
-                <ChangeCheckout
-                  claimBatchId={batch.batchId}
-                  // A batch of one has nothing to pick between.
-                  wins={
-                    batch.claims.length > 1
-                      ? pending.map((c) => ({ claimId: c.id, win: winOf.get(c.id) ?? 0, sourceLabel: c.sourceLabel }))
-                      : []
-                  }
-                  choices={choices}
-                  siteKey={first.listing.siteKey}
-                  sellerName={batch.sellerName}
-                />
-              )}
-            </div>
-          )}
-        </section>
+            )}
+          </section>
 
-        <section className="mt-10">
-          <h2 className={`${SECTION_TITLE} mb-3`}>
-            <span aria-hidden className={SECTION_BAR} />
-            History
-          </h2>
-          <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>
-            {batch.events.map((event, index) => {
-              const win = batch.claims.length > 1 ? batch.claims.findIndex((c) => c.id === event.claimId) + 1 : 0;
-              return (
-                <li key={`${event.claimId}-${index}`} className="flex items-start gap-2 text-[var(--color-fg)]">
-                  <LeadDot tone={event.kind === "cancelled" || event.kind === "order_cancelled" ? "neutral" : event.kind === "delivered" ? "good" : "brand"} />
-                  <span>
-                    {win ? `Win ${win}: ` : ""}
-                    {EVENT_WORDS[event.kind] ?? event.kind} {SOURCE_WORDS[event.source] ?? ""} · {when(event.at)}
-                    {event.detail && <span className="text-[var(--color-muted)]"> — {event.detail}</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
+          <section className="mt-10">
+            <h2 className={`${SECTION_TITLE} mb-3`}>
+              <span aria-hidden className={SECTION_BAR} />
+              History
+            </h2>
+            <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>
+              {batch.events.map((event, index) => {
+                const win = batch.claims.length > 1 ? batch.claims.findIndex((c) => c.id === event.claimId) + 1 : 0;
+                return (
+                  <li key={`${event.claimId}-${index}`} className="flex items-start gap-2 text-[var(--color-fg)]">
+                    <LeadDot tone={event.kind === "cancelled" || event.kind === "order_cancelled" ? "neutral" : event.kind === "delivered" ? "good" : "brand"} />
+                    <span>
+                      {win ? `Win ${win}: ` : ""}
+                      {EVENT_WORDS[event.kind] ?? event.kind} {SOURCE_WORDS[event.source] ?? ""} · {when(event.at)}
+                      {event.detail && <span className="text-[var(--color-muted)]"> — {event.detail}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        </div>
       </main>
 
       <SiteFooter />

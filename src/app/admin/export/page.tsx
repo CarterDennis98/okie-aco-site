@@ -4,7 +4,7 @@ import { AdminNav } from "@/components/admin-nav";
 import { ShikariExport } from "@/components/export/shikari-export";
 import { ValorExport } from "@/components/export/valor-export";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { SECTION_BAR, SECTION_TITLE, WIDE_PAGE } from "@/components/ui/styles";
+import { PAGE_WIDTH, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import { getCatalog } from "@/db/queries/products";
 import { getRaffles } from "@/db/queries/raffles";
 import { SHIKARI_SITE, getShikariInstances, getShikariMembers } from "@/db/queries/shikari";
@@ -50,9 +50,9 @@ export default async function ExportPage() {
 
   return (
     <>
-      <SiteHeader signedIn wide />
+      <SiteHeader signedIn />
 
-      <main className={`mx-auto ${WIDE_PAGE} px-5 py-10 sm:py-14`}>
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         {/* The operator's page alone (it 404s for anyone else), and the operator is a full
             admin, so every link is in the row. */}
         <AdminNav current="export" showImap showExport />
@@ -123,7 +123,7 @@ export default async function ExportPage() {
         </section>
       </main>
 
-      <SiteFooter wide />
+      <SiteFooter />
     </>
   );
 }

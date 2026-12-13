@@ -85,7 +85,7 @@ function LoginForm({
   );
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} className="flex max-w-4xl flex-col gap-4">
       <input type="hidden" name="siteKey" value={siteKey} />
       {login && <input type="hidden" name="loginId" value={login.id} />}
 
@@ -457,7 +457,7 @@ export function LoginManager({
       )}
 
       {adding && (
-        <div className={`${PANEL} mb-4 p-5 motion-safe:animate-reveal`}>
+        <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
           <LoginForm siteKey={siteKey} onDone={() => setAdding(false)} />
         </div>
       )}

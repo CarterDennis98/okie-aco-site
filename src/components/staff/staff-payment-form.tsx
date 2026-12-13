@@ -71,7 +71,7 @@ export function StaffPaymentForm({ initial }: { initial: StaffPaymentInfo | null
   }
 
   return (
-    <div className={`${PANEL} px-5 py-5`}>
+    <div className={`${PANEL} max-w-4xl px-5 py-5`}>
       <p className="text-sm font-semibold text-white">How members pay you</p>
       <p className="mt-1 text-xs text-[var(--color-muted)]">
         {initial?.fallback

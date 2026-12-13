@@ -127,7 +127,7 @@ export function FlaggedProfiles({
                 </div>
 
                 {open && editing && (
-                  <div className="mt-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-ink)]/40 p-4 sm:p-5 motion-safe:animate-reveal">
+                  <div className="mt-4 max-w-4xl rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-ink)]/40 p-4 sm:p-5 motion-safe:animate-reveal">
                     {/* Keyed on the profile, for the reason ProfileManager keys its own: a
                         second Fix must remount the form, not inherit the first one's fields. */}
                     <ProfileForm

@@ -150,7 +150,7 @@ export function GenRequestForm({
   const unit = (cents: number) => `${money(cents)} each`;
 
   return (
-    <form onSubmit={submit} className={`${PANEL} px-5 py-5`}>
+    <form onSubmit={submit} className={`${PANEL} max-w-4xl px-5 py-5`}>
       <fieldset>
         <legend className="text-sm font-semibold text-white">Emails</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">

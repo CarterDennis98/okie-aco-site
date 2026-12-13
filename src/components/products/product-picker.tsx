@@ -32,6 +32,7 @@ import {
   DOT,
   FIELD,
   PANEL,
+  ROWS_TWO_UP,
   SECTION_BAR,
   SECTION_TITLE,
   STATUS_DOT,
@@ -692,7 +693,7 @@ function SetSection({
       {!folded && (
         <ul
           id={listId}
-          className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden motion-safe:animate-reveal`}
+          className={`${PANEL} ${ROWS_TWO_UP} overflow-hidden motion-safe:animate-reveal`}
         >
           {products.map((product) => {
             const choice = choices[product.id];

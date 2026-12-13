@@ -127,5 +127,9 @@ export function ListingCard({
   );
 }
 
-/** The Marketplace's cards: one column on a phone, two from `sm`, three from `lg`. */
-export const LISTING_GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
+/**
+ * The Marketplace's cards: one column on a phone, two from `sm`, three from `lg`, four from `xl`
+ * and five from `2xl` -- so on the wide page (PAGE_WIDTH) a card stays about 300px across
+ * rather than its 4:3 picture growing to fill a third of the screen.
+ */
+export const LISTING_GRID = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5";

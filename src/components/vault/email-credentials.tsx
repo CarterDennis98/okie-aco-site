@@ -365,7 +365,7 @@ export function EmailCredentials({
       ) : (
         <form
           action={formAction}
-          className={`${PANEL} mt-4 flex flex-wrap items-end gap-3 p-4 motion-safe:animate-reveal`}
+          className={`${PANEL} mt-4 flex max-w-4xl flex-wrap items-end gap-3 p-4 motion-safe:animate-reveal`}
         >
           <div className="min-w-56 flex-1">
             <label htmlFor="credEmail" className={LABEL}>

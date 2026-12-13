@@ -4,7 +4,7 @@ import { ProductPicker } from "@/components/products/product-picker";
 import { RetailerTabs } from "@/components/products/retailer-tabs";
 import { LiveRaffles } from "@/components/raffles/live-raffles";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { PANEL } from "@/components/ui/styles";
+import { PAGE_WIDTH, PANEL } from "@/components/ui/styles";
 import {
   getCatalog,
   getDropStats,
@@ -91,7 +91,7 @@ export default async function ProductsPage() {
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <RetailerTabs current="target" />
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Target Products</h1>

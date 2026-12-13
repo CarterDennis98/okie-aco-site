@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PkcProducts } from "@/components/products/pkc-products";
 import { RetailerTabs } from "@/components/products/retailer-tabs";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { PANEL } from "@/components/ui/styles";
+import { PAGE_WIDTH, PANEL } from "@/components/ui/styles";
 import {
   getCatalog,
   getMemberChoices,
@@ -46,7 +46,7 @@ export default async function PokemonCenterProductsPage() {
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <RetailerTabs current="pokemon-center" />
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">

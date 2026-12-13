@@ -8,7 +8,7 @@ import { CopyBox, GenResults } from "@/components/services/gen-results";
 import { GenStatusBadge } from "@/components/services/gen-status";
 import { GenWorkEditor } from "@/components/services/gen-work-editor";
 import { LeadDot } from "@/components/ui/status";
-import { PAGE_TITLE, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { PAGE_TITLE, PAGE_WIDTH, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import type { DeliveryStatus } from "@/generated/prisma/enums";
 import { getGenRequestFor, getGenRequestMailboxes } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
@@ -93,217 +93,221 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
     <>
       <SiteHeader signedIn />
 
-      <main className="mx-auto max-w-3xl px-5 py-10 sm:py-14">
-        <Link
-          href={asStaff && !isOwner ? "/dashboard/services" : "/dashboard/profiles#generation-services"}
-          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-        >
-          ← {asStaff && !isOwner ? "Services queue" : "Profiles"}
-        </Link>
+      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
+        {/* One request, read top to bottom: kept to a readable width at the page’s left edge,
+            under the logo, rather than stretched across all of it. */}
+        <div className="max-w-4xl">
+          <Link
+            href={asStaff && !isOwner ? "/dashboard/services" : "/dashboard/profiles#generation-services"}
+            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+          >
+            ← {asStaff && !isOwner ? "Services queue" : "Profiles"}
+          </Link>
 
-        <header className="mt-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <div>
-            <h1 className={PAGE_TITLE}>Generation request #{request.number}</h1>
-            <p className="mt-2 text-sm text-[var(--color-muted)]">
-              {asStaff && !isOwner ? `${request.memberName} · ` : ""}
-              {requestSummary(asked, isOwner ? "your" : "their")}
-            </p>
+          <header className="mt-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div>
+              <h1 className={PAGE_TITLE}>Generation request #{request.number}</h1>
+              <p className="mt-2 text-sm text-[var(--color-muted)]">
+                {asStaff && !isOwner ? `${request.memberName} · ` : ""}
+                {requestSummary(asked, isOwner ? "your" : "their")}
+              </p>
+            </div>
+            <GenStatusBadge status={request.status} viewpoint={asStaff && !isOwner ? "staff" : "member"} className="mt-2" />
+          </header>
+
+          {/* What happens next, for whoever is reading. */}
+          <div className="mt-6 space-y-4">
+            {isOwner && <MemberNext request={request} claimer={claimer} claimerPayment={claimerPayment} />}
+
+            {asStaff && (
+              <div className={`${PANEL} space-y-3 px-5 py-4`}>
+                <StaffNext request={request} isWorker={isWorker} claimer={claimer} />
+                <GenStaffControls
+                  id={request.id}
+                  number={request.number}
+                  status={request.status}
+                  isWorker={isWorker}
+                  canClaim
+                  claimBlockedReason={
+                    request.status === "OPEN" && !hasConfirmedPaymentInfo(myPayment) ? STAFF_PAYMENT_MISSING : null
+                  }
+                />
+                {request.dms.length > 0 && (
+                  <ul className="space-y-0.5 border-t border-[var(--color-edge)] pt-3 text-xs text-[var(--color-muted)]">
+                    {request.dms.map((dm) => (
+                      <li key={dm.kind}>
+                        {DM_KINDS[dm.kind] ?? dm.kind}: {DM_WORDS[dm.status]} · {when(dm.createdAt)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
-          <GenStatusBadge status={request.status} viewpoint={asStaff && !isOwner ? "staff" : "member"} className="mt-2" />
-        </header>
 
-        {/* What happens next, for whoever is reading. */}
-        <div className="mt-6 space-y-4">
-          {isOwner && <MemberNext request={request} claimer={claimer} claimerPayment={claimerPayment} />}
+          {request.status === "PAID" && isWorker && (
+            <section className="mt-10">
+              <h2 className={`${SECTION_TITLE} mb-3`}>
+                <span aria-hidden className={SECTION_BAR} />
+                Hand back the work
+              </h2>
+              <GenWorkEditor
+                id={request.id}
+                emailSource={request.emailSource}
+                emailCount={request.emailCount}
+                wantsTarget={request.wantsTarget}
+                wantsPkc={request.wantsPkc}
+                savedHmes={request.hmeEmails}
+                targetDelivered={request.targetDelivered}
+                pkcDone={Boolean(request.pkcDoneAt)}
+              />
+            </section>
+          )}
 
-          {asStaff && (
-            <div className={`${PANEL} space-y-3 px-5 py-4`}>
-              <StaffNext request={request} isWorker={isWorker} claimer={claimer} />
-              <GenStaffControls
+          {mailboxes && (
+            <section className="mt-10">
+              <h2 className={`${SECTION_TITLE} mb-3`}>
+                <span aria-hidden className={SECTION_BAR} />
+                IMAP settings
+              </h2>
+              {/* The inbox they picked for this request. A request from before the form asked for
+                  one has none, and gets every inbox they've saved, as it always did. */}
+              {request.mailboxEmail ? (
+                <>
+                  <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
+                    The inbox {request.memberName} picked for this request&rsquo;s verification codes.
+                    Revealing its password is logged against your name.
+                  </p>
+                  {mailboxes.some((box) => box.email === request.mailboxEmail) ? (
+                    <GenMailboxes
+                      requestId={request.id}
+                      memberName={request.memberName}
+                      mailboxes={mailboxes.filter((box) => box.email === request.mailboxEmail)}
+                    />
+                  ) : (
+                    <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-fg)]`}>
+                      {request.memberName} picked <span className="break-all text-white">{request.mailboxEmail}</span>,
+                      but has since removed its app password. Ask them to add it again under Profiles → Email app
+                      passwords.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
+                    {request.memberName}&rsquo;s inboxes, for the verification codes. Revealing a password is
+                    logged against your name.
+                  </p>
+                  <GenMailboxes requestId={request.id} memberName={request.memberName} mailboxes={mailboxes} />
+                </>
+              )}
+            </section>
+          )}
+
+          {request.status === "COMPLETED" && (isOwner || isWorker) && (request.hmeDelivered > 0 || request.targetDelivered > 0) && (
+            <section className="mt-10">
+              <h2 className={`${SECTION_TITLE} mb-3`}>
+                <span aria-hidden className={SECTION_BAR} />
+                {isOwner ? "Your results" : "Results"}
+              </h2>
+              <GenResults
                 id={request.id}
                 number={request.number}
-                status={request.status}
-                isWorker={isWorker}
-                canClaim
-                claimBlockedReason={
-                  request.status === "OPEN" && !hasConfirmedPaymentInfo(myPayment) ? STAFF_PAYMENT_MISSING : null
-                }
+                hmeCount={request.hmeDelivered}
+                targetCount={request.targetDelivered}
               />
-              {request.dms.length > 0 && (
-                <ul className="space-y-0.5 border-t border-[var(--color-edge)] pt-3 text-xs text-[var(--color-muted)]">
-                  {request.dms.map((dm) => (
-                    <li key={dm.kind}>
-                      {DM_KINDS[dm.kind] ?? dm.kind}: {DM_WORDS[dm.status]} · {when(dm.createdAt)}
-                    </li>
+            </section>
+          )}
+
+          <section className="mt-10">
+            <h2 className={`${SECTION_TITLE} mb-3`}>
+              <span aria-hidden className={SECTION_BAR} />
+              The request
+            </h2>
+            <div className={`${PANEL} px-5 py-4`}>
+              <table className="w-full text-sm">
+                <tbody>
+                  {lines.map((line) => (
+                    <tr key={line.label}>
+                      <td className="py-0.5 text-[var(--color-muted)]">
+                        {line.label}{" "}
+                        <span className="tabular-nums">
+                          · {request.emailCount} × {money(line.unit)}
+                        </span>
+                      </td>
+                      <td className="py-0.5 text-right tabular-nums">{money(request.emailCount * line.unit)}</td>
+                    </tr>
                   ))}
-                </ul>
+                  {request.discountCents > 0 && (
+                    <tr>
+                      <td className="py-0.5 text-[var(--color-good)]">{request.specialName ?? "Special"}</td>
+                      <td className="py-0.5 text-right tabular-nums text-[var(--color-good)]">
+                        −{money(request.discountCents)}
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="border-t border-[var(--color-edge)]">
+                    <td className="pt-2 font-semibold text-white">Total</td>
+                    <td className="pt-2 text-right text-base font-bold tabular-nums text-white">
+                      {money(request.totalCents)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              {request.mailboxEmail && (
+                <p className="mt-4 border-t border-[var(--color-edge)] pt-3 text-sm break-all text-[var(--color-fg)]">
+                  <span className="text-xs text-[var(--color-muted)]">Codes read from: </span>
+                  {request.mailboxEmail}
+                </p>
+              )}
+              {request.note && (
+                <p
+                  className={`${request.mailboxEmail ? "mt-2" : "mt-4 border-t border-[var(--color-edge)] pt-3"} text-sm text-[var(--color-fg)]`}
+                >
+                  <span className="text-xs text-[var(--color-muted)]">Note: </span>
+                  {request.note}
+                </p>
               )}
             </div>
-          )}
+
+            {request.emailSource === "OWN" && request.ownEmails && (
+              <div className={`${PANEL} mt-4 px-5 py-4`}>
+                <CopyBox
+                  id={`own-${request.id}`}
+                  label={`${isOwner ? "Your" : "Their"} emails (${request.emailCount})`}
+                  text={request.ownEmails}
+                  filename={`okie-request-${request.number}-emails.txt`}
+                />
+              </div>
+            )}
+          </section>
+
+          <section className="mt-10">
+            <h2 className={`${SECTION_TITLE} mb-3`}>
+              <span aria-hidden className={SECTION_BAR} />
+              History
+            </h2>
+            <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>
+              <Step tone="neutral">Sent {when(request.createdAt)}</Step>
+              {request.claimedAt && (
+                <Step tone="neutral">
+                  Claimed by {claimer} {when(request.claimedAt)}
+                </Step>
+              )}
+              {request.paidAt && <Step tone="good">Payment confirmed {when(request.paidAt)}</Step>}
+              {request.completedAt && <Step tone="good">Done {when(request.completedAt)}</Step>}
+              {request.cancelledAt && (
+                <Step tone="neutral">
+                  Cancelled {when(request.cancelledAt)}
+                  {request.cancelledByName && request.cancelledBy !== request.discordUserId
+                    ? ` by ${request.cancelledByName}`
+                    : ""}
+                  {request.cancelReason ? ` — ${request.cancelReason}` : ""}
+                </Step>
+              )}
+            </ol>
+          </section>
         </div>
-
-        {request.status === "PAID" && isWorker && (
-          <section className="mt-10">
-            <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
-              Hand back the work
-            </h2>
-            <GenWorkEditor
-              id={request.id}
-              emailSource={request.emailSource}
-              emailCount={request.emailCount}
-              wantsTarget={request.wantsTarget}
-              wantsPkc={request.wantsPkc}
-              savedHmes={request.hmeEmails}
-              targetDelivered={request.targetDelivered}
-              pkcDone={Boolean(request.pkcDoneAt)}
-            />
-          </section>
-        )}
-
-        {mailboxes && (
-          <section className="mt-10">
-            <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
-              IMAP settings
-            </h2>
-            {/* The inbox they picked for this request. A request from before the form asked for
-                one has none, and gets every inbox they've saved, as it always did. */}
-            {request.mailboxEmail ? (
-              <>
-                <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
-                  The inbox {request.memberName} picked for this request&rsquo;s verification codes.
-                  Revealing its password is logged against your name.
-                </p>
-                {mailboxes.some((box) => box.email === request.mailboxEmail) ? (
-                  <GenMailboxes
-                    requestId={request.id}
-                    memberName={request.memberName}
-                    mailboxes={mailboxes.filter((box) => box.email === request.mailboxEmail)}
-                  />
-                ) : (
-                  <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-fg)]`}>
-                    {request.memberName} picked <span className="break-all text-white">{request.mailboxEmail}</span>,
-                    but has since removed its app password. Ask them to add it again under Profiles → Email app
-                    passwords.
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
-                  {request.memberName}&rsquo;s inboxes, for the verification codes. Revealing a password is
-                  logged against your name.
-                </p>
-                <GenMailboxes requestId={request.id} memberName={request.memberName} mailboxes={mailboxes} />
-              </>
-            )}
-          </section>
-        )}
-
-        {request.status === "COMPLETED" && (isOwner || isWorker) && (request.hmeDelivered > 0 || request.targetDelivered > 0) && (
-          <section className="mt-10">
-            <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
-              {isOwner ? "Your results" : "Results"}
-            </h2>
-            <GenResults
-              id={request.id}
-              number={request.number}
-              hmeCount={request.hmeDelivered}
-              targetCount={request.targetDelivered}
-            />
-          </section>
-        )}
-
-        <section className="mt-10">
-          <h2 className={`${SECTION_TITLE} mb-3`}>
-            <span aria-hidden className={SECTION_BAR} />
-            The request
-          </h2>
-          <div className={`${PANEL} px-5 py-4`}>
-            <table className="w-full text-sm">
-              <tbody>
-                {lines.map((line) => (
-                  <tr key={line.label}>
-                    <td className="py-0.5 text-[var(--color-muted)]">
-                      {line.label}{" "}
-                      <span className="tabular-nums">
-                        · {request.emailCount} × {money(line.unit)}
-                      </span>
-                    </td>
-                    <td className="py-0.5 text-right tabular-nums">{money(request.emailCount * line.unit)}</td>
-                  </tr>
-                ))}
-                {request.discountCents > 0 && (
-                  <tr>
-                    <td className="py-0.5 text-[var(--color-good)]">{request.specialName ?? "Special"}</td>
-                    <td className="py-0.5 text-right tabular-nums text-[var(--color-good)]">
-                      −{money(request.discountCents)}
-                    </td>
-                  </tr>
-                )}
-                <tr className="border-t border-[var(--color-edge)]">
-                  <td className="pt-2 font-semibold text-white">Total</td>
-                  <td className="pt-2 text-right text-base font-bold tabular-nums text-white">
-                    {money(request.totalCents)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            {request.mailboxEmail && (
-              <p className="mt-4 border-t border-[var(--color-edge)] pt-3 text-sm break-all text-[var(--color-fg)]">
-                <span className="text-xs text-[var(--color-muted)]">Codes read from: </span>
-                {request.mailboxEmail}
-              </p>
-            )}
-            {request.note && (
-              <p
-                className={`${request.mailboxEmail ? "mt-2" : "mt-4 border-t border-[var(--color-edge)] pt-3"} text-sm text-[var(--color-fg)]`}
-              >
-                <span className="text-xs text-[var(--color-muted)]">Note: </span>
-                {request.note}
-              </p>
-            )}
-          </div>
-
-          {request.emailSource === "OWN" && request.ownEmails && (
-            <div className={`${PANEL} mt-4 px-5 py-4`}>
-              <CopyBox
-                id={`own-${request.id}`}
-                label={`${isOwner ? "Your" : "Their"} emails (${request.emailCount})`}
-                text={request.ownEmails}
-                filename={`okie-request-${request.number}-emails.txt`}
-              />
-            </div>
-          )}
-        </section>
-
-        <section className="mt-10">
-          <h2 className={`${SECTION_TITLE} mb-3`}>
-            <span aria-hidden className={SECTION_BAR} />
-            History
-          </h2>
-          <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>
-            <Step tone="neutral">Sent {when(request.createdAt)}</Step>
-            {request.claimedAt && (
-              <Step tone="neutral">
-                Claimed by {claimer} {when(request.claimedAt)}
-              </Step>
-            )}
-            {request.paidAt && <Step tone="good">Payment confirmed {when(request.paidAt)}</Step>}
-            {request.completedAt && <Step tone="good">Done {when(request.completedAt)}</Step>}
-            {request.cancelledAt && (
-              <Step tone="neutral">
-                Cancelled {when(request.cancelledAt)}
-                {request.cancelledByName && request.cancelledBy !== request.discordUserId
-                  ? ` by ${request.cancelledByName}`
-                  : ""}
-                {request.cancelReason ? ` — ${request.cancelReason}` : ""}
-              </Step>
-            )}
-          </ol>
-        </section>
       </main>
 
       <SiteFooter />

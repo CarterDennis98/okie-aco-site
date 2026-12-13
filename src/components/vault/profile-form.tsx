@@ -339,7 +339,7 @@ export function ProfileForm({
   const randomizePhone = () => setPhone(randomPhone(shipState));
 
   return (
-    <form action={formAction} className="flex flex-col gap-5">
+    <form action={formAction} className="flex max-w-4xl flex-col gap-5">
       <input type="hidden" name="siteKey" value={siteKey} />
       {profile && <input type="hidden" name="profileId" value={profile.id} />}
       {login && <input type="hidden" name="loginId" value={login.id} />}

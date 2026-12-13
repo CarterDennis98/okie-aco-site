@@ -700,7 +700,7 @@ export function ProfileManager({
           number and security code on this retailer, in plain text, and that is worth one
           sentence before it lands in someone's Downloads folder. */}
       {exporting && (
-        <div className={`${PANEL} mb-4 p-5 motion-safe:animate-reveal`}>
+        <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
           <p className="text-sm font-semibold text-white">Export to AYCD</p>
           <p className="mt-1 max-w-2xl text-sm text-[var(--color-muted)]">
             Downloads{" "}
@@ -744,7 +744,7 @@ export function ProfileManager({
       )}
 
       {finishing && (
-        <div className="mb-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
+        <div className="mb-4 max-w-4xl rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
           <p className="mb-4 text-sm font-semibold break-all text-white">
             Finishing {finishing.email}
           </p>
@@ -763,7 +763,7 @@ export function ProfileManager({
       )}
 
       {adding && (
-        <div className={`${PANEL} mb-4 p-5 motion-safe:animate-reveal`}>
+        <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
           <ProfileForm
             siteKey={siteKey}
             nextName={nextName}
@@ -775,7 +775,7 @@ export function ProfileManager({
       )}
 
       {editing && (
-        <div className="mb-4 rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
+        <div className="mb-4 max-w-4xl rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
           <p className="mb-4 text-sm font-semibold text-white">Editing {editing.name}</p>
           {/* The runner's note again, where the fixing happens -- and the rule, since a save
               with nothing changed is the one thing that won't clear it. */}
@@ -829,7 +829,7 @@ export function ProfileManager({
               profile's. First, because it is the one note that's about results rather than
               something to fix. */}
           {totals && (
-            <p className="mb-2 px-1 text-xs text-[var(--color-muted)]">
+            <p className="mb-2 max-w-4xl px-1 text-xs text-[var(--color-muted)]">
               Since {ACTIVITY_SINCE_LABEL} on these profiles:{" "}
               <span className="font-medium text-[var(--color-good)]">
                 {totals.checkedOut} checked out
@@ -848,7 +848,7 @@ export function ProfileManager({
           {/* First of the problems: a runner has already taken these out of the bot. The rows
               carry each note; this says what to do, once. */}
           {errorCount > 0 && (
-            <p className="mb-2 px-1 text-xs text-[var(--color-muted)]">
+            <p className="mb-2 max-w-4xl px-1 text-xs text-[var(--color-muted)]">
               <span aria-hidden className="text-[var(--color-brand)]">
                 ⚠{" "}
               </span>
@@ -863,7 +863,7 @@ export function ProfileManager({
               asking in the channel whether an edit had taken effect; this is that answer
               without anyone having to ask. */}
           {pendingCount > 0 && (
-            <p className="mb-2 px-1 text-xs text-[var(--color-muted)]">
+            <p className="mb-2 max-w-4xl px-1 text-xs text-[var(--color-muted)]">
               <span aria-hidden>⏳ </span>
               <span className="font-medium text-[var(--color-warn)]">{pendingCount}</span> of these
               profiles {pendingCount === 1 ? "is" : "are"} pending confirmation. Until{" "}
@@ -878,7 +878,7 @@ export function ProfileManager({
           {/* Said once for the retailer, like the two notes either side of it: the rows' flags
               mark which profiles, and this says what to do -- the part a member acts on. */}
           {flaggedCount > 0 && (
-            <p className="mb-2 px-1 text-xs text-[var(--color-muted)]">
+            <p className="mb-2 max-w-4xl px-1 text-xs text-[var(--color-muted)]">
               <span aria-hidden className="text-[var(--color-risk)]">
                 ⚠{" "}
               </span>
@@ -898,7 +898,7 @@ export function ProfileManager({
           {/* Said once for the retailer, not once per row. The rows' statuses mark which
               profiles; this says why it matters, which is the part a member acts on. */}
           {sharedCardCount > 0 && (
-            <p className="mb-2 px-1 text-xs text-[var(--color-muted)]">
+            <p className="mb-2 max-w-4xl px-1 text-xs text-[var(--color-muted)]">
               <span aria-hidden>⚠ </span>
               {sharedCardCount} of these profiles share a card with another {style.label} profile.
               Reusing a card number across profiles on one retailer can increase the chance that

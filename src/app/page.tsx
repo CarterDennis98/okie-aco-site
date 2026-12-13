@@ -1,7 +1,7 @@
 import { CheckoutFeed } from "@/components/checkout-feed";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { StatsPanel } from "@/components/stats-panel";
-import { SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { PAGE_WIDTH, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import { MemberSuccess } from "@/components/member-success";
 import { SupportedSites } from "@/components/supported-sites";
 import { getPublicFeed, getRangeStats, getRecentDrops } from "@/db/queries/public";
@@ -51,7 +51,7 @@ export default async function HomePage() {
     <>
       <SiteHeader signedIn={viewer !== null} />
 
-      <main className="mx-auto max-w-5xl px-5">
+      <main className={`mx-auto ${PAGE_WIDTH} px-5`}>
         <section className="py-16 sm:py-24">
           <h1 className="max-w-3xl text-4xl leading-[1.05] font-bold tracking-tight text-balance text-white sm:text-6xl">
             Automated checkout for{" "}
