@@ -19,6 +19,7 @@ import type {
   DesiredValorInstance,
   DesiredValorProfile,
   KnownValorProfile,
+  PkcTaskPlan,
   ValorMailbox,
 } from "@/lib/valor/types";
 import { exportPhone } from "@/lib/vault/aycd";
@@ -36,7 +37,10 @@ import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
  *
  *   POKÉMON CENTER  every active profile on the operator's bot but the operator's OWN --
  *                   ou1998's, kept by hand in Valor groups of their own ("PKC Personal") --
- *                   split between the instances by splitPkc.
+ *                   split between the instances by splitPkc. Built from SKU sign-ups, each
+ *                   comes with the SKUs its member switched on for it on Pokémon Center
+ *                   Products; one signed up for nothing still goes out, to stay in "ACO
+ *                   Main" or "ACO Backup", and is given no task.
  *   TARGET          for the second instance only, and only with its "Target tasks" box
  *                   ticked: every active Target profile on the operator's bot that picked
  *                   from the Miscellaneous line (MISC_LINE) -- main-bot and backup-bot
@@ -154,11 +158,15 @@ function toDesired(row: ProfileRow): DesiredValorProfile {
  * time -- the export's "Target tasks" box. Off, no Target profile is read, decrypted or
  * audited, and the instance comes back with `misc: null`, which the build reads as "leave
  * Target alone".
+ *
+ * `pkcMode`: how the Pokémon Center tasks are built (PkcTaskPlan). "skus" with no SKU posted
+ * is refused before anything is read, decrypted or audited: there is nothing to build from.
  */
 export async function buildValorPayload(
   operatorId: string,
   positions: ValorPosition[],
   withTarget: boolean,
+  pkcMode: PkcTaskPlan["mode"] = "default",
 ): Promise<ValorPayloadResult> {
   const wanted = [...new Set(positions)].sort();
   const withMisc = withTarget && wanted.includes(MISC_POSITION);
@@ -174,6 +182,39 @@ export async function buildValorPayload(
   for (const position of [1, 2] as const)
     for (const row of [...split[position].main, ...split[position].backup])
       placedOn.set(row.id, position);
+
+  // --- SKU sign-ups, on Pokémon Center ---
+  let signUps: { skus: Map<string, string[]>; products: { sku: string; name: string }[] } | null =
+    null;
+  if (pkcMode === "skus") {
+    const here = wanted.flatMap((position) => [...split[position].main, ...split[position].backup]);
+    const { skus, catalog } = await getSkusForProfiles(
+      VALOR_PKC_SITE,
+      here.map((row) => ({ id: row.id, discordUserId: row.discordUserId })),
+    );
+    if (catalog.length === 0) {
+      return {
+        ok: false,
+        error:
+          "No SKUs are posted on Pokémon Center Products, so there are no sign-ups to build from. Build the default groups instead.",
+      };
+    }
+    signUps = { skus, products: catalog.map((p) => ({ sku: p.sku, name: p.name })) };
+  }
+  const plan = (position: ValorPosition): PkcTaskPlan => {
+    if (!signUps) return { mode: "default" };
+    const { skus, products } = signUps;
+    return {
+      mode: "skus",
+      skus: Object.fromEntries(
+        [...split[position].main, ...split[position].backup].map((row) => [
+          row.id,
+          skus.get(row.id) ?? [],
+        ]),
+      ),
+      products,
+    };
+  };
 
   const pkcWhy = (profile: (typeof pkcKnown)[number], position: ValorPosition): string | null => {
     const on = placedOn.get(profile.id);
@@ -319,6 +360,7 @@ export async function buildValorPayload(
       position,
       main: split[position].main.map(toDesired),
       backup: split[position].backup.map(toDesired),
+      pkcTasks: plan(position),
       // Null, not an empty list, when Target is off: an empty list would empty Target.
       misc: runsMisc(position) ? desiredMisc : null,
       products: runsMisc(position) ? (misc?.catalog ?? []) : [],

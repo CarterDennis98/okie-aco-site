@@ -196,11 +196,20 @@ function desiredFrom(files: Record<1 | 2, ValorBackup>): Record<1 | 2, DesiredVa
       })),
     );
   const misc = miscFrom(files[2]);
+  // The default way: the round trip is of the three fixed groups as the files hold them.
   return {
-    1: { position: 1, ...share[1], misc: null, products: [], known: known(1) },
+    1: {
+      position: 1,
+      ...share[1],
+      pkcTasks: { mode: "default" },
+      misc: null,
+      products: [],
+      known: known(1),
+    },
     2: {
       position: 2,
       ...share[2],
+      pkcTasks: { mode: "default" },
       misc,
       products: [...new Set(misc.flatMap((d) => d.products.map((p) => p.sku)))].map((sku) => ({
         sku,

@@ -12,6 +12,7 @@ import { getValorOverview } from "@/db/queries/valor";
 import { operatorId } from "@/lib/auth/admin-scope";
 import { requireAdmin } from "@/lib/auth/guard";
 import { MISC_LINE } from "@/lib/products/misc-line";
+import { PKC_PRODUCTS_PATH, PKC_SITE } from "@/lib/products/pkc-input";
 import { siteStyle } from "@/lib/sites";
 
 /**
@@ -26,8 +27,10 @@ import { siteStyle } from "@/lib/sites";
  * after a review. The backup never leaves the browser -- see lib/shikari/sqlite.ts.
  *
  * Valor is the second, the same way: its two instances' backups take the Pokémon Center
- * profiles, split between them, and the second takes the Target Miscellaneous line's picks,
- * which Shikari runs too only on an instance set to -- see lib/products/misc-line.ts.
+ * profiles, split between them -- with their tasks built the default way or, while SKUs are
+ * posted on Pokémon Center Products, from members' sign-ups -- and the second takes the Target
+ * Miscellaneous line's picks, which Shikari runs too only on an instance set to -- see
+ * lib/products/misc-line.ts.
  */
 export const dynamic = "force-dynamic";
 
@@ -97,8 +100,16 @@ export default async function ExportPage() {
             Add each Valor instance&rsquo;s backup (the setup <code>.zip</code> Valor exports).
             It&rsquo;s read and rebuilt here in your browser — the file is never uploaded, and it
             comes back as a zip to import into Valor. Pokémon Center profiles come from the vault,
-            and, with &ldquo;Target tasks&rdquo; on, the second instance&rsquo;s Target tasks from
-            the {MISC_LINE} line on{" "}
+            and their SKU sign-ups from{" "}
+            <Link
+              href={PKC_PRODUCTS_PATH}
+              className="underline underline-offset-2 hover:text-[var(--color-fg)]"
+            >
+              {siteStyle(PKC_SITE).label} Products
+            </Link>{" "}
+            ({valor.skus.products.length === 0 ? "none" : valor.skus.products.length} posted); with
+            &ldquo;Target tasks&rdquo; on, the second instance&rsquo;s Target tasks come from the{" "}
+            {MISC_LINE} line on{" "}
             <Link
               href="/dashboard/products"
               className="underline underline-offset-2 hover:text-[var(--color-fg)]"

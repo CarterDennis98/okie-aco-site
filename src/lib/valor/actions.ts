@@ -11,8 +11,9 @@ import { buildValorPayload, type ValorPayloadResult } from "@/lib/valor/payload"
  * where the secrets are, since a Server Action is a public POST endpoint.
  *
  * Nothing about the instances is saved: who runs where is a fixed rule (valor/split.ts), so
- * there is no setup to keep between drops. The one choice -- whether the second instance
- * runs the Miscellaneous line's Target side -- comes with each request.
+ * there is no setup to keep between drops. The choices -- whether the second instance runs
+ * the Miscellaneous line's Target side, and whether the Pokémon Center tasks are built from
+ * SKU sign-ups -- come with each request.
  */
 
 const request = z
@@ -24,6 +25,8 @@ const request = z
       .refine((list) => new Set(list).size === list.length, "Each instance once."),
     /** The second instance's "Target tasks" box. A page from before it existed means on. */
     misc: z.boolean().default(true),
+    /** How the Pokémon Center tasks are built. A page from before the choice means default. */
+    pkc: z.enum(["default", "skus"]).default("default"),
   })
   .strict();
 
@@ -37,7 +40,12 @@ export async function prepareValorExport(raw: unknown): Promise<ValorPayloadResu
     return { ok: false, error: "That request didn't come through. Reload the page and try again." };
   }
   try {
-    return await buildValorPayload(viewer.discordUserId, parsed.data.instances, parsed.data.misc);
+    return await buildValorPayload(
+      viewer.discordUserId,
+      parsed.data.instances,
+      parsed.data.misc,
+      parsed.data.pkc,
+    );
   } catch (error) {
     // The message only, like every other action here: a vault error is written never to carry
     // plaintext, and the full error object can.

@@ -12,7 +12,9 @@ import { useMemo, useSyncExternalStore } from "react";
  * storage, and the first render agree on that default, and the remembered choice follows
  * straight after.
  *
- * One store per storage key, made once at module level by the component that owns it.
+ * One store per storage key, made once at module level by the component that owns it. The
+ * key needn't be a retailer: the Valor export keeps the proxy list picked for each SKU
+ * combination's group the same way.
  */
 export function rememberedPerSite<T extends string>(
   storageKey: string,
@@ -81,5 +83,11 @@ export function rememberedPerSite<T extends string>(
     }, [raw, siteKey, fallback]);
   }
 
-  return { useChoice, save };
+  /** Every choice remembered, by key: for a page that reads many at once. */
+  function useAll(): Record<string, T> {
+    const raw = useSyncExternalStore(subscribe, snapshot, () => "{}");
+    return useMemo(() => parse(raw), [raw]);
+  }
+
+  return { useChoice, useAll, save };
 }

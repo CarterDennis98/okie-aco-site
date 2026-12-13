@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { ValorOverview } from "@/db/queries/valor";
 import { MISC_LINE } from "@/lib/products/misc-line";
 import { prepareValorExport } from "@/lib/valor/actions";
@@ -8,10 +8,18 @@ import { buildValorInstance } from "@/lib/valor/build";
 import {
   ACO_BACKUP,
   ACO_MAIN,
+  PKC_TASK_GROUPS,
   TARGET_PROXY_GROUP,
   TARGET_TASK_GROUP,
   groupKey,
 } from "@/lib/valor/format";
+import {
+  SKU_GROUP_DEFAULT_PROXY,
+  SKU_GROUP_PREFIX,
+  SKU_GROUP_TEMPLATE,
+  comboKey,
+  skuGroupName,
+} from "@/lib/valor/sku-groups";
 import {
   readValorSetup,
   valorSetupFile,
@@ -27,12 +35,28 @@ import {
 import {
   hasTargetSide,
   summarizeValorBackup,
+  type SummaryPkcPlan,
   type ValorGroupLine,
   type ValorSummary,
 } from "@/lib/valor/summary";
-import type { MiscTaskLine, ValorProfileLine, ValorReport } from "@/lib/valor/types";
+import type {
+  MiscTaskLine,
+  PkcTaskPlan,
+  TaskGroupReport,
+  ValorProfileLine,
+  ValorReport,
+} from "@/lib/valor/types";
 import { LeadDot, Status } from "@/components/ui/status";
-import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, PANEL } from "@/components/ui/styles";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+  FIELD_SM,
+  LABEL,
+  PANEL,
+  type Tone,
+} from "@/components/ui/styles";
+import { rememberedPerSite } from "@/components/vault/remembered-choice";
 
 /**
  * The Valor export, start to finish, like the Shikari one beside it: add each instance's
@@ -40,16 +64,38 @@ import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, PANEL } from "@/component
  *
  * The backups are read and rebuilt HERE, in the browser, and never uploaded: only which
  * instances to build goes to the server, which answers with what the vault says each should
- * hold. Who runs where is a fixed rule (valor/split.ts), so there is nothing to set up but
- * the second instance's "Target tasks" box: whether it runs the Miscellaneous line. Until
- * the operator clicks it, it follows the backup -- on when it has a Target side, off when it
- * has none -- and off, Target is left exactly as it is.
+ * hold. Who runs where is a fixed rule (valor/split.ts), so there is little to set up:
+ *
+ *   - FIRST, while any SKU is posted on Pokémon Center Products, how the Pokémon Center tasks
+ *     are built (PkcTaskPlan): from the sign-ups, an "ACO - <SKUs>" group per combination on
+ *     the proxy list picked for it here, or the default way. Nothing else shows until it's
+ *     chosen. With no SKU posted there is no choice: the default way.
+ *   - The second instance's "Target tasks" box: whether it runs the Miscellaneous line. Until
+ *     the operator clicks it, it follows the backup -- on when it has a Target side, off when
+ *     it has none -- and off, Target is left exactly as it is.
  *
  * A backup is the zip Valor exports, or an older one-file .json, and comes back out as the
  * same kind of file (valor/setup.ts).
  */
 
 type Slot = { name: string; size: number; setup: ValorSetup };
+
+type PkcMode = PkcTaskPlan["mode"];
+
+/**
+ * The proxy list picked for each SKU combination's group, in this browser, by comboKey: the
+ * same SKUs are usually signed up for again until the drop, and so picked for again.
+ */
+const { useAll: useProxyPicks, save: saveProxyPick } = rememberedPerSite(
+  "okie:valor:sku-proxies",
+  (value): value is string => typeof value === "string" && value.length > 0 && value.length < 200,
+);
+
+/** “PKC ACO - ISP”, “PKC ACO - Resi” and “PKC ACO (backup) - Resi”. */
+const FIXED_GROUPS = (() => {
+  const names = PKC_TASK_GROUPS.map((g) => `“${g.name}”`);
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+})();
 
 type Built = {
   position: ValorPosition;
@@ -95,15 +141,46 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
   const [error, setError] = useState<string | null>(null);
   /** The "Target tasks" box as the operator set it; null until they do. */
   const [targetChoice, setTargetChoice] = useState<boolean | null>(null);
+  /** How the Pokémon Center tasks are built, as the operator chose; null until they do. */
+  const [pkcChoice, setPkcChoice] = useState<PkcMode | null>(null);
+  const remembered = useProxyPicks();
 
   const miscBackup = slots[MISC_POSITION]?.setup.backup;
   const target = targetChoice ?? (miscBackup ? hasTargetSide(miscBackup) : true);
   const runsMisc = (position: ValorPosition) => position === MISC_POSITION && target;
+
+  // Building from sign-ups is offered only while a SKU is posted to sign up for.
+  const offered = overview.skus.products.length > 0;
+  const pkcMode: PkcMode | null = offered ? pkcChoice : "default";
+  const loaded = VALOR_POSITIONS.filter((p) => slots[p]);
+  // Every proxy list in the backups added, once by name, with the instances that hold it.
+  const proxyLists = new Map<string, ProxyList>();
+  for (const position of loaded) {
+    for (const group of Object.values(slots[position]!.setup.backup.proxies.groups)) {
+      const entry = proxyLists.get(groupKey(group.name)) ?? { name: group.name, on: [] };
+      if (!entry.on.includes(position)) entry.on.push(position);
+      proxyLists.set(groupKey(group.name), entry);
+    }
+  }
+  /** A combination's proxy list: the one picked last time, or "PKC Resi"; null when neither is here. */
+  const pickFor = (skus: string[]): string | null => {
+    for (const name of [remembered[comboKey(skus)], SKU_GROUP_DEFAULT_PROXY]) {
+      const found = name === undefined ? undefined : proxyLists.get(groupKey(name));
+      if (found) return found.name;
+    }
+    return null;
+  };
+  const planFor = (position: ValorPosition): SummaryPkcPlan =>
+    pkcMode === "skus"
+      ? {
+          mode: "skus",
+          groups: overview.skus.groups
+            .filter((g) => g.profiles[position] > 0)
+            .map((g) => ({ skus: g.skus, profiles: g.profiles[position], proxy: pickFor(g.skus) })),
+        }
+      : { mode: "default" };
   const summaries: Partial<Record<ValorPosition, ValorSummary>> = Object.fromEntries(
-    VALOR_POSITIONS.filter((p) => slots[p]).map((p) => [
-      p,
-      summarizeValorBackup(slots[p]!.setup.backup, runsMisc(p)),
-    ]),
+    loaded.map((p) => [p, summarizeValorBackup(slots[p]!.setup.backup, runsMisc(p), planFor(p))]),
   );
 
   async function load(position: ValorPosition, file: File) {
@@ -128,17 +205,43 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
 
   async function review() {
     setError(null);
-    const positions = VALOR_POSITIONS.filter((p) => slots[p]);
+    const positions = loaded;
+    if (pkcMode === null) return setError("Choose how to build the Pokémon Center tasks first.");
     if (positions.length === 0) return setError("Add at least one instance's backup first.");
+    if (pkcMode === "skus") {
+      const unpicked = overview.skus.groups.filter(
+        (g) => positions.some((p) => g.profiles[p] > 0) && pickFor(g.skus) === null,
+      );
+      if (unpicked.length > 0) {
+        return setError(
+          `Pick a proxy list for ${unpicked.map((g) => `“${skuGroupName(g.skus)}”`).join(", ")} first.`,
+        );
+      }
+    }
     const refused = positions.filter((p) => (summaries[p]?.problems.length ?? 0) > 0);
     if (refused.length > 0) {
       return setError(
         `Instance ${refused.join(" and ")}'s backup can't be exported as it is — see what's missing above.`,
       );
     }
+    // Every combination shown, with its list: one signed up for since the page loaded gets
+    // "PKC Resi", and the review says so.
+    const skuProxies =
+      pkcMode === "skus"
+        ? Object.fromEntries(
+            overview.skus.groups.flatMap((g) => {
+              const pick = pickFor(g.skus);
+              return pick === null ? [] : [[comboKey(g.skus), pick]];
+            }),
+          )
+        : undefined;
 
     setBusy("Reading the vault…");
-    const payload = await prepareValorExport({ instances: positions, misc: target }).catch(() => ({
+    const payload = await prepareValorExport({
+      instances: positions,
+      misc: target,
+      pkc: pkcMode,
+    }).catch(() => ({
       ok: false as const,
       error: "The site couldn't be reached. Nothing was exported.",
     }));
@@ -159,11 +262,17 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
           position,
           sourceName: slot.name,
           fileName: `okie-valor-instance-${position}-${stamp}.${extension}`,
-          productNames: Object.fromEntries(desired.products.map((p) => [p.sku, p.name])),
+          productNames: Object.fromEntries(
+            [
+              ...desired.products,
+              ...(desired.pkcTasks.mode === "skus" ? desired.pkcTasks.products : []),
+            ].map((p) => [p.sku, p.name]),
+          ),
         };
         try {
           const { backup, report } = buildValorInstance(slot.setup.backup, desired, {
             uuid: () => crypto.randomUUID(),
+            skuProxies,
           });
           const bytes = await writeValorSetup(slot.setup, backup);
           return { ...base, report, file: new Blob([bytes], { type }), error: null };
@@ -205,6 +314,7 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
     setBuilt([]);
     setSlots({});
     setTargetChoice(null);
+    setPkcChoice(null);
     setStep("setup");
   }
 
@@ -255,11 +365,26 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
   const share = (position: ValorPosition) =>
     overview.instances.find((i) => i.position === position) ?? { main: 0, backup: 0 };
 
+  const choice = offered ? (
+    <PkcModeChoice mode={pkcMode} onChange={setPkcChoice} posted={overview.skus.products.length} />
+  ) : (
+    <p className="text-xs text-[var(--color-muted)]">
+      No SKUs are posted on Pokémon Center Products, so the Pokémon Center tasks are built the
+      default way: every profile in {FIXED_GROUPS}.
+    </p>
+  );
+  // The choice comes first: until it's made there is nothing else to set up.
+  if (pkcMode === null) return <div className="space-y-6">{choice}</div>;
+
   return (
     <div className="space-y-6">
+      {choice}
       {VALOR_POSITIONS.map((position) => {
         const counts = share(position);
         const summary = summaries[position];
+        const signedUp = overview.skus.groups.filter((g) => g.profiles[position] > 0);
+        const signed = signedUp.reduce((sum, g) => sum + g.profiles[position], 0);
+        const idle = overview.skus.idle[position];
         // Tasks a Target left alone still holds, from an earlier export or set up by hand.
         const leftInTarget =
           position === MISC_POSITION && !target
@@ -281,6 +406,16 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
                 `, and ${n(overview.misc.profiles, "Target profile")} of ${n(overview.misc.members, "member")} for the ${MISC_LINE} line’s ${n(overview.misc.products, "product")}, on “${TARGET_PROXY_GROUP}”`}
               .
             </p>
+            {pkcMode === "skus" && (
+              <p className="mt-1 text-sm text-[var(--color-muted)]">
+                {signed > 0
+                  ? `${n(signed, "profile")} signed up for SKUs, in ${n(signedUp.length, `“${SKU_GROUP_PREFIX}…” group`)}`
+                  : "Nobody here is signed up for a SKU"}
+                {idle > 0 &&
+                  `; ${n(idle, "profile")} signed up for nothing ${idle === 1 ? "gets" : "get"} no task`}
+                .
+              </p>
+            )}
 
             {position === MISC_POSITION && (
               <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm">
@@ -358,6 +493,16 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
         );
       })}
 
+      {pkcMode === "skus" && (
+        <SkuGroups
+          skus={overview.skus}
+          lists={[...proxyLists.values()]}
+          loaded={loaded}
+          pickFor={pickFor}
+          onPick={(skus, name) => saveProxyPick(comboKey(skus), name)}
+        />
+      )}
+
       {overview.own > 0 && (
         <p className="text-xs text-[var(--color-muted)]">
           Your own {n(overview.own, "Pokémon Center profile")} {overview.own === 1 ? "is" : "are"}{" "}
@@ -383,23 +528,210 @@ export function ValorExport({ overview }: { overview: ValorOverview }) {
   );
 }
 
+/** What the export does to a group, as its status: a dot and a word. */
+const ROLE: Record<ValorGroupLine["role"], { tone: Tone; label: string; title?: string }> = {
+  rebuilt: { tone: "good", label: "Rebuilt" },
+  new: { tone: "good", label: "New", title: "Made by this export" },
+  emptied: {
+    tone: "warn",
+    label: "Emptied",
+    title: "Its ACO tasks come out; tasks of your own stay",
+  },
+  removed: {
+    tone: "warn",
+    label: "Taken out",
+    title: "Removed, tasks and all: nobody here is signed up for these SKUs now",
+  },
+  untouched: { tone: "neutral", label: "Left as it is" },
+};
+
+/** The choice that comes first: SKU sign-ups, or the default groups. */
+function PkcModeChoice({
+  mode,
+  onChange,
+  posted,
+}: {
+  mode: PkcMode | null;
+  onChange: (mode: PkcMode) => void;
+  posted: number;
+}) {
+  const title = useId();
+  return (
+    <section className={`${PANEL} p-5 sm:p-6`}>
+      <h3 id={title} className="text-base font-semibold text-white">
+        Pokémon Center tasks
+      </h3>
+      <p className="mt-1 text-sm text-[var(--color-muted)]">
+        {n(posted, "SKU")} {posted === 1 ? "is" : "are"} posted on Pokémon Center Products. Choose
+        how this export builds the tasks.
+      </p>
+      <div role="radiogroup" aria-labelledby={title} className="mt-3 grid gap-2 sm:grid-cols-2">
+        <ModeOption
+          checked={mode === "skus"}
+          onSelect={() => onChange("skus")}
+          title="SKU sign-ups"
+          detail={`A task group per combination of SKUs members signed up for, named “${SKU_GROUP_PREFIX}<SKUs>”, on the proxy list you pick for each. ${FIXED_GROUPS} lose their ACO tasks; your own tasks in them stay.`}
+        />
+        <ModeOption
+          checked={mode === "default"}
+          onSelect={() => onChange("default")}
+          title="Default groups"
+          detail={`Every profile in ${FIXED_GROUPS}, as before sign-ups. Any “${SKU_GROUP_PREFIX}…” group comes out.`}
+        />
+      </div>
+      {mode === null && (
+        <p className="mt-3 text-xs text-[var(--color-muted)]">Choose one to add the backups.</p>
+      )}
+    </section>
+  );
+}
+
+function ModeOption({
+  checked,
+  onSelect,
+  title,
+  detail,
+}: {
+  checked: boolean;
+  onSelect: () => void;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer items-start gap-3 rounded-control border px-3 py-2.5 transition-colors ${
+        checked
+          ? "border-[var(--color-edge-strong)] bg-[var(--color-elevated)]"
+          : "border-[var(--color-edge)] hover:bg-[var(--color-elevated)]/60"
+      }`}
+    >
+      <input
+        type="radio"
+        name="valor-pkc-mode"
+        checked={checked}
+        onChange={onSelect}
+        className="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]"
+      />
+      <span>
+        <span className="block text-sm font-semibold text-white">{title}</span>
+        <span className="block text-xs text-[var(--color-muted)]">{detail}</span>
+      </span>
+    </label>
+  );
+}
+
+type ProxyList = { name: string; on: ValorPosition[] };
+
+/** SKU sign-ups: each "ACO - <SKUs>" group the export would make, and its proxy list. */
+function SkuGroups({
+  skus,
+  lists,
+  loaded,
+  pickFor,
+  onPick,
+}: {
+  skus: ValorOverview["skus"];
+  lists: ProxyList[];
+  loaded: ValorPosition[];
+  pickFor: (skus: string[]) => string | null;
+  onPick: (skus: string[], name: string) => void;
+}) {
+  const id = useId();
+  const productName = new Map(skus.products.map((p) => [p.sku, p.name]));
+  const idle = skus.idle[1] + skus.idle[2];
+  return (
+    <section className={`${PANEL} p-5 sm:p-6`}>
+      <h3 className="text-base font-semibold text-white">SKU groups</h3>
+      <p className="mt-1 text-sm text-[var(--color-muted)]">
+        One task group per combination of SKUs signed up for, with a task for each profile signed up
+        for exactly those — main-bot and backup-bot alike. New tasks copy &ldquo;
+        {SKU_GROUP_TEMPLATE}&rdquo;&rsquo;s settings and check out on the proxy list picked here.
+      </p>
+      {skus.groups.length === 0 ? (
+        <p className="mt-3 flex gap-1.5 text-sm text-[var(--color-warn)]">
+          <LeadDot tone="warn" />
+          <span>
+            Nobody has signed up for a SKU yet: no group would be made, and no Pokémon Center
+            profile would get a task.
+          </span>
+        </p>
+      ) : (
+        <ul className="mt-4 divide-y divide-[var(--color-edge)] border-y border-[var(--color-edge)]">
+          {skus.groups.map((g, i) => {
+            const pick = pickFor(g.skus);
+            return (
+              <li
+                key={comboKey(g.skus)}
+                className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold break-words text-white">
+                    {skuGroupName(g.skus)}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    {g.skus.map((sku) => productName.get(sku) ?? sku).join(" · ")}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--color-fg)]">
+                    {VALOR_POSITIONS.map(
+                      (p) => `Instance ${p}: ${n(g.profiles[p], "profile")}`,
+                    ).join(" · ")}
+                  </p>
+                </div>
+                <div className="w-full sm:w-60">
+                  <label htmlFor={`${id}-${i}`} className={LABEL}>
+                    Proxy list
+                  </label>
+                  <select
+                    id={`${id}-${i}`}
+                    value={pick ?? ""}
+                    disabled={lists.length === 0}
+                    onChange={(event) => onPick(g.skus, event.currentTarget.value)}
+                    className={`${FIELD_SM} w-full`}
+                  >
+                    {pick === null && (
+                      <option value="" disabled>
+                        {lists.length === 0 ? "Add a backup first" : "Choose one"}
+                      </option>
+                    )}
+                    {lists.map((list) => (
+                      <option key={list.name} value={list.name}>
+                        {list.name}
+                        {loaded.length > 1 && list.on.length < loaded.length
+                          ? ` (instance ${list.on.join(", ")} only)`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-[var(--color-muted)]">
+        {idle > 0 &&
+          `${n(idle, "profile")} signed up for nothing ${idle === 1 ? "stays" : "stay"} in “${ACO_MAIN}” or “${ACO_BACKUP}” with no task. `}
+        {FIXED_GROUPS} lose their ACO tasks, so no profile runs twice. Your picks are remembered in
+        this browser.
+      </p>
+    </section>
+  );
+}
+
 function BackupSummary({ summary }: { summary: ValorSummary }) {
   const groups = (title: string, lines: ValorGroupLine[]) =>
     lines.length > 0 && (
       <div>
         <p className="font-medium text-[var(--color-muted)]">{title}</p>
         <ul className="mt-0.5 space-y-0.5">
-          {/* Whether the export touches a group is its status: a dot and a word. */}
-          {lines.map((g) => (
-            <li key={g.name} className="flex flex-wrap items-center gap-x-2">
-              <span className={g.managed ? "text-white" : "text-[var(--color-muted)]"}>
+          {lines.map((g, i) => (
+            <li key={`${g.name}-${i}`} className="flex flex-wrap items-center gap-x-2">
+              <span className={g.role === "untouched" ? "text-[var(--color-muted)]" : "text-white"}>
                 {g.name} · {g.count.toLocaleString("en-US")}
               </span>
-              {g.managed ? (
-                <Status tone="good">Rebuilt</Status>
-              ) : (
-                <Status tone="neutral">Left as it is</Status>
-              )}
+              <Status tone={ROLE[g.role].tone} title={ROLE[g.role].title}>
+                {ROLE[g.role].label}
+              </Status>
             </li>
           ))}
         </ul>
@@ -561,6 +893,53 @@ function Names({
   );
 }
 
+/** One "ACO - <SKUs>" group in the review: what it watches, on what, and who it runs. */
+function SkuGroupBlock({
+  group: g,
+  name,
+}: {
+  group: TaskGroupReport;
+  name: (sku: string) => string;
+}) {
+  const retargeted = g.retargeted ?? 0;
+  return (
+    <Block
+      title={g.name}
+      changed={g.added.length + g.removed.length + g.renamed + retargeted > 0}
+      summary={`${g.created ? "new group · " : ""}${tally([
+        [g.added.length, "added"],
+        [g.removed.length, "taken out"],
+        [g.renamed, "renamed"],
+        [g.kept - g.renamed, "kept"],
+      ])} → ${n(g.after, "task")} on “${g.proxy}”`}
+    >
+      <Names label="Watches" items={(g.skus ?? []).map((sku) => `${name(sku)} (${sku})`)} />
+      <Names label="Added for" items={g.added} />
+      <Names
+        label="Taken out (signed up for other SKUs now, or none)"
+        items={g.removed}
+        tone="muted"
+      />
+      {retargeted > 0 && (
+        <p className="text-[var(--color-muted)]">
+          {n(retargeted, "kept task")} set to these SKUs on &ldquo;{g.proxy}&rdquo;.
+        </p>
+      )}
+      {g.copiedFrom && (
+        <p className="flex gap-1.5 text-[var(--color-warn)]">
+          <LeadDot tone="warn" />
+          <span>New tasks copy their settings from {g.copiedFrom}, which stays where it is.</span>
+        </p>
+      )}
+      {g.untouched > 0 && (
+        <p className="text-[var(--color-muted)]">
+          {n(g.untouched, "task")} for profiles in other groups, left as they are.
+        </p>
+      )}
+    </Block>
+  );
+}
+
 function InstanceReview({
   built,
   done,
@@ -588,6 +967,7 @@ function InstanceReview({
             {r
               ? ` · ${n(r.pkc.main, "main-bot profile")}, ${n(r.pkc.backup, "backup-bot profile")}`
               : ""}
+            {r?.pkc.mode === "skus" ? ` · ${n(r.pkc.skuGroups.length, "SKU group")}` : ""}
             {r?.misc ? ` · ${n(r.misc.tasks.after, "Target task")}` : ""}
           </p>
         </div>
@@ -640,35 +1020,90 @@ function InstanceReview({
             <Lines label="Removed" lines={r.pkc.profiles.removed} tone="warn" />
           </Block>
 
-          {r.pkc.taskGroups.map((g) => (
-            <Block
-              key={g.name}
-              title={g.name}
-              changed={g.added.length + g.removed.length + g.renamed > 0}
-              summary={`${tally([
-                [g.added.length, "added"],
-                [g.removed.length, "removed"],
-                [g.renamed, "renamed"],
-                [g.kept - g.renamed, "kept"],
-              ])} → ${n(g.after, "task")}`}
-            >
-              <Names label="Added for" items={g.added} />
-              <Names label="Removed" items={g.removed} tone="warn" />
-              {g.copiedFrom && (
-                <p className="flex gap-1.5 text-[var(--color-warn)]">
-                  <LeadDot tone="warn" />
-                  <span>
-                    New tasks copy their settings from {g.copiedFrom}, which stays in the group.
-                  </span>
-                </p>
-              )}
-              {g.untouched > 0 && (
+          {r.pkc.taskGroups.map((g) =>
+            g.emptied ? (
+              <Block
+                key={g.name}
+                title={g.name}
+                changed={false}
+                summary={`${g.removed.length > 0 ? `${n(g.removed.length, "ACO task")} taken out` : "no ACO task"} → ${n(g.after, "task")}`}
+              >
                 <p className="text-[var(--color-muted)]">
-                  {n(g.untouched, "task")} for profiles in other groups, left as they are.
+                  Built from SKU sign-ups, so its profiles run in the &ldquo;{SKU_GROUP_PREFIX}
+                  …&rdquo; groups instead.
+                  {g.untouched > 0 &&
+                    ` ${n(g.untouched, "task")} for profiles in other groups, left as they are.`}
                 </p>
-              )}
-            </Block>
+              </Block>
+            ) : (
+              <Block
+                key={g.name}
+                title={g.name}
+                changed={g.added.length + g.removed.length + g.renamed > 0}
+                summary={`${tally([
+                  [g.added.length, "added"],
+                  [g.removed.length, "removed"],
+                  [g.renamed, "renamed"],
+                  [g.kept - g.renamed, "kept"],
+                ])} → ${n(g.after, "task")}`}
+              >
+                <Names label="Added for" items={g.added} />
+                <Names label="Removed" items={g.removed} tone="warn" />
+                {g.copiedFrom && (
+                  <p className="flex gap-1.5 text-[var(--color-warn)]">
+                    <LeadDot tone="warn" />
+                    <span>
+                      New tasks copy their settings from {g.copiedFrom}, which stays in the group.
+                    </span>
+                  </p>
+                )}
+                {g.untouched > 0 && (
+                  <p className="text-[var(--color-muted)]">
+                    {n(g.untouched, "task")} for profiles in other groups, left as they are.
+                  </p>
+                )}
+              </Block>
+            ),
+          )}
+
+          {r.pkc.skuGroups.map((g) => (
+            <SkuGroupBlock key={g.name} group={g} name={name} />
           ))}
+
+          {r.pkc.removedGroups.length > 0 && (
+            <Block
+              title={`“${SKU_GROUP_PREFIX}…” groups taken out`}
+              changed
+              summary={`${n(r.pkc.removedGroups.length, "group")}, ${n(
+                r.pkc.removedGroups.reduce((sum, g) => sum + g.tasks, 0),
+                "task",
+              )}`}
+            >
+              <Names
+                label={
+                  r.pkc.mode === "skus"
+                    ? "Nobody here is signed up for their SKUs now"
+                    : "Built the default way, so these come out"
+                }
+                items={r.pkc.removedGroups.map((g) => `${g.name} (${n(g.tasks, "task")})`)}
+                tone="warn"
+              />
+            </Block>
+          )}
+
+          {r.pkc.mode === "skus" && r.pkc.idle.length > 0 && (
+            <Block
+              title="Signed up for nothing"
+              changed={false}
+              summary={`${n(r.pkc.idle.length, "profile")} with no task`}
+            >
+              <Lines
+                label={`In “${ACO_MAIN}” or “${ACO_BACKUP}”, with no task`}
+                lines={r.pkc.idle}
+                tone="muted"
+              />
+            </Block>
+          )}
 
           {r.misc && (
             <>

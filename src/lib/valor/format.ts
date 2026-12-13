@@ -200,11 +200,15 @@ export const ACO_BACKUP = "ACO Backup";
 /**
  * The Pokémon Center task groups, one task per profile in each: the main-bot profiles run on
  * both ISP and resi proxies, the backup-bot ones on resi only. Each instance has all three.
+ *
+ * `proxy` is the proxy list each group's tasks check out on, as the operator's instances had
+ * them on 2026-12-12. Only read when a group holds no task at all to copy from -- as an export
+ * built from SKU sign-ups leaves them -- and its new tasks borrow an "ACO - <SKUs>" group's.
  */
 export const PKC_TASK_GROUPS = [
-  { name: "PKC ACO - ISP", profiles: "main" },
-  { name: "PKC ACO - Resi", profiles: "main" },
-  { name: "PKC ACO (backup) - Resi", profiles: "backup" },
+  { name: "PKC ACO - ISP", profiles: "main", proxy: "PKC ISP (ACO)" },
+  { name: "PKC ACO - Resi", profiles: "main", proxy: "PKC Resi" },
+  { name: "PKC ACO (backup) - Resi", profiles: "backup", proxy: "PKC Resi" },
 ] as const;
 
 /** The Target side of the second instance: the Miscellaneous line's picks, and only theirs. */

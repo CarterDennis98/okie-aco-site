@@ -24,6 +24,7 @@ import type {
   DesiredMiscProfile,
   DesiredValorInstance,
   DesiredValorProfile,
+  PkcTaskPlan,
 } from "@/lib/valor/types";
 
 export const IDS = {
@@ -410,6 +411,7 @@ export function desiredInstance(
     position: misc ? 2 : 1,
     main,
     backup,
+    pkcTasks: { mode: "default" },
     misc,
     products: [
       { sku: "91000001", name: "Product One" },
@@ -439,6 +441,60 @@ export function picker(
     products,
     ...over,
   };
+}
+
+/** Pokémon Center Products as posted, in page order: made-up SKUs in the real shape. */
+export const SKU_A = "10-10001-101";
+export const SKU_B = "10-10002-102";
+export const SKU_C = "10-10003-103";
+export const PKC_PRODUCTS = [
+  { sku: SKU_A, name: "Test Box One" },
+  { sku: SKU_B, name: "Test Box Two" },
+  { sku: SKU_C, name: "Test Box Three" },
+];
+
+/** SKU sign-ups, by the fixture's Valor profile id: `{ "p-alice-1": [SKU_A] }`. */
+export function signUps(byProfile: Record<string, string[]>): PkcTaskPlan {
+  return {
+    mode: "skus",
+    skus: Object.fromEntries(Object.entries(byProfile).map(([id, skus]) => [`vault-${id}`, skus])),
+    products: PKC_PRODUCTS,
+  };
+}
+
+/**
+ * An "ACO - <SKUs>" group as an earlier export made it, copying "PKC ACO - Resi": a task per
+ * `profiles` entry ([group id, profile id, name]), on `proxy`, watching `skus`.
+ */
+export function addSkuGroup(
+  b: ValorBackup,
+  id: string,
+  name: string,
+  skus: string[],
+  profiles: [string, string, string][],
+  proxy = IDS.pkcResi,
+) {
+  const input = skus.join(", ");
+  const tasks = profiles.map(([groupId, profileId, profileName], i) =>
+    task(`${id}-k${i}`, profileId, profileName, groupId, proxy, {
+      products: [
+        {
+          sizeRange: [],
+          displayedItem: input,
+          displayedSize: "",
+          monitorInput: input,
+          color: "",
+          minSizesLoaded: 0,
+          minPrice: 0,
+          maxPrice: null,
+          productQuantity: 1,
+          skipIfOOS: true,
+        },
+      ],
+    }),
+  );
+  b.tasks.groups[id] = { ...taskGroup(id, name, "PokemonCenter", tasks.length) };
+  b.tasks.lists[id] = { Default: map(tasks) };
 }
 
 /** Deterministic ids: "00000000-0000-4000-8000-000000000001" and on. */

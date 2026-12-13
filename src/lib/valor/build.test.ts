@@ -18,16 +18,51 @@ import { serializeValorBackup, type ValorBackup, type ValorTask } from "@/lib/va
 import type { DesiredMiscProfile, DesiredValorInstance } from "@/lib/valor/types";
 import {
   IDS,
+  SKU_A,
+  SKU_B,
+  SKU_C,
+  addSkuGroup,
   desiredInstance,
   picker,
   profile,
   sequence,
+  signUps,
   valorBackup,
   vaultOf,
 } from "../../../tests/valor/fixture";
 
 const build = (desired: DesiredValorInstance, b: ValorBackup = valorBackup()) =>
   buildValorInstance(b, desired, { uuid: sequence() });
+
+/**
+ * The fixture's ACO profiles signed up as `byProfile` says (by Valor profile id), with the
+ * proxy list picked for each combination. `uuid` carries on across builds of one file, as
+ * random ids would never repeat.
+ */
+const fromSignUps = (
+  byProfile: Record<string, string[]>,
+  skuProxies: Record<string, string>,
+  b: ValorBackup = valorBackup(),
+  uuid: () => string = sequence(),
+) =>
+  buildValorInstance(
+    b,
+    { ...desiredInstance(b), pkcTasks: signUps(byProfile) },
+    {
+      uuid,
+      skuProxies,
+    },
+  );
+
+const groupNamed = (b: ValorBackup, name: string) =>
+  Object.values(b.tasks.groups).find((g) => g.name === name)!;
+const FIXED = [IDS.isp, IDS.resi, IDS.backupResi];
+const GROUP_ORDER = [
+  "PKC Personal - ISP",
+  "PKC ACO - ISP",
+  "PKC ACO - Resi",
+  "PKC ACO (backup) - Resi",
+];
 
 const tasks = (b: ValorBackup, group: string): ValorTask[] =>
   Object.values(b.tasks.lists[group].Default);
@@ -371,6 +406,330 @@ describe("buildValorInstance: Pokémon Center", () => {
     expect(() => build(desired, b)).toThrow(
       'in "PKC Personal - ISP" would point at a profile or login',
     );
+  });
+});
+
+describe("buildValorInstance: Pokémon Center from SKU sign-ups", () => {
+  it("makes a group per combination, a task per profile signed up for exactly those, on the list picked", () => {
+    const source = valorBackup();
+    const { backup, report } = fromSignUps(
+      {
+        "p-alice-1": [SKU_A],
+        "p-bob-1": [SKU_C, SKU_A],
+        "p-alice-6": [SKU_A],
+        "p-bob-6": [SKU_A, SKU_C],
+      },
+      { [SKU_A]: "PKC Resi", [`${SKU_A},${SKU_C}`]: "PKC ISP" },
+      source,
+    );
+    expect(report.pkc.mode).toBe("skus");
+    expect(report.warnings).toEqual([]);
+    expect(report.pkc.skuGroups.map((g) => [g.name, g.created, g.added, g.proxy, g.after])).toEqual(
+      [
+        [`ACO - ${SKU_A}`, true, ["alice - 1", "alice - 6"], "PKC Resi", 2],
+        [`ACO - ${SKU_A}, ${SKU_C}`, true, ["bob - 1", "bob - 6"], "PKC ISP", 2],
+      ],
+    );
+    expect(report.pkc.idle).toEqual([{ name: "carol - 1", owner: "carol" }]);
+    expect(report.pkc.removedGroups).toEqual([]);
+    // Right after the three fixed groups, in page order; every other group where it was.
+    expect(Object.values(backup.tasks.groups).map((g) => g.name)).toEqual([
+      ...GROUP_ORDER,
+      `ACO - ${SKU_A}`,
+      `ACO - ${SKU_A}, ${SKU_C}`,
+      "Target",
+      "Walmart",
+    ]);
+    expect(Object.keys(backup.tasks.lists)).toEqual(Object.keys(backup.tasks.groups));
+
+    const resiGroup = source.tasks.groups[IDS.resi];
+    const resiTask = tasks(source, IDS.resi)[0];
+    for (const [name, proxy, input, members] of [
+      [
+        `ACO - ${SKU_A}`,
+        IDS.pkcResi,
+        SKU_A,
+        [
+          ["alice - 1", IDS.main],
+          ["alice - 6", IDS.backup],
+        ],
+      ],
+      [
+        `ACO - ${SKU_A}, ${SKU_C}`,
+        IDS.pkcIsp,
+        `${SKU_A}, ${SKU_C}`,
+        [
+          ["bob - 1", IDS.main],
+          ["bob - 6", IDS.backup],
+        ],
+      ],
+    ] as const) {
+      const group = groupNamed(backup, name);
+      // "PKC ACO - Resi"'s settings, in Valor's key order, under its own id and name.
+      expect(Object.keys(group)).toEqual(Object.keys(resiGroup));
+      expect(group).toEqual({
+        ...resiGroup,
+        id: group.id,
+        name,
+        totalAmount: 2,
+        taskCounts: { Default: 2 },
+      });
+      const list = tasks(backup, group.id);
+      expect(list.map((t) => [t.profile?.name, t.profileGroupID])).toEqual(members);
+      for (const task of list) {
+        expect(Object.keys(task)).toEqual(Object.keys(resiTask));
+        expect(task).toEqual({
+          ...resiTask,
+          id: task.id,
+          profile: task.profile,
+          profileGroupID: task.profileGroupID,
+          proxyGroupID: proxy,
+          products: [{ ...resiTask.products[0], monitorInput: input, displayedItem: input }],
+        });
+      }
+    }
+
+    // The fixed groups hold no ACO task now, so nobody runs twice.
+    expect(
+      report.pkc.taskGroups.map((g) => [g.name, g.emptied, g.removed.length, g.after]),
+    ).toEqual([
+      ["PKC ACO - ISP", true, 3, 0],
+      ["PKC ACO - Resi", true, 3, 0],
+      ["PKC ACO (backup) - Resi", true, 2, 0],
+    ]);
+    for (const id of FIXED) {
+      expect(tasks(backup, id)).toEqual([]);
+      expect(backup.tasks.groups[id]).toMatchObject({ totalAmount: 0, taskCounts: { Default: 0 } });
+    }
+    const runs = Object.values(backup.tasks.lists)
+      .flatMap((lists) => Object.values(lists.Default ?? {}))
+      .filter((t) => t.profileGroupID === IDS.main || t.profileGroupID === IDS.backup)
+      .map((t) => `${t.profileGroupID}/${t.profile?.id}`);
+    expect(runs).toHaveLength(4);
+    expect(new Set(runs).size).toBe(4);
+    // The profiles themselves, and everything outside the export's groups, as they were.
+    expect(names(backup, IDS.main)).toEqual(["alice - 1", "bob - 1", "carol - 1"]);
+    expect(untouchedPkc(backup)).toBe(untouchedPkc(valorBackup()));
+  });
+
+  it("keeps each profile's task from one export to the next, re-pointing it, and takes out groups nobody wants", () => {
+    const uuid = sequence();
+    const first = fromSignUps(
+      { "p-alice-1": [SKU_A], "p-bob-1": [SKU_A], "p-alice-6": [SKU_B] },
+      { [SKU_A]: "PKC Resi", [SKU_B]: "PKC Resi" },
+      valorBackup(),
+      uuid,
+    );
+    const before = groupNamed(first.backup, `ACO - ${SKU_A}`);
+    const alice = tasks(first.backup, before.id).find((t) => t.profile?.name === "alice - 1")!;
+
+    const now = { "p-alice-1": [SKU_A], "p-bob-1": [SKU_A, SKU_B], "p-carol-1": [SKU_A] };
+    const picks = { [SKU_A]: "PKC ISP", [`${SKU_A},${SKU_B}`]: "PKC Resi" };
+    const second = fromSignUps(now, picks, first.backup, uuid);
+    const r = second.report;
+    expect(
+      r.pkc.skuGroups.map((g) => [g.name, g.created, g.kept, g.added, g.removed, g.retargeted]),
+    ).toEqual([
+      [`ACO - ${SKU_A}`, false, 1, ["carol - 1"], ["bob - 1"], 1],
+      [`ACO - ${SKU_A}, ${SKU_B}`, true, 0, ["bob - 1"], [], 0],
+    ]);
+    expect(r.pkc.removedGroups).toEqual([{ name: `ACO - ${SKU_B}`, tasks: 1 }]);
+    expect(r.pkc.idle.map((l) => l.name)).toEqual(["alice - 6", "bob - 6"]);
+    // The same group and the same task, now checking out on the list picked this time.
+    const after = groupNamed(second.backup, `ACO - ${SKU_A}`);
+    expect(after.id).toBe(before.id);
+    const kept = tasks(second.backup, after.id).find((t) => t.profile?.name === "alice - 1")!;
+    expect(kept.id).toBe(alice.id);
+    expect(kept.proxyGroupID).toBe(IDS.pkcIsp);
+    expect(Object.values(second.backup.tasks.groups).map((g) => g.name)).toEqual([
+      ...GROUP_ORDER,
+      `ACO - ${SKU_A}`,
+      `ACO - ${SKU_A}, ${SKU_B}`,
+      "Target",
+      "Walmart",
+    ]);
+    // Nothing left in the fixed groups to take out: they come through as they were.
+    expect(r.pkc.taskGroups.map((g) => g.removed.length)).toEqual([0, 0, 0]);
+    for (const id of FIXED)
+      expect(second.backup.tasks.groups[id]).toEqual(first.backup.tasks.groups[id]);
+
+    // Built once more from the same sign-ups: the same file.
+    const third = fromSignUps(now, picks, second.backup, uuid);
+    expect(serializeValorBackup(third.backup)).toBe(serializeValorBackup(second.backup));
+    expect(third.report.warnings).toEqual([]);
+  });
+
+  it("built the default way afterwards, refills the fixed groups as they were and takes every SKU group out", () => {
+    const uuid = sequence();
+    const source = valorBackup();
+    // As the operator's ISP list is named: what the refilled "PKC ACO - ISP" checks out on.
+    source.proxies.groups[IDS.pkcIsp].name = "PKC ISP (ACO)";
+    const everyone = Object.fromEntries(
+      ["p-alice-1", "p-bob-1", "p-carol-1", "p-alice-6", "p-bob-6"].map((id) => [id, [SKU_A]]),
+    );
+    const first = fromSignUps(everyone, { [SKU_A]: "PKC Resi" }, source, uuid);
+    const back = buildValorInstance(first.backup, desiredInstance(first.backup), { uuid });
+    const r = back.report;
+    expect(r.pkc.mode).toBe("default");
+    expect(r.pkc.removedGroups).toEqual([{ name: `ACO - ${SKU_A}`, tasks: 5 }]);
+    expect(Object.values(back.backup.tasks.groups)).toEqual(Object.values(source.tasks.groups));
+    expect(r.pkc.taskGroups.map((g) => [g.name, g.added.length, g.after])).toEqual([
+      ["PKC ACO - ISP", 3, 3],
+      ["PKC ACO - Resi", 3, 3],
+      ["PKC ACO (backup) - Resi", 2, 2],
+    ]);
+    // The tasks as they were before sign-ups, but for their ids: proxies, placeholder, all.
+    const withoutIds = (list: ValorTask[]) => list.map((t) => ({ ...t, id: "" }));
+    for (const id of FIXED)
+      expect(withoutIds(tasks(back.backup, id))).toEqual(withoutIds(tasks(source, id)));
+    expect(r.warnings).toEqual(
+      [
+        ["PKC ACO - ISP", "PKC ISP (ACO)"],
+        ["PKC ACO - Resi", "PKC Resi"],
+        ["PKC ACO (backup) - Resi", "PKC Resi"],
+      ].map(
+        ([group, proxy]) =>
+          `"${group}" held no task to copy, so its new tasks copy the "ACO - …" groups' settings, ` +
+          `watching "placeholder" and checking out on "${proxy}". Set its SKUs in Valor as before.`,
+      ),
+    );
+    // And from then on, the default way as ever.
+    const again = buildValorInstance(back.backup, desiredInstance(back.backup), { uuid });
+    expect(serializeValorBackup(again.backup)).toBe(serializeValorBackup(back.backup));
+    expect(again.report.warnings).toEqual([]);
+  });
+
+  it("refilling, keeps the SKU group's proxy list when the backup has no list by the fixed group's name", () => {
+    const uuid = sequence();
+    const first = fromSignUps(
+      { "p-alice-1": [SKU_A] },
+      { [SKU_A]: "PKC Resi" },
+      valorBackup(),
+      uuid,
+    );
+    const { backup, report } = buildValorInstance(first.backup, desiredInstance(first.backup), {
+      uuid,
+    });
+    for (const task of tasks(backup, IDS.isp)) expect(task.proxyGroupID).toBe(IDS.pkcResi);
+    expect(report.warnings[0]).toBe(
+      `"PKC ACO - ISP" held no task to copy, so its new tasks copy the "ACO - …" groups' settings, ` +
+        `watching "placeholder" and checking out on "PKC Resi" (this backup has no one proxy group named "PKC ISP (ACO)"). ` +
+        "Set its SKUs in Valor as before.",
+    );
+  });
+
+  it("leaves the operator's own tasks in the fixed groups, and copies an ACO task rather than theirs", () => {
+    const b = valorBackup();
+    const mine: ValorTask = {
+      ...structuredClone(b.tasks.lists[IDS.personalTasks].Default["k-personal"]),
+      id: "k-mine-resi",
+      proxyGroupID: IDS.pkcResi,
+      config: { startOnQueue: false, loopCheckout: false, maxQueueTime: 30 },
+    };
+    b.tasks.lists[IDS.resi].Default[mine.id] = mine;
+    b.tasks.groups[IDS.resi].taskCounts = { Default: 4 };
+    b.tasks.groups[IDS.resi].totalAmount = 4;
+    const { backup, report } = fromSignUps({ "p-alice-1": [SKU_A] }, { [SKU_A]: "PKC Resi" }, b);
+    expect(tasks(backup, IDS.resi)).toEqual([mine]);
+    expect(report.pkc.taskGroups[1]).toMatchObject({
+      removed: ["alice - 1", "bob - 1", "carol - 1"],
+      untouched: 1,
+      after: 1,
+    });
+    const [task] = tasks(backup, groupNamed(backup, `ACO - ${SKU_A}`).id);
+    expect(task.config).toEqual(tasks(valorBackup(), IDS.resi)[0].config);
+    expect(report.pkc.skuGroups[0].copiedFrom).toBeNull();
+  });
+
+  it("with no ACO task anywhere, copies the operator's own in “PKC ACO - Resi”, without its login", () => {
+    const b = valorBackup();
+    for (const id of FIXED) {
+      b.tasks.lists[id].Default = {};
+      b.tasks.groups[id].taskCounts = { Default: 0 };
+      b.tasks.groups[id].totalAmount = 0;
+    }
+    const mine: ValorTask = {
+      ...structuredClone(b.tasks.lists[IDS.personalTasks].Default["k-personal"]),
+      id: "k-mine-resi",
+      proxyGroupID: IDS.pkcResi,
+      accountGroupID: IDS.walmartLogins,
+      account: { name: "alice1@example.com", id: "l-w-1" },
+    };
+    b.tasks.lists[IDS.resi].Default = { [mine.id]: mine };
+    b.tasks.groups[IDS.resi].taskCounts = { Default: 1 };
+    b.tasks.groups[IDS.resi].totalAmount = 1;
+    const { backup, report } = fromSignUps({ "p-alice-1": [SKU_A] }, { [SKU_A]: "PKC Resi" }, b);
+    expect(report.pkc.skuGroups[0].copiedFrom).toBe('the task for "PKC 1" (PKC Personal)');
+    expect(report.warnings).toEqual([
+      'No ACO task was left to copy, so the "ACO - …" groups\' new tasks copy the settings of ' +
+        'the task for "PKC 1" (PKC Personal) in "PKC ACO - Resi". That task stays as it is.',
+    ]);
+    const [task] = tasks(backup, groupNamed(backup, `ACO - ${SKU_A}`).id);
+    expect(task).toMatchObject({
+      profile: { name: "alice - 1", id: "p-alice-1" },
+      profileGroupID: IDS.main,
+      account: null,
+      accountGroupID: null,
+      proxyGroupID: IDS.pkcResi,
+    });
+    expect(tasks(backup, IDS.resi)).toEqual([mine]);
+  });
+
+  it("refuses when there's no task at all to copy the groups' settings from", () => {
+    const b = valorBackup();
+    for (const id of FIXED) {
+      b.tasks.lists[id].Default = {};
+      b.tasks.groups[id].taskCounts = { Default: 0 };
+      b.tasks.groups[id].totalAmount = 0;
+    }
+    expect(() => fromSignUps({ "p-alice-1": [SKU_A] }, { [SKU_A]: "PKC Resi" }, b)).toThrow(
+      '"PKC ACO - Resi" has no task to copy the "ACO - …" groups\' settings from.',
+    );
+    // With nobody signed up there is nothing to copy for, and nothing to refuse.
+    expect(fromSignUps({}, {}, b).report.pkc.idle).toHaveLength(5);
+  });
+
+  it("refuses a proxy list the backup doesn't have, and warns of an empty one or a combination with no pick", () => {
+    expect(() => fromSignUps({ "p-alice-1": [SKU_A] }, { [SKU_A]: "Nexa" })).toThrow(
+      `This backup has no proxy group named "Nexa" for "ACO - ${SKU_A}".`,
+    );
+    const b = valorBackup();
+    b.proxies.lists[IDS.mobile] = [];
+    const { backup, report } = fromSignUps(
+      { "p-alice-1": [SKU_A], "p-bob-1": [SKU_B] },
+      { [SKU_A]: "Mobile" },
+      b,
+    );
+    expect(report.warnings).toEqual([
+      'Proxy group "Mobile" has no proxies, so the tasks on it have none to run on.',
+      `"ACO - ${SKU_B}" was signed up for after the page loaded, so its tasks check out on "PKC Resi". ` +
+        "Pick another and export again if that's wrong.",
+    ]);
+    expect(tasks(backup, groupNamed(backup, `ACO - ${SKU_B}`).id)[0].proxyGroupID).toBe(
+      IDS.pkcResi,
+    );
+  });
+
+  it("finds its group however the name is spaced or cased, keeps the first of two, and leaves other sites' alone", () => {
+    const b = valorBackup();
+    addSkuGroup(b, "t-a1", `aco -  ${SKU_A}`, [SKU_A], [[IDS.main, "p-alice-1", "alice - 1"]]);
+    addSkuGroup(b, "t-a2", `ACO - ${SKU_A}`, [SKU_A], [[IDS.main, "p-bob-1", "bob - 1"]]);
+    addSkuGroup(b, "t-shop", "ACO - restock", [], []);
+    b.tasks.groups["t-shop"].siteModule = "Shopify";
+    const { backup, report } = fromSignUps({ "p-alice-1": [SKU_A] }, { [SKU_A]: "PKC Resi" }, b);
+    expect(report.pkc.skuGroups.map((g) => [g.name, g.created, g.kept])).toEqual([
+      [`aco -  ${SKU_A}`, false, 1],
+    ]);
+    expect(tasks(backup, "t-a1").map((t) => t.id)).toEqual(["t-a1-k0"]);
+    expect(report.pkc.removedGroups).toEqual([{ name: `ACO - ${SKU_A}`, tasks: 1 }]);
+    expect(Object.values(backup.tasks.groups).map((g) => g.name)).toEqual([
+      ...GROUP_ORDER,
+      `aco -  ${SKU_A}`,
+      "Target",
+      "Walmart",
+      "ACO - restock",
+    ]);
+    expect(backup.tasks.groups["t-shop"]).toEqual(b.tasks.groups["t-shop"]);
   });
 });
 

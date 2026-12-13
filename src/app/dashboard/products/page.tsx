@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { DropStatsPanel } from "@/components/products/drop-stats";
 import { ProductPicker } from "@/components/products/product-picker";
+import { RetailerTabs } from "@/components/products/retailer-tabs";
 import { LiveRaffles } from "@/components/raffles/live-raffles";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { PANEL } from "@/components/ui/styles";
@@ -34,6 +35,9 @@ import { toRaffleView } from "@/lib/raffles/entries";
  *
  * Above the products, Live Raffles: Target's drawings, which members enter the same way they
  * switch a product on, and which full admins list there (see LiveRaffles).
+ *
+ * Pokémon Center's SKUs have a page of their own beside it (./pokemon-center), one link away
+ * in the row at the top.
  */
 export const dynamic = "force-dynamic";
 
@@ -88,12 +92,7 @@ export default async function ProductsPage() {
       <SiteHeader signedIn />
 
       <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
-        <Link
-          href="/dashboard"
-          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-        >
-          ← Dashboard
-        </Link>
+        <RetailerTabs current="target" />
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Target Products</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">

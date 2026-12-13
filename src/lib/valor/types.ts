@@ -42,12 +42,36 @@ export type KnownValorProfile = {
   why: string | null;
 };
 
+/**
+ * How the Pokémon Center tasks are built this time -- the first thing the operator chooses on
+ * the Export page, offered while any SKU is posted on Pokémon Center Products.
+ */
+export type PkcTaskPlan =
+  /**
+   * As before sign-ups existed: every profile with a task in each of its three fixed groups
+   * (PKC_TASK_GROUPS), and no "ACO - <SKUs>" group left.
+   */
+  | { mode: "default" }
+  /**
+   * From the sign-ups: an "ACO - <SKUs>" group per combination signed up for (sku-groups.ts),
+   * each profile's one task in the group holding exactly its SKUs, and no ACO task left in the
+   * three fixed groups.
+   */
+  | {
+      mode: "skus";
+      /** Each profile's SKUs, by vault profile id, in page order. Absent or empty: none. */
+      skus: Record<string, string[]>;
+      /** Every SKU posted, in page order, for the review's names. */
+      products: { sku: string; name: string }[];
+    };
+
 export type DesiredValorInstance = {
   position: number;
   /** Pokémon Center main-bot profiles, for "ACO Main", in name order. */
   main: DesiredValorProfile[];
   /** Pokémon Center backup-bot profiles, for "ACO Backup", in name order. */
   backup: DesiredValorProfile[];
+  pkcTasks: PkcTaskPlan;
   /**
    * The Miscellaneous line's pickers, for the Target side. Null on an instance that doesn't
    * run it -- the first -- whose Target side, if it had one, would be left alone.
@@ -61,6 +85,12 @@ export type DesiredValorInstance = {
 export type ValorBuildOptions = {
   /** Draws every new id. crypto.randomUUID in the browser; seeded in tests. */
   uuid: () => string;
+  /**
+   * SKU sign-ups: the proxy list each combination's tasks check out on, by name, keyed by
+   * comboKey. A combination missing here -- signed up for since the page loaded -- runs on
+   * SKU_GROUP_DEFAULT_PROXY, and the review says so.
+   */
+  skuProxies?: Record<string, string>;
 };
 
 /** A profile in the report: who, whose, what changed or why. */
@@ -85,6 +115,15 @@ export type TaskGroupReport = {
    * `the task for "carter - 1" (PKC Personal)` -- or null when they copied an ACO one.
    */
   copiedFrom: string | null;
+  /** SKU sign-ups: every ACO task came out of this fixed group, its profiles run elsewhere. */
+  emptied?: boolean;
+  /** An "ACO - <SKUs>" group: the SKUs its tasks run, and the proxy list they check out on. */
+  skus?: string[];
+  proxy?: string;
+  /** An "ACO - <SKUs>" group this export makes. */
+  created?: boolean;
+  /** Kept tasks whose SKUs or proxy list this export changed. */
+  retargeted?: number;
 };
 
 export type ProfilesReport = {
@@ -129,7 +168,15 @@ export type ValorReport = {
     profiles: ProfilesReport;
     main: number;
     backup: number;
+    mode: PkcTaskPlan["mode"];
+    /** The three fixed groups: refilled, or -- SKU sign-ups -- emptied of ACO tasks. */
     taskGroups: TaskGroupReport[];
+    /** SKU sign-ups: the "ACO - <SKUs>" groups, in build order. */
+    skuGroups: TaskGroupReport[];
+    /** "ACO - <SKUs>" groups taken out: nobody here signed up for their SKUs any more. */
+    removedGroups: { name: string; tasks: number }[];
+    /** SKU sign-ups: profiles here signed up for nothing, so with no task. */
+    idle: ValorProfileLine[];
   };
   /** Null on an instance that doesn't run the Miscellaneous line. */
   misc: MiscReport | null;

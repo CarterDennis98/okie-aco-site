@@ -230,6 +230,19 @@ export async function getSelectionCounts(
 }
 
 /**
+ * How many members' picks each product has on file, whatever their profiles -- retired
+ * products' too: what deleting one deletes. A product nobody picked is absent.
+ */
+export async function getPickTotals(siteKey: string): Promise<Record<string, number>> {
+  const rows = await prisma.productSelection.groupBy({
+    by: ["productId"],
+    where: { product: { siteKey } },
+    _count: { _all: true },
+  });
+  return Object.fromEntries(rows.map((row) => [row.productId, row._count._all]));
+}
+
+/**
  * The summary on Target Products (see countDrops), over every runner's members, with the
  * idle members' names put to them.
  */
