@@ -18,6 +18,7 @@ import {
   LABEL,
   PANEL,
   TABLE_HEAD,
+  WIDE_PAGE,
 } from "@/components/ui/styles";
 import {
   PAGE_SIZE,
@@ -156,9 +157,9 @@ export default async function AdminChargesPage({
 
   return (
     <>
-      <SiteHeader signedIn />
+      <SiteHeader signedIn wide />
 
-      <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${WIDE_PAGE} px-5 py-10 sm:py-14`}>
         <AdminNav
           current="charges"
           showImap={viewer.isAdmin}
@@ -422,7 +423,7 @@ export default async function AdminChargesPage({
         <FeeSection fees={fees} filter={filter} viewerId={viewer.discordUserId} />
       </main>
 
-      <SiteFooter />
+      <SiteFooter wide />
     </>
   );
 }

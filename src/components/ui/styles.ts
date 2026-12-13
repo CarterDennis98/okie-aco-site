@@ -31,6 +31,14 @@
 /** A page's one h1: 24px / 700. */
 export const PAGE_TITLE = "text-2xl font-bold tracking-tight text-white";
 
+/**
+ * The admin pages' width, their header and footer included (`<SiteHeader wide />`): on a
+ * desktop, room for the profiles table beside its member list with no column scrolled out of
+ * sight, and one width for every admin page so the nav doesn't jump between them. Member pages
+ * keep their own reading widths, set on each page.
+ */
+export const WIDE_PAGE = "max-w-[100rem]";
+
 /** A section's h2: 20px / 700. Pair with SECTION_BAR for the short red mark before it. */
 export const SECTION_TITLE =
   "flex items-center gap-2.5 text-xl font-bold tracking-tight text-white";

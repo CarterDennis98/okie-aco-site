@@ -15,6 +15,7 @@ import {
   LABEL,
   PANEL,
   TABLE_HEAD,
+  WIDE_PAGE,
 } from "@/components/ui/styles";
 import {
   getMemberLoginsForAdmin,
@@ -159,8 +160,8 @@ export default async function AdminProfilesPage({
     const names = await getRunnerNames(runnerTabs.filter((id) => id !== EVERYONE));
     return (
       <>
-        <SiteHeader signedIn />
-        <main className="mx-auto max-w-5xl px-5 py-14">
+        <SiteHeader signedIn wide />
+        <main className={`mx-auto ${WIDE_PAGE} px-5 py-14`}>
           <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
           <RunnerTabs
             tabs={runnerTabs}
@@ -176,7 +177,7 @@ export default async function AdminProfilesPage({
                 : `Nothing is assigned to ${names[runner] ?? runner}.`}
           </p>
         </main>
-        <SiteFooter />
+        <SiteFooter wide />
       </>
     );
   }
@@ -307,9 +308,9 @@ export default async function AdminProfilesPage({
 
   return (
     <>
-      <SiteHeader signedIn />
+      <SiteHeader signedIn wide />
 
-      <main className="mx-auto max-w-6xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${WIDE_PAGE} px-5 py-10 sm:py-14`}>
         <AdminNav
           current="profiles"
           showImap={viewer.isAdmin}
@@ -318,7 +319,9 @@ export default async function AdminProfilesPage({
         />
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Profiles</h1>
-        <p className="mt-2 text-sm text-[var(--color-muted)]">
+        {/* Capped, so it doesn't run the full width of the wide page as lines too long to
+            read. */}
+        <p className="mt-2 max-w-4xl text-sm text-[var(--color-muted)]">
           Signed in as {viewer.displayName}.{" "}
           {/* Says whose these are, because the export buttons below hand over exactly this
               set -- and loading someone else's onto your bot runs a member twice. */}
@@ -604,7 +607,11 @@ export default async function AdminProfilesPage({
           )}
         </form>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[20rem_1fr]">
+        {/* The member list gives up 4rem below 2xl, where the page is too narrow for it and
+            the whole profile table side by side: with it, an admin's table keeps every column
+            in view down to a 1280px-wide window. Names truncate and the counts line wraps, so
+            it narrows cleanly. */}
+        <div className="mt-6 grid gap-6 lg:grid-cols-[16rem_1fr] 2xl:grid-cols-[20rem_1fr]">
           {/* --- member picker --- */}
           {/* Sticky + self-scrolling: 60-odd members would otherwise set the page height,
               leaving you scrolling past the whole roster to reach the profile table.
@@ -801,10 +808,14 @@ export default async function AdminProfilesPage({
                     saved={savedErrors}
                     names={Object.fromEntries(profiles.rows.map((p) => [p.id, p.name]))}
                   >
+                    {/* The floor below which the table scrolls rather than squeezing its
+                        columns any further. An admin's is just under what the table gets
+                        beside the member list in a 1280px window, so it fits there whole;
+                        the Runner column is what makes it wider than a runner's. */}
                     <div className={`${PANEL} overflow-x-auto`}>
                       <table
                         className={
-                          "w-full text-sm " + (viewer.isAdmin ? "min-w-[62rem]" : "min-w-[52rem]")
+                          "w-full text-sm " + (viewer.isAdmin ? "min-w-[58rem]" : "min-w-[52rem]")
                         }
                       >
                         <thead>
@@ -912,7 +923,7 @@ export default async function AdminProfilesPage({
         </div>
       </main>
 
-      <SiteFooter />
+      <SiteFooter wide />
     </>
   );
 }

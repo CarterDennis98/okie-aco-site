@@ -3,7 +3,14 @@ import { notFound } from "next/navigation";
 import { AdminNav } from "@/components/admin-nav";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { Status } from "@/components/ui/status";
-import { BUTTON_OUTLINE, BUTTON_QUIET, FIELD, LABEL, PANEL } from "@/components/ui/styles";
+import {
+  BUTTON_OUTLINE,
+  BUTTON_QUIET,
+  FIELD,
+  LABEL,
+  PANEL,
+  WIDE_PAGE,
+} from "@/components/ui/styles";
 import { AdminMemberEmailsPanel } from "@/components/vault/admin-member-emails";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 import { SweepMailboxes, TestButton } from "@/components/vault/imap-test-controls";
@@ -71,9 +78,9 @@ export default async function AdminImapPage({
 
   return (
     <>
-      <SiteHeader signedIn />
+      <SiteHeader signedIn wide />
 
-      <main className="mx-auto max-w-5xl px-5 py-10 sm:py-14">
+      <main className={`mx-auto ${WIDE_PAGE} px-5 py-10 sm:py-14`}>
         {/* A full admin's page (requireAdmin), so IMAP is always in the row. */}
         <AdminNav
           current="imap"
@@ -347,7 +354,7 @@ export default async function AdminImapPage({
         )}
       </main>
 
-      <SiteFooter />
+      <SiteFooter wide />
     </>
   );
 }
