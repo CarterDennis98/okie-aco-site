@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { flagsByProfile, type FailureFlag } from "@/lib/vault/failure-flags";
 
 /**
@@ -42,10 +43,14 @@ export async function loadFailureFlags(
  * cleared without the edit that cleared it, or the other way round, would be a lie either way.
  *
  * The profile's own `failuresClearedAt` is the caller's to set alongside, in the same write as
- * its other fields.
+ * its other fields. `db` is the transaction, where the change runs inside one.
  */
-export function clearFailures(profileIds: string[], at: Date) {
-  return prisma.checkoutFailure.updateMany({
+export function clearFailures(
+  profileIds: string[],
+  at: Date,
+  db: Prisma.TransactionClient = prisma,
+) {
+  return db.checkoutFailure.updateMany({
     where: { vaultProfileId: { in: profileIds }, clearedAt: null },
     data: { clearedAt: at },
   });

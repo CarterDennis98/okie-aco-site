@@ -713,7 +713,7 @@ function SetSection({
                   {/* Underlined throughout, so it reads as a link without an icon. The price
                       follows it outside the link, and wraps as one piece. */}
                   <a
-                    href={product.url}
+                    href={product.url ?? undefined}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-sm font-semibold break-words text-white underline decoration-[var(--color-muted)] underline-offset-2 transition-colors hover:decoration-white"

@@ -25,10 +25,12 @@ import {
   siteHiddenGroup,
   siteImportsValor,
   siteMembership,
+  siteProfilesPerAccount,
   siteRequiresPhone,
   siteStoresCardCvv,
   siteStoresPassword,
   siteUsesAccounts,
+  siteUsesMakebot,
   siteUsesProfiles,
 } from "@/lib/sites";
 
@@ -637,6 +639,55 @@ describe("siteHiddenGroup", () => {
       expect(group.name.trim(), site.key).not.toBe("");
       expect(group.id, site.key).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      );
+    }
+  });
+});
+
+describe("siteUsesMakebot", () => {
+  it("is true only on Topps, by any name its bot gives it", () => {
+    expect(siteUsesMakebot("topps")).toBe(true);
+    expect(siteUsesMakebot("shop.topps.com")).toBe(true);
+    for (const site of supportedSites().filter((s) => s.key !== "topps")) {
+      expect(siteUsesMakebot(site.key), site.key).toBe(false);
+    }
+    expect(siteUsesMakebot("some-new-store")).toBe(false);
+    expect(siteUsesMakebot(null)).toBe(false);
+  });
+
+  it("only sits where the export has one profile link to put the format picker beside", () => {
+    // As siteHiddenGroup: a split retailer's pair of links has no picker.
+    for (const site of supportedSites().filter((s) => siteUsesMakebot(s.key))) {
+      expect(siteUsesProfiles(site.key), site.key).toBe(true);
+      expect(site.profileSoftCap, site.key).toBeUndefined();
+      expect(siteMembership(site.key), site.key).toBeNull();
+      expect(siteHiddenGroup(site.key), site.key).toBeNull();
+    }
+  });
+});
+
+describe("siteProfilesPerAccount", () => {
+  it("is five on Topps and one everywhere else, a new retailer included", () => {
+    expect(siteProfilesPerAccount("topps")).toBe(5);
+    for (const site of supportedSites().filter((s) => s.key !== "topps")) {
+      expect(siteProfilesPerAccount(site.key), site.key).toBe(1);
+    }
+    expect(siteProfilesPerAccount("some-new-store")).toBe(1);
+    expect(siteProfilesPerAccount(null)).toBe(1);
+  });
+
+  it("is only ever raised where the database allows it: Topps, by the partial unique index", () => {
+    // Raising it anywhere else takes a migration leaving that retailer out of
+    // vault_profiles_one_per_account_key too, or every second profile would fail to save.
+    const shared = supportedSites().filter((s) => siteProfilesPerAccount(s.key) > 1);
+    expect(shared.map((s) => s.key)).toEqual(["topps"]);
+    for (const site of shared) expect(siteUsesAccounts(site.key), site.key).toBe(true);
+  });
+
+  it("gives the number it says in the advice members read", () => {
+    for (const site of supportedSites().filter((s) => siteProfilesPerAccount(s.key) > 1)) {
+      expect(site.accountAdvice, site.key).toContain(
+        `Up to ${siteProfilesPerAccount(site.key)} profiles`,
       );
     }
   });

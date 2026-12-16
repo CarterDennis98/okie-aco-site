@@ -25,8 +25,10 @@ import {
   getUnfinishedLoginsForAdmin,
   getVaultSites,
 } from "@/db/queries/admin-vault";
+import { getSignups } from "@/db/queries/products";
 import { getAssigneesInUse, getRunnerNames, getRunnersForSite } from "@/db/queries/runners";
 import { AccountsExport } from "@/components/vault/accounts-export";
+import { AppPasswordsExport } from "@/components/vault/app-passwords-export";
 import { ProfilesExport } from "@/components/vault/profiles-export";
 import { AdminMemberPicker } from "@/components/vault/admin-member-picker";
 import { AdminPendingChanges } from "@/components/vault/admin-pending-changes";
@@ -42,6 +44,7 @@ import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
 import { EVERYONE, coverOf, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { chargeScopeOf, requireAnyAdmin } from "@/lib/auth/guard";
 import { count, plural, relativeTime } from "@/lib/format";
+import { skuListFor } from "@/lib/products/sku-lists";
 import {
   siteMembership,
   siteStoresCardCvv,
@@ -55,7 +58,7 @@ import {
   isProfileFilterActive,
   parseProfileFilter,
 } from "@/lib/vault/profile-filter";
-import { siteProfileFormats } from "@/lib/vault/profile-format";
+import { siteMailboxFormats, siteProfileFormats } from "@/lib/vault/profile-format";
 import { revealAppPasswordForAdmin } from "@/lib/vault/admin-actions";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 
@@ -114,6 +117,7 @@ export default async function AdminProfilesPage({
     q?: string;
     status?: string;
     runner?: string;
+    signup?: string;
   }>;
 }) {
   const viewer = await requireAnyAdmin();
@@ -211,23 +215,49 @@ export default async function AdminProfilesPage({
   // profile is gated on this. See usesProfiles in sites.ts.
   const usesProfiles = siteUsesProfiles(siteKey);
   const noun = usesProfiles ? "profile" : "login";
-  // Whether the profile links carry a format picker: Costco's bot is Hidden AIO, which loads
-  // its own CSV as well as AYCD's file. Everywhere else they stay plain AYCD links. A test in
-  // sites.test.ts keeps this off retailers with a bot split or a membership split, whose pairs
-  // of links have no picker. See ProfilesExport.
+  // Whether the profile links carry a format picker: Costco's bot is Hidden AIO and Topps's is
+  // Makebot, each of which loads its own CSV as well as AYCD's file. Everywhere else they stay
+  // plain AYCD links. Tests in sites.test.ts keep this off retailers with a bot split or a
+  // membership split, whose pairs of links have no picker. See ProfilesExport.
   const pickFormat = siteProfileFormats(siteKey).length > 1;
+  // The same for the app passwords: Makebot takes its mailboxes as lines of its own, which a
+  // full admin can download here too, where every other retailer's are on the IMAP page alone.
+  const pickMailboxFormat = siteMailboxFormats(siteKey).length > 1;
+  // Where members sign up for what's being run and these files are how the bot gets loaded:
+  // Topps. The export row then starts from who signed up. See filesBySignup in sku-lists.ts.
+  const skuList = skuListFor(siteKey);
   // Where a login-only retailer prompts for the security code on a saved card, a login
   // without one is a gap worth showing. See storesCardCvv.
   const storesCardCvv = siteStoresCardCvv(siteKey);
   // The FULL roster in scope, filter or no filter: `?member=` is validated against it, so a
   // search that happens to exclude whoever is open must not close them out from under you.
-  const [members, runners, unfinished] = await Promise.all([
+  const [members, runners, unfinished, signups] = await Promise.all([
     getMembersForSite(siteKey, filter, scope),
     // Who a full admin can move this retailer's profiles to. Nobody else can move anything.
     viewer.isAdmin ? getRunnersForSite(siteKey) : Promise.resolve([]),
     // Logins here with no profile behind them yet -- in no export, and on no roster.
     getUnfinishedLoginsForAdmin(siteKey, scope),
+    skuList?.filesBySignup ? getSignups(siteKey, scope) : Promise.resolve(null),
   ]);
+  // Whose sign-ups the export row is narrowed to, or null where nothing is posted to go by:
+  // "any" for anything posted, one posted SKU's id, or "all" for every profile regardless.
+  // Anything posted is the default, because the members' page tells them that while SKUs are
+  // up, only what they switched on is run.
+  const signup = !signups?.products.length
+    ? null
+    : params.signup === "all" || signups.products.some((p) => p.id === params.signup)
+      ? params.signup!
+      : "any";
+  // What those files would hold, and whether that's nothing: an empty file would load cleanly
+  // and run nobody, so the row says so instead of offering one.
+  const inFiles = !signups
+    ? null
+    : signup === "any"
+      ? signups.any
+      : signup && signup !== "all"
+        ? signups.counts[signup]
+        : signups.all;
+  const nobodySignedUp = Boolean(signup) && signup !== "all" && inFiles?.profiles === 0;
   const selected = member && members.some((m) => m.discordUserId === member) ? member : null;
   const profiles =
     selected && usesProfiles
@@ -278,12 +308,18 @@ export default async function AdminProfilesPage({
     `/api/admin/vault/export?site=${encodeURIComponent(siteKey)}` +
     (runnerParam ? `&runner=${encodeURIComponent(runnerParam)}` : "");
 
+  // The export row's own files, narrowed to who signed up. Only the row's: a member opened or
+  // ticked below is asked for by name, and their file holds everything of theirs.
+  const rowBase = exportBase + (signup && signup !== "all" ? `&signup=${signup}` : "");
+
   // Every control on this page carries the others: switching retailer must not silently
   // clear a search, and filtering the pending queue must not reset the table below it. The
   // search survives a switch of runner too, which is why it is kept apart from `runner`.
   const searchKept: Record<string, string> = {};
   if (search) searchKept.q = search;
   if (filter.status !== "all") searchKept.status = filter.status;
+  // Not a search, but kept like one. The default needs no param.
+  if (signup && signup !== "any") searchKept.signup = signup;
   const carried: Record<string, string> = runnerParam
     ? { ...searchKept, runner: runnerParam }
     : searchKept;
@@ -381,8 +417,9 @@ export default async function AdminProfilesPage({
               <Link
                 key={s.siteKey}
                 // Drops the member -- an id valid on one retailer need not hold profiles on
-                // the next. The search and the runner survive.
-                href={hrefFor({ site: s.siteKey, member: undefined })}
+                // the next -- and the SKU, for the same reason. The search and the runner
+                // survive.
+                href={hrefFor({ site: s.siteKey, member: undefined, signup: undefined })}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 className={`${FILTER} ${active ? FILTER_ON : FILTER_OFF}`}
@@ -398,6 +435,49 @@ export default async function AdminProfilesPage({
 
         {/* --- site-wide export --- */}
         <div className={`${PANEL} mt-4 flex flex-wrap items-center gap-2 p-4`}>
+          {/* Who the files below are for, where members sign up for what's being run. Each
+              count is the profiles that file would hold. */}
+          {signups && skuList && (
+            <div className="mb-2 flex w-full flex-wrap items-center gap-x-1 gap-y-2 border-b border-[var(--color-edge)] pb-3">
+              {signups.products.length === 0 ? (
+                <span className="text-sm text-[var(--color-fg)]">
+                  No SKUs are posted for {style.label}, so these files hold every active profile.
+                </span>
+              ) : (
+                <>
+                  <span className="mr-2 text-sm text-[var(--color-fg)]">Signed up for:</span>
+                  {[
+                    { key: "any", name: "Anything posted", of: signups.any },
+                    ...signups.products.map((p) => ({
+                      key: p.id,
+                      name: p.name,
+                      of: signups.counts[p.id],
+                    })),
+                    { key: "all", name: "All profiles", of: signups.all },
+                  ].map(({ key, name, of }) => (
+                    <Link
+                      key={key}
+                      href={hrefFor({ signup: key === "any" ? undefined : key })}
+                      scroll={false}
+                      aria-current={key === signup ? "page" : undefined}
+                      className={`${FILTER} ${key === signup ? FILTER_ON : FILTER_OFF}`}
+                    >
+                      {name}{" "}
+                      <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
+                        {of.profiles}
+                      </span>
+                    </Link>
+                  ))}
+                </>
+              )}
+              <Link
+                href={skuList.path}
+                className="ml-auto text-xs text-[var(--color-muted)] underline underline-offset-2 transition-colors hover:text-[var(--color-fg)]"
+              >
+                {signups.products.length === 0 ? "Post a SKU" : `${style.label} SKUs`}
+              </Link>
+            </div>
+          )}
           <span className="mr-1 text-sm text-[var(--color-fg)]">
             Export {whose} {style.label}:
           </span>
@@ -408,6 +488,7 @@ export default async function AdminProfilesPage({
               as separate sets, and between them they are the whole retailer. No retailer
               has both a soft cap and a membership. */}
           {usesProfiles &&
+            !nobodySignedUp &&
             (membership ? (
               <>
                 <ExportLink
@@ -428,9 +509,9 @@ export default async function AdminProfilesPage({
                 <ExportLink href={`${exportBase}&bot=backup`} label="Backup bot" />
               </>
             ) : pickFormat ? (
-              <ProfilesExport href={`${exportBase}&bot=all`} siteKey={siteKey} label="Profiles" />
+              <ProfilesExport href={`${rowBase}&bot=all`} siteKey={siteKey} label="Profiles" />
             ) : (
-              <ExportLink href={`${exportBase}&bot=all`} label="Profiles (AYCD)" />
+              <ExportLink href={`${rowBase}&bot=all`} label="Profiles (AYCD)" />
             ))}
           {/* Meaningless where no password is kept: Pokémon Center has no logins to list,
               and Mattel's are emails only, so the file came out empty and the button implied
@@ -439,22 +520,48 @@ export default async function AdminProfilesPage({
 
               The separator is picked beside it, for whichever bot the file goes onto, and
               the member and bulk links below follow the same choice. See AccountsExport. */}
-          {storesPassword && (
+          {storesPassword && !nobodySignedUp && (
             <AccountsExport
-              href={`${exportBase}&format=accounts`}
+              href={`${rowBase}&format=accounts`}
               siteKey={siteKey}
               label="Accounts"
             />
           )}
-          {runnerAppPasswords && (
-            <ExportLink href={`${exportBase}&format=imap`} label="App passwords (IMAP)" />
+          {runnerAppPasswords &&
+            !nobodySignedUp &&
+            (pickMailboxFormat ? (
+              <AppPasswordsExport
+                href={`${rowBase}&format=imap`}
+                siteKey={siteKey}
+                label="App passwords"
+              />
+            ) : (
+              <ExportLink href={`${rowBase}&format=imap`} label="App passwords (IMAP)" />
+            ))}
+          {/* A full admin's, in Makebot's lines: the share on screen, like the files beside it. */}
+          {usesEmailCodes && pickMailboxFormat && !nobodySignedUp && (
+            <ExportLink
+              href={`${rowBase}&format=imap&lines=makebot`}
+              label="App passwords (Makebot)"
+            />
           )}
           <span className="text-xs text-[var(--color-muted)]">
             {/* A flagged profile is out of every file until its owner edits it -- said here,
                 where its absence would otherwise be a surprise. See profile-errors.ts. */}
-            {usesProfiles
-              ? "Active profiles only, none flagged with an error."
-              : "Active logins only."}
+            {nobodySignedUp
+              ? "Nobody in this view has signed up yet, so there's nothing to export."
+              : usesProfiles
+                ? "Active profiles only, none flagged with an error."
+                : "Active logins only."}
+            {/* Makebot's file has one address to a profile, so these go out billing to the
+                wrong one. */}
+            {pickMailboxFormat && inFiles && inFiles.billElsewhere > 0 && (
+              <>
+                {" "}
+                {count(inFiles.billElsewhere)} {inFiles.billElsewhere === 1 ? "bills" : "bill"} to
+                another address, which Makebot&rsquo;s file has no place for.
+              </>
+            )}
           </span>
           {/* The IMAP export used to sit in this row, one file per retailer. A mailbox is
               not a per-retailer thing, so it now lives on its own page and exports once. */}
@@ -555,6 +662,7 @@ export default async function AdminProfilesPage({
           {selected && <input type="hidden" name="member" value={selected} />}
           {changeFilter && <input type="hidden" name="changes" value={changeFilter} />}
           {runnerParam && <input type="hidden" name="runner" value={runnerParam} />}
+          {carried.signup && <input type="hidden" name="signup" value={carried.signup} />}
           <div>
             <label htmlFor="q" className={LABEL}>
               Search {style.label} {noun}s
@@ -708,12 +816,19 @@ export default async function AdminProfilesPage({
                         label="Export accounts"
                       />
                     )}
-                    {runnerAppPasswords && (
-                      <ExportLink
-                        href={`${exportBase}&member=${selectedMember.discordUserId}&format=imap`}
-                        label="Export app passwords"
-                      />
-                    )}
+                    {runnerAppPasswords &&
+                      (pickMailboxFormat ? (
+                        <AppPasswordsExport
+                          href={`${exportBase}&member=${selectedMember.discordUserId}&format=imap`}
+                          siteKey={siteKey}
+                          label="Export app passwords"
+                        />
+                      ) : (
+                        <ExportLink
+                          href={`${exportBase}&member=${selectedMember.discordUserId}&format=imap`}
+                          label="Export app passwords"
+                        />
+                      ))}
                     {usesEmailCodes && (
                       <Link
                         href={`/admin/imap?member=${selectedMember.discordUserId}`}

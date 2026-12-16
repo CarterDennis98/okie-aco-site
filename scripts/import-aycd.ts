@@ -282,8 +282,10 @@ async function main() {
           ? { passwordEnc: encrypt(password, { entity: "vault_account", field: "password" }) }
           : {}),
       },
-      select: { id: true, profile: { select: { id: true, name: true } } },
+      select: { id: true, profiles: { select: { id: true, name: true } } },
     });
+    // At most one: neither retailer in BUNDLES lets profiles share a login.
+    const [onFile] = account.profiles;
 
     const fields = {
       siteKey: SITE,
@@ -320,14 +322,14 @@ async function main() {
       cardCvvEnc: encrypt(parsed.cardCvv, { entity: "vault_profile", field: "card_cvv" }),
     };
 
-    if (account.profile) {
+    if (onFile) {
       // The name is carried through on update, not just on create: these are the
       // operator's own exports, and a re-export after tidying "PKC 32-!5176" back to
       // "PKC 32" should land. Nothing else in the system keys off this name -- checkout
       // attribution goes through the separate `profiles` table -- so a rename is safe.
-      const renamed = account.profile.name !== parsed.sourceName;
+      const renamed = onFile.name !== parsed.sourceName;
       await prisma.vaultProfile.update({
-        where: { id: account.profile.id },
+        where: { id: onFile.id },
         data: {
           ...fields,
           name: parsed.sourceName,

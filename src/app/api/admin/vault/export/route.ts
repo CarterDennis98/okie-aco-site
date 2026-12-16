@@ -10,15 +10,23 @@ import {
   siteUsesProfiles,
 } from "@/lib/sites";
 import { loadMailboxCoverage, mailboxFor } from "@/db/queries/email-coverage";
+import { getSkusForProfiles } from "@/db/queries/products";
+import { skuListFor } from "@/lib/products/sku-lists";
 import { DEFAULT_ACCOUNT_FORMAT, isAccountFormat } from "@/lib/vault/account-format";
 import { toAccountList } from "@/lib/vault/aycd";
 import { profilesForBot, type BotScope } from "@/lib/vault/bot-split";
+import { providerForEmail } from "@/lib/vault/email-providers";
 import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { decrypt } from "@/lib/vault/crypto";
-import { aycdFile, fileResponse, hiddenFile } from "@/lib/vault/export-file";
+import { aycdFile, fileResponse, hiddenFile, makebotFile } from "@/lib/vault/export-file";
+import { toMakebotMailboxes } from "@/lib/vault/makebot";
 import {
+  DEFAULT_MAILBOX_FORMAT,
+  MAILBOX_FORMATS,
+  isMailboxFormat,
   isProfileFormat,
   profileFormatLabel,
+  siteMailboxFormats,
   siteProfileFormats,
 } from "@/lib/vault/profile-format";
 
@@ -36,6 +44,7 @@ import {
  *   /api/admin/vault/export?site=target&member=<id>      one member
  *   /api/admin/vault/export?site=target&member=<a>&member=<b>   several, one file
  *   /api/admin/vault/export?site=costco&format=hidden    Hidden AIO's profile CSV (Costco only)
+ *   /api/admin/vault/export?site=topps&format=makebot    Makebot's profile CSV (Topps only)
  *   /api/admin/vault/export?site=target&format=accounts  username:password list
  *   /api/admin/vault/export?site=target&format=accounts&sep=triple-colon   username:::password
  *   /api/admin/vault/export?site=target&format=accounts&sep=semicolon      username;password
@@ -44,6 +53,9 @@ import {
  *   /api/admin/vault/export?format=imap                  EVERY mailbox app password, CSV
  *   /api/admin/vault/export?format=imap&member=<id>      one member's, CSV
  *   /api/admin/vault/export?site=topps&format=imap       the mailboxes behind your share
+ *   /api/admin/vault/export?site=topps&format=imap&lines=makebot   host:port:email:password
+ *   /api/admin/vault/export?site=topps&signup=any        only profiles signed up for a posted SKU
+ *   /api/admin/vault/export?site=topps&signup=<id>       only those signed up for this one
  *
  * EVERY PROFILE FORMAT IS ONE RUNNER'S SHARE. An export is what gets loaded onto a bot, and
  * a file holding another runner's profiles puts them on two bots at once -- a member checking
@@ -100,11 +112,26 @@ import {
  * on the profile form. Split here for the same reason as the bot split. Refused on a
  * retailer with no membership to split by.
  *
+ * SIGN-UPS: on a retailer whose members sign up for what's being run (Topps Products), any of
+ * the three files can hold only who did -- `signup=any` for anything posted, or one posted
+ * SKU's id for that one. The same rule counts them on the pages, so a file holds exactly the
+ * number shown beside its button. Absent, everyone's, as everywhere. Refused where there are no
+ * sign-ups to go by, and for a SKU that isn't posted any more: a file of everyone under a name
+ * saying "signed up" is the failure this route exists to avoid.
+ *
  * PROFILE FORMAT: the same profiles, in whichever file the retailer's bot loads. AYCD's JSON
  * everywhere, and what no `format` means; Hidden AIO's CSV (`format=hidden`) where sites.ts
- * names a Hidden group to file the rows under, which is Costco alone. Asked for anywhere else,
- * it is refused rather than answered with AYCD's file under a .csv name. Every scope above
- * applies to both. See profile-format.ts.
+ * names a Hidden group to file the rows under, which is Costco alone; Makebot's CSV
+ * (`format=makebot`) where Makebot runs the retailer, which is Topps alone. Asked for anywhere
+ * else, each is refused rather than answered with AYCD's file under a .csv name. Every scope
+ * above applies to all of them. See profile-format.ts.
+ *
+ * MAILBOX LINES: the app passwords come as a CSV, or -- on Makebot's retailer -- as the lines
+ * Makebot takes them in (`lines=makebot`). That file is loaded onto one bot like a profile file
+ * is, so it is ONE RUNNER'S SHARE even for a full admin, whose CSV of a retailer is everyone's.
+ *
+ * ONE LINE PER LOGIN: profiles can share a login on Topps (profilesPerAccount in sites.ts), and
+ * the accounts list names it once.
  *
  * SEPARATOR: the accounts list is the same file for every bot except for what splits the
  * email from the password, and the team's bots don't agree on that -- so `sep` picks it.
@@ -162,10 +189,14 @@ export async function GET(request: Request) {
   const membershipSplit = url.searchParams.get("membership");
   // Null means `email:password`. See the separator note at the top.
   const separator = url.searchParams.get("sep");
+  // Null means everyone, signed up or not. See the sign-ups note at the top.
+  const signup = url.searchParams.get("signup");
+  // Null means the CSV. See the mailbox lines note at the top.
+  const mailboxLines = url.searchParams.get("lines");
 
   if (!["main", "backup", "all"].includes(bot))
     return new Response("Bad bot scope", { status: 400 });
-  // A file of profiles (AYCD's or Hidden's), or one of the two credential lists.
+  // A file of profiles (AYCD's, Hidden's or Makebot's), or one of the two credential lists.
   const profileFormat = isProfileFormat(format) ? format : null;
   if (!profileFormat && format !== "accounts" && format !== "imap")
     return new Response("Bad format", { status: 400 });
@@ -182,6 +213,22 @@ export async function GET(request: Request) {
     });
   }
   const accountFormat = separator ?? DEFAULT_ACCOUNT_FORMAT;
+  if (mailboxLines !== null && !isMailboxFormat(mailboxLines))
+    return new Response("Bad line format", { status: 400 });
+  if (mailboxLines !== null && format !== "imap") {
+    return new Response("A line format applies only to the app passwords (format=imap).", {
+      status: 400,
+    });
+  }
+  const mailboxFormat = mailboxLines ?? DEFAULT_MAILBOX_FORMAT;
+  // Refused where Makebot doesn't run, like its profile CSV below -- and with no retailer at
+  // all, where the file is every mailbox on record rather than anybody's bot's.
+  if (!siteMailboxFormats(siteKey).includes(mailboxFormat)) {
+    return new Response(
+      `${siteKey ? siteStyle(siteKey).label : "Every retailer's"} app passwords don't export as ${MAILBOX_FORMATS[mailboxFormat]}.`,
+      { status: 400 },
+    );
+  }
   // Refused rather than ignored: a file named "rlc" that held every profile would be
   // loaded as the RLC set. See the membership split at the top.
   const membership = siteMembership(siteKey);
@@ -199,6 +246,15 @@ export async function GET(request: Request) {
   if (profileFormat && !siteProfileFormats(siteKey).includes(profileFormat)) {
     return new Response(
       `${siteStyle(siteKey).label} profiles don't export as ${profileFormatLabel(profileFormat)}.`,
+      { status: 400 },
+    );
+  }
+
+  if (signup !== null && !skuListFor(siteKey)?.filesBySignup) {
+    return new Response(
+      siteKey
+        ? `${siteStyle(siteKey).label} exports aren't narrowed by SKU sign-ups.`
+        : "Sign-ups belong to a retailer — add its site.",
       { status: 400 },
     );
   }
@@ -266,11 +322,13 @@ export async function GET(request: Request) {
     });
   }
 
-  // One runner's share -- see the note at the top. A full admin's app passwords are the
-  // exception: they belong to no runner, and narrowing them would drop the mailboxes of every
-  // member whose profiles sit with somebody else. A RUNNER's are never the exception -- their
-  // file is the mailboxes behind their own profiles, and nothing else. See mayExport.
-  const runnerFilter = assigneeId && (format !== "imap" || !viewer.isAdmin) ? { assigneeId } : {};
+  // One runner's share -- see the note at the top. A full admin's app-password CSV is the
+  // exception: it belongs to no runner, and narrowing it would drop the mailboxes of every
+  // member whose profiles sit with somebody else. A RUNNER's is never the exception -- their
+  // file is the mailboxes behind their own profiles, and nothing else. See mayExport. Nor is
+  // Makebot's: that one is loaded onto a bot, so it's the share that bot runs.
+  const everyonesMailboxes = format === "imap" && mailboxFormat === "csv" && viewer.isAdmin;
+  const runnerFilter = assigneeId && !everyonesMailboxes ? { assigneeId } : {};
   // One half of the retailer's accounts, when a split was asked for. Only on profiles: no
   // login-only retailer has a membership to split by.
   const membershipFilter =
@@ -337,9 +395,32 @@ export async function GET(request: Request) {
     byMember.set(row.discordUserId, list);
   }
 
-  const selected: typeof rows = [];
-  for (const list of byMember.values()) selected.push(...profilesForBot(list, cap, bot));
-  selected.sort((a, b) => collator.compare(a.name, b.name));
+  const inShare: typeof rows = [];
+  for (const list of byMember.values()) inShare.push(...profilesForBot(list, cap, bot));
+  inShare.sort((a, b) => collator.compare(a.name, b.name));
+
+  // Then who signed up, by the rule the pages count them with (skusByProfile). After the bot
+  // split, so which bot a profile is on never depends on what else is posted.
+  let selected = inShare;
+  let signupLabel: string | null = null;
+  if (signup !== null) {
+    const { skus, catalog } = await getSkusForProfiles(siteKey, inShare);
+    const product = signup === "any" ? null : catalog.find((p) => p.id === signup);
+    if (product === undefined) {
+      return new Response("That SKU isn't posted any more. Reload the page.", { status: 400 });
+    }
+    selected = inShare.filter((row) => {
+      const wanted = skus.get(row.id) ?? [];
+      return product ? wanted.includes(product.sku) : wanted.length > 0;
+    });
+    // The product by name, kept to what a file name can hold.
+    const named = product?.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 48)
+      .replace(/^-+|-+$/g, "");
+    signupLabel = named || "signed-up";
+  }
 
   // Mailboxes, not profiles. Ten accounts forwarding into one inbox need that inbox's
   // app password once, so each account email resolves through the forwarding map and the
@@ -391,6 +472,10 @@ export async function GET(request: Request) {
     selectedByMember.set(row.discordUserId, list);
   }
 
+  // The logins behind these profiles: fewer than the profiles where some share one.
+  const loginsOf = (profiles: typeof selected) =>
+    new Set(profiles.map((profile) => profile.accountId)).size;
+
   // `accounts` is passed separately from `profiles` because on a login-only retailer the
   // two disagree: there are no profiles, and counting the file's credentials as 0 would
   // leave `vault_exports` claiming an empty export of the one thing that did leave.
@@ -435,7 +520,7 @@ export async function GET(request: Request) {
         targetDiscordId: discordUserId,
         ...countsFor(
           profiles,
-          loginOnly ? (loginsByMember.get(discordUserId)?.length ?? 0) : profiles.length,
+          loginOnly ? (loginsByMember.get(discordUserId)?.length ?? 0) : loginsOf(profiles),
           mailboxesByMember.get(discordUserId)?.size ?? 0,
         ),
       })),
@@ -448,7 +533,7 @@ export async function GET(request: Request) {
         format,
         scope: memberIds.length === 1 ? "member" : everyMailbox ? "all" : "site",
         targetDiscordId: memberIds[0] ?? null,
-        ...countsFor(selected, loginOnly ? logins.length : selected.length, mailboxes.size),
+        ...countsFor(selected, loginOnly ? logins.length : loginsOf(selected), mailboxes.size),
       },
     });
   }
@@ -460,7 +545,8 @@ export async function GET(request: Request) {
   // profiles can't be mistaken for the one to load onto your own bot. A covering runner's
   // whole-retailer file is everyone's, and says so.
   const runnerLabel =
-    format === "imap" || (runner === viewer.discordUserId && !wholeRetailer)
+    (format === "imap" && mailboxFormat === "csv") ||
+    (runner === viewer.discordUserId && !wholeRetailer)
       ? null
       : runner === EVERYONE || wholeRetailer
         ? "every-runner"
@@ -475,6 +561,8 @@ export async function GET(request: Request) {
     siteKey || (everyMailbox ? "all" : null),
     bot === "all" ? null : bot,
     membershipLabel,
+    // Which sign-ups, so a file of one SKU's can't be loaded as the whole drop's.
+    signupLabel,
     runnerLabel,
     scopeLabel,
     stamp,
@@ -489,6 +577,27 @@ export async function GET(request: Request) {
       where: { email: { in: [...mailboxes] } },
       orderBy: { email: "asc" },
     });
+
+    if (mailboxFormat === "makebot") {
+      const body = toMakebotMailboxes(
+        credentials.flatMap((credential) => {
+          const provider = providerForEmail(credential.email);
+          const host = credential.imapHost ?? provider?.imapHost;
+          // No server, no line Makebot could use.
+          if (!host) return [];
+          return {
+            host,
+            port: credential.imapPort ?? provider?.imapPort ?? 993,
+            email: credential.email,
+            password: decrypt(credential.appPasswordEnc, {
+              entity: "email_credential",
+              field: "app_password",
+            }),
+          };
+        }),
+      );
+      return fileResponse(body, `okie-imap-makebot-${suffix}.txt`, "text/plain; charset=utf-8");
+    }
 
     // Same column order as the Shikari export this data was imported from, so the file
     // drops straight back in without conversion.
@@ -518,16 +627,14 @@ export async function GET(request: Request) {
 
   if (format === "accounts") {
     // One shape from either table: a login-only retailer's accounts stand alone, and
-    // everywhere else they hang off the profile that was selected and split by bot. Only
-    // the login-only side can carry a security code, so the profile side pins it null
-    // rather than reaching for a column its rows do not select.
+    // everywhere else they hang off the profile that was selected and split by bot -- once
+    // each, where profiles share one. Only the login-only side can carry a security code, so
+    // the profile side pins it null rather than reaching for a column its rows do not select.
     const accounts = loginOnly
       ? logins
-      : selected.map((row) => ({
-          email: row.account.email,
-          passwordEnc: row.account.passwordEnc,
-          cardCvvEnc: null,
-        }));
+      : [...new Map(selected.map((row) => [row.accountId, row.account])).values()].map(
+          ({ email, passwordEnc }) => ({ email, passwordEnc, cardCvvEnc: null }),
+        );
 
     // Accounts with no password are skipped rather than emitted with a blank one: on a
     // guest-checkout retailer there is no login to hand a bot, and "email:" with nothing
@@ -564,6 +671,14 @@ export async function GET(request: Request) {
     return fileResponse(
       hiddenFile(selected, group),
       `okie-profiles-hidden-${suffix}.csv`,
+      "text/csv; charset=utf-8",
+    );
+  }
+
+  if (profileFormat === "makebot") {
+    return fileResponse(
+      makebotFile(selected),
+      `okie-profiles-makebot-${suffix}.csv`,
       "text/csv; charset=utf-8",
     );
   }

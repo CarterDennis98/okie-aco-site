@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/db/client";
 import { requireMember } from "@/lib/auth/guard";
-import { PKC_PRODUCTS_PATH } from "@/lib/products/pkc-input";
 import { MAX_QTY, defaultQtyFor } from "@/lib/products/qty";
+import { SKU_LISTS } from "@/lib/products/sku-lists";
 
 /**
  * A member picking which drop products they want to be run for, and how many of each.
@@ -93,9 +93,9 @@ export async function saveProductChoice(raw: unknown): Promise<ChoiceResult> {
     return { ok: false, error: "That didn't save. Try again." };
   }
 
-  // Pokémon Center's SKUs are switched on here too, from their own page.
+  // Pokémon Center's and Topps's SKUs are switched on here too, from their own pages.
   revalidatePath("/dashboard/products");
-  revalidatePath(PKC_PRODUCTS_PATH);
+  for (const list of Object.values(SKU_LISTS)) revalidatePath(list.path);
   return { ok: true };
 }
 

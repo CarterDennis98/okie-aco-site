@@ -473,7 +473,7 @@ export async function getMemberProfile(
 export async function getMemberLogins(
   discordUserId: string,
 ): Promise<{ siteKey: string; logins: VaultLoginSummary[] }[]> {
-  const profileless = { discordUserId, profile: { is: null } };
+  const profileless = { discordUserId, profiles: { none: {} } };
 
   const [rows, withoutCvv, withoutPassword, coverage, changes] = await Promise.all([
     prisma.vaultAccount.findMany({

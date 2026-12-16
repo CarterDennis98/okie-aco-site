@@ -4,15 +4,11 @@
  * the number, so it can't disagree with it.
  */
 import { describe, expect, it } from "vitest";
-import {
-  EMPTY_PKC_PRODUCT,
-  parsePkcProductInput,
-  pkcProductUrl,
-  pkcSku,
-} from "@/lib/products/pkc-input";
+import { parsePkcProductInput, pkcProductUrl, pkcSku } from "@/lib/products/pkc-input";
+import { EMPTY_SKU } from "@/lib/products/sku-input";
 
-const fields = (over: Partial<typeof EMPTY_PKC_PRODUCT> = {}) => ({
-  ...EMPTY_PKC_PRODUCT,
+const fields = (over: Partial<typeof EMPTY_SKU> = {}) => ({
+  ...EMPTY_SKU,
   sku: "10-10425-120",
   name: "Test Elite Trainer Box",
   setName: "Test Set",
@@ -80,7 +76,7 @@ describe("parsePkcProductInput", () => {
   });
 
   it("says the first thing wrong", () => {
-    const cases: [Partial<typeof EMPTY_PKC_PRODUCT>, string][] = [
+    const cases: [Partial<typeof EMPTY_SKU>, string][] = [
       [{ sku: " " }, "What's the SKU?"],
       [
         { sku: "https://www.target.com/p/x/-/A-1" },

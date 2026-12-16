@@ -9,6 +9,7 @@ import {
 } from "@/lib/vault/aycd-import";
 import { ACCOUNT_FORMAT_KEYS } from "@/lib/vault/account-format";
 import { toAccountList, toAycdProfile } from "@/lib/vault/aycd";
+import { cardSignature } from "@/lib/vault/card";
 
 /**
  * The round trip is the property that matters: whatever the admin export writes, the
@@ -204,6 +205,19 @@ describe("parseAycdExport", () => {
     expect(issues[0].problem).toMatch(/more than once/);
   });
 
+  it("takes the same email again with another card, where profiles share a login", () => {
+    const [one] = JSON.parse(exported());
+    const [another] = JSON.parse(exported({ cardNumber: "4242424242424242" }));
+    const { profiles, issues } = parseAycdExport(JSON.stringify([one, another, one]), {
+      sharedLogins: true,
+    });
+    expect(profiles.map((p) => p.cardLast4)).toEqual(["1111", "4242"]);
+    // The same card on it twice is still the same profile twice -- and is named by nothing of it.
+    expect(issues.map((issue) => [issue.position, issue.problem])).toEqual([
+      [3, "That email and card appear together more than once in this file."],
+    ]);
+  });
+
   it("warns rather than rejects on a card that fails Luhn", () => {
     const { profiles, issues } = parseAycdExport(exported({ cardNumber: "4111111111111112" }));
     expect(profiles).toHaveLength(1);
@@ -331,6 +345,9 @@ describe("planImport", () => {
     return { ...profiles[0], position };
   }
 
+  /** A profile already on an account, paying with some other card unless told which. */
+  const on = (id: string, card: string | null = "visa|0000|01|2030") => ({ id, card });
+
   const plan = (over: Partial<Parameters<typeof planImport>[0]> = {}) =>
     planImport({
       profiles: [parsedFor("new@example.com")],
@@ -395,7 +412,7 @@ describe("planImport", () => {
 
   it("updates in place when the address is already theirs", () => {
     const accounts: ExistingAccount[] = [
-      { id: "acc1", email: "new@example.com", discordUserId: "111", profileId: "prof1" },
+      { id: "acc1", email: "new@example.com", discordUserId: "111", profiles: [on("prof1")] },
     ];
     const result = plan({ accounts });
     expect(result.creates).toHaveLength(0);
@@ -406,7 +423,7 @@ describe("planImport", () => {
 
   it("refuses an address registered to somebody else", () => {
     const accounts: ExistingAccount[] = [
-      { id: "acc1", email: "new@example.com", discordUserId: "999", profileId: "prof1" },
+      { id: "acc1", email: "new@example.com", discordUserId: "999", profiles: [on("prof1")] },
     ];
     const result = plan({ accounts });
     expect(result.creates).toHaveLength(0);
@@ -422,7 +439,7 @@ describe("planImport", () => {
 
   it("reuses an account that exists without a profile, no login needed", () => {
     const accounts: ExistingAccount[] = [
-      { id: "acc1", email: "new@example.com", discordUserId: "111", profileId: null },
+      { id: "acc1", email: "new@example.com", discordUserId: "111", profiles: [] },
     ];
     const result = plan({ accounts, passwords: new Map() });
     expect(result.needPassword).toEqual([]);
@@ -444,9 +461,82 @@ describe("planImport", () => {
 
   it("drops a password supplied anyway where none is kept", () => {
     const accounts: ExistingAccount[] = [
-      { id: "acc1", email: "new@example.com", discordUserId: "111", profileId: "prof1" },
+      { id: "acc1", email: "new@example.com", discordUserId: "111", profiles: [on("prof1")] },
     ];
     expect(plan({ storesPassword: false }).creates[0].password).toBeNull();
     expect(plan({ accounts, storesPassword: false }).updates[0].password).toBeNull();
+  });
+
+  /** Topps: up to five cards on one account. See profilesPerAccount in sites.ts. */
+  describe("where profiles share a login", () => {
+    const EMAIL = "one@example.com";
+    const VISA = "4242424242424242";
+    const DEBIT = "4000056655665556";
+    const OTHER = "4111111111111111";
+
+    const row = (position: number, cardNumber: string): ParsedProfile => {
+      const { profiles } = parseAycdExport(exported({ email: EMAIL, cardNumber }));
+      return { ...profiles[0], position };
+    };
+    const card = (parsed: ParsedProfile) => cardSignature(parsed);
+    const account = (...profiles: ExistingAccount["profiles"]): ExistingAccount[] => [
+      { id: "acc1", email: EMAIL, discordUserId: "111", profiles },
+    ];
+    const shared = (over: Partial<Parameters<typeof planImport>[0]>) =>
+      plan({ login: { limit: 5, full: "full" }, passwords: new Map([[EMAIL, "pw"]]), ...over });
+
+    it("puts every card for a new email on one account, its password written once", () => {
+      const result = shared({ profiles: [row(1, VISA), row(2, DEBIT)] });
+      expect(result.creates.map((c) => [c.accountId, c.password, c.name])).toEqual([
+        [null, "pw", "shockereyes"],
+        [null, null, "shockereyes - 2"],
+      ]);
+    });
+
+    it("matches rows to the profiles on file by card, in whatever order they come", () => {
+      const result = shared({
+        accounts: account(on("visa", card(row(0, VISA))), on("debit", card(row(0, DEBIT)))),
+        profiles: [row(1, OTHER), row(2, DEBIT), row(3, VISA)],
+      });
+      expect(result.updates.map((u) => [u.parsed.position, u.profileId])).toEqual([
+        [2, "debit"],
+        [3, "visa"],
+      ]);
+      expect(result.creates.map((c) => [c.parsed.position, c.accountId])).toEqual([[1, "acc1"]]);
+    });
+
+    it("reads a changed card as the same profile when nothing else could be missing", () => {
+      // Two on file and two in the file, one of them matched: the other is the other.
+      const result = shared({
+        accounts: account(on("visa", card(row(0, VISA))), on("debit", card(row(0, DEBIT)))),
+        profiles: [row(1, OTHER), row(2, VISA)],
+      });
+      expect(result.creates).toEqual([]);
+      expect(result.updates.map((u) => [u.parsed.position, u.profileId])).toEqual([
+        [1, "debit"],
+        [2, "visa"],
+      ]);
+    });
+
+    it("adds a card it can't place rather than writing over one it might not mean", () => {
+      const result = shared({
+        accounts: account(on("visa", card(row(0, VISA))), on("debit", card(row(0, DEBIT)))),
+        profiles: [row(1, OTHER)],
+      });
+      expect(result.updates).toEqual([]);
+      expect(result.creates.map((c) => c.accountId)).toEqual(["acc1"]);
+    });
+
+    it("stops at the limit, counting the ones already there", () => {
+      const four = ["a", "b", "c", "d"].map((id) => on(id));
+      const result = shared({
+        accounts: account(...four),
+        profiles: [row(1, VISA), row(2, DEBIT)],
+      });
+      expect(result.creates.map((c) => c.parsed.position)).toEqual([1]);
+      expect(result.issues).toEqual([
+        { position: 2, name: "carter - 3", problem: "full", severity: "error" },
+      ]);
+    });
   });
 });

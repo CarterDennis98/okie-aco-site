@@ -12,12 +12,18 @@ import { carryEditsAfterSave } from "@/lib/marketplace/claim-refresh";
 import {
   isKnownSite,
   siteMembership,
+  siteProfilesPerAccount,
   siteStoresCardCvv,
   siteStoresPassword,
   siteStyle,
   siteUsesProfiles,
 } from "@/lib/sites";
-import { changedFields, recordBulkChange, recordChange } from "@/lib/vault/audit";
+import {
+  changedFields,
+  recordBulkChange,
+  recordChange,
+  type ChangeRecord,
+} from "@/lib/vault/audit";
 import { detectBrand, isPlausibleCvv, last4, normalizePan } from "@/lib/vault/card";
 import { moveCard, sealCard } from "@/lib/vault/card-secrets";
 import { encrypt } from "@/lib/vault/crypto";
@@ -26,6 +32,14 @@ import { planForwards, type ForwardSkip } from "@/lib/vault/forwarding";
 import { resolveMailProvider } from "@/lib/vault/email-mx";
 import { revealCredential, type RevealResult } from "@/lib/vault/reveal";
 import { testCredential, type ImapTestOutcome } from "@/lib/vault/imap-test";
+import {
+  dropEmptyLogins,
+  handover,
+  hasRoom,
+  holdLogins,
+  loginChanged,
+  moveWaitingEdits,
+} from "@/lib/vault/login-store";
 import {
   bool,
   nextProfileName,
@@ -36,6 +50,7 @@ import {
   text,
   validateProfileForm,
 } from "@/lib/vault/profile-input";
+import { loginFull } from "@/lib/vault/shared-login";
 
 /**
  * Every write to the vault.
@@ -214,8 +229,14 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
   const membership = siteMembership(siteKey);
   const hasMembership = membership ? bool(form, "hasMembership") : false;
 
-  // An existing profile, once it's saved: Marketplace claims copied from it take the edit too.
+  // How many profiles one login may carry here: one, except where several cards run on one
+  // account. See lib/vault/shared-login.ts.
+  const perLogin = siteProfilesPerAccount(siteKey);
+
+  // An existing profile, once it's saved: Marketplace claims copied from it take the edit too --
+  // and so do those copied from the profiles a changed login is shared with.
   let edited: string | null = null;
+  let editedWithIt: string[] = [];
 
   try {
     // Secrets are only ever written when supplied. Absent means unchanged. A saved card is
@@ -233,6 +254,9 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
             ...moveCard(savedCard, "saved_card", "vault_profile"),
           }
         : null;
+    const passwordEnc = password
+      ? encrypt(password, { entity: "vault_account", field: "password" })
+      : null;
 
     if (!profileId) {
       // --- create -----------------------------------------------------------
@@ -242,6 +266,9 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
       // took full profiles. "Finish" names one by id; typing its email into "Add profile"
       // finds the same row.
       //
+      // Where a login may carry several profiles, one of theirs with profiles on it already is
+      // JOINED the same way: this is the next card on that account.
+      //
       // This used to be an upsert with an empty `update`, which found such a login too --
       // and then silently kept its old password over the one just typed, and its membership
       // over the answer on this form.
@@ -250,24 +277,25 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
         ? // Both predicates, as everywhere: someone else's id reads as missing.
           await prisma.vaultAccount.findFirst({
             where: { id: loginId, discordUserId: viewer.discordUserId, siteKey },
-            select: LOGIN_TO_FINISH,
+            select: LOGIN_FOR_PROFILE,
           })
         : await prisma.vaultAccount.findUnique({
             where: { siteKey_email: { siteKey, email } },
-            select: LOGIN_TO_FINISH,
+            select: LOGIN_FOR_PROFILE,
           });
 
       if (loginId && !login) return { ok: false, error: "Login not found." };
       if (login && login.discordUserId !== viewer.discordUserId) {
         return { ok: false, error: "That account email is already in use." };
       }
-      if (login?.profile) {
-        // One account, one profile -- the rule the schema enforces. Named, so the member
-        // can go straight to the profile holding the address instead of hunting for it.
-        return {
-          ok: false,
-          error: `${login.profile.name} already uses that email on this retailer. Each profile needs its own.`,
-        };
+      if (login && login.profiles.length >= perLogin) {
+        return { ok: false, error: loginFull(siteKey, namesOf(login)) };
+      }
+      // "Finish" is for a login with nothing on it. This one was finished since the page was
+      // opened, and the email beside it on that form is still free to change -- which would
+      // rename the login under the profile it now has.
+      if (loginId && login && login.profiles.length > 0) {
+        return { ok: false, error: "That login already has a profile on it. Reload the page." };
       }
       // A login being finished under a NEW email: checked before the write, for the reason
       // the edit branch gives -- the unique index would refuse it anyway, as a generic error
@@ -275,14 +303,14 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
       if (login && email !== login.email) {
         const taken = await prisma.vaultAccount.findUnique({
           where: { siteKey_email: { siteKey, email } },
-          select: { discordUserId: true, profile: { select: { name: true } } },
+          select: LOGIN_FOR_PROFILE,
         });
         if (taken) {
           return {
             ok: false,
             error:
-              taken.discordUserId === viewer.discordUserId && taken.profile
-                ? `${taken.profile.name} already uses that email on this retailer. Each profile needs its own.`
+              taken.discordUserId === viewer.discordUserId && taken.profiles.length >= perLogin
+                ? loginFull(siteKey, namesOf(taken))
                 : "That account email is already in use.",
           };
         }
@@ -290,13 +318,8 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
 
       // Required unless there is one to reuse, and checked BEFORE anything is written. This
       // once sat after the account was created, so a create with no password left an orphan
-      // vault_account holding an encrypted empty string. Whether the login has one is a
-      // NULL filter, like every other "is a secret on file" -- the ciphertext stays put.
-      const reusesPassword =
-        login !== null &&
-        (await prisma.vaultAccount.count({ where: { id: login.id, passwordEnc: { not: null } } })) >
-          0;
-      if (storesPassword && !password && !reusesPassword) {
+      // vault_account holding an encrypted empty string.
+      if (storesPassword && !password && !(login && (await hasPassword(login.id)))) {
         return { ok: false, error: "Enter the retailer account password." };
       }
 
@@ -304,9 +327,6 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
       // keeps whoever already holds it.
       const assigneeId =
         login?.assigneeId ?? (await defaultAssignee(siteKey, viewer.discordUserId));
-      const passwordEnc = password
-        ? encrypt(password, { entity: "vault_account", field: "password" })
-        : null;
 
       // The name is GENERATED, never taken from the form. Members don't get to pick or
       // change it: the name is what ties a checkout back to a profile, and a free-text
@@ -327,7 +347,12 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
 
       // One transaction, so a profile that fails to save -- a name taken in the meantime --
       // leaves the login it was finishing exactly as it was.
-      const created = await prisma.$transaction(async (tx) => {
+      const added = await prisma.$transaction(async (tx) => {
+        if (login) {
+          await holdLogins(tx, [login.id]);
+          // Filled by another tab since it was read above.
+          if (!(await hasRoom(tx, siteKey, login.id))) return null;
+        }
         const account = login
           ? await tx.vaultAccount.update({
               where: { id: login.id },
@@ -354,7 +379,7 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
               select: { id: true },
             });
 
-        return tx.vaultProfile.create({
+        const created = await tx.vaultProfile.create({
           data: {
             ...fields,
             // Always present on a create: validateProfileForm demands a typed card unless a
@@ -371,9 +396,22 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
           },
           select: { id: true, name: true },
         });
-      });
 
-      await recordChange(
+        // A password typed here is the account's, so it is new for every profile already on it.
+        const others = passwordEnc
+          ? await loginChanged(tx, {
+              id: account.id,
+              except: [created.id],
+              at: new Date(),
+              by: viewer.discordUserId,
+            })
+          : [];
+        return { created, others };
+      });
+      if (!added) return { ok: false, error: loginFull(siteKey, login ? namesOf(login) : []) };
+      const { created, others } = added;
+
+      await recordSave(
         {
           actorDiscordId: viewer.discordUserId,
           ownerDiscordId: viewer.discordUserId,
@@ -384,9 +422,13 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
           assigneeId,
           // A finished login says so: its runner already holds the email and password, and
           // what they are loading is the address and card that turned it into a profile.
-          label: login ? `${created.name} (finished ${login.email})` : created.name,
+          label:
+            login && login.profiles.length === 0
+              ? `${created.name} (finished ${login.email})`
+              : created.name,
         },
         viewer.displayName,
+        { others, login: ["account password"] },
       );
     } else {
       // --- update -----------------------------------------------------------
@@ -396,32 +438,68 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
           id: true,
           name: true,
           accountId: true,
-          account: { select: { email: true, assigneeId: true, hasMembership: true } },
+          account: {
+            select: {
+              email: true,
+              assigneeId: true,
+              hasMembership: true,
+              _count: { select: { profiles: true } },
+            },
+          },
           ...ALL_PLAIN,
         },
       });
       if (!existing) return { ok: false, error: "Profile not found." };
+      const emailChanged = email !== existing.account.email;
 
-      // One email per retailer, checked BEFORE the write. The (siteKey, email) unique
-      // index already makes this impossible, but reaching it throws a constraint error
-      // that surfaces as the generic "couldn't save that" -- which does not tell the
-      // member the address is the problem, or which profile already holds it.
-      if (email !== existing.account.email) {
-        const taken = await prisma.vaultAccount.findUnique({
-          where: { siteKey_email: { siteKey, email } },
-          select: { discordUserId: true, profile: { select: { name: true } } },
-        });
-        if (taken) {
-          const mine = taken.discordUserId === viewer.discordUserId;
+      // One login per email on a retailer, so an email that's already on file is checked BEFORE
+      // the write. The (siteKey, email) unique index already makes a second one impossible, but
+      // reaching it throws a constraint error that surfaces as the generic "couldn't save that"
+      // -- which does not tell the member the address is the problem, or which profile already
+      // holds it.
+      //
+      // Where several profiles may share a login, the email of another of THEIRS isn't a problem
+      // at all: the profile moves onto it. That is how five spellings of one Gmail address, from
+      // when every Topps profile needed its own, become the one account they always were.
+      const taken = emailChanged
+        ? await prisma.vaultAccount.findUnique({
+            where: { siteKey_email: { siteKey, email } },
+            select: LOGIN_FOR_PROFILE,
+          })
+        : null;
+      if (taken) {
+        const mine = taken.discordUserId === viewer.discordUserId;
+        if (mine && taken.profiles.length >= perLogin) {
+          return { ok: false, error: loginFull(siteKey, namesOf(taken)) };
+        }
+        if (!mine || perLogin === 1) {
+          return { ok: false, error: "That account email is already in use." };
+        }
+        // Asked to rename the login for everyone on it, to an email another of theirs has. Only a
+        // page drawn before that one was added asks for it, and moving this profile alone would be
+        // half of what was asked.
+        if (bool(form, "emailForAll")) {
           return {
             ok: false,
-            error:
-              mine && taken.profile
-                ? `${taken.profile.name} already uses that email on this retailer. Each profile needs its own.`
-                : "That account email is already in use.",
+            error: `You already have a ${siteStyle(siteKey).label} login for that email. Reload the page.`,
           };
         }
       }
+
+      // A new email on a login this profile shares. An edit reaches the profile it was made on and
+      // no other, so by default the profile leaves for an account of its own; renaming the account
+      // for everyone on it is asked for by name (`emailForAll`). A login it has to itself is
+      // simply renamed, as ever.
+      const leaves =
+        emailChanged &&
+        !taken &&
+        existing.account._count.profiles > 1 &&
+        !bool(form, "emailForAll");
+      if (storesPassword && !password && (leaves || (taken && !(await hasPassword(taken.id))))) {
+        return { ok: false, error: "Enter the password for that account." };
+      }
+      // Where it ends up: on their other login, with whoever runs that one, or still on this one.
+      const assigneeId = taken?.assigneeId ?? existing.account.assigneeId;
 
       // Named in the change the runner sees, because it moves the profile from one of the
       // retailer's two exports to the other -- see membership in sites.ts.
@@ -430,7 +508,7 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
       const changed = changedFields(existing as Record<string, unknown>, fields);
       if (pan || savedCard) changed.push("card");
       if (password) changed.push("account password");
-      if (email !== existing.account.email) changed.push("account email");
+      if (emailChanged) changed.push("account email");
       if (membership && membershipChanged) changed.push(`${membership.short} membership`);
 
       // A real change is the member acting on whatever failed: its failed checkouts stop
@@ -440,41 +518,74 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
       // three failures in a row are red for, and an error left as it was stays an error.
       const changedAt = changed.length ? new Date() : null;
 
-      // `fields` carries no name, so the existing one -- and its key -- are untouched.
-      // Renaming is not offered at all; see the create branch for why.
-      await prisma.$transaction([
-        prisma.vaultProfile.update({
-          where: { id: existing.id },
+      // What changes on the login itself, and so on every profile it carries. A login made for
+      // this profile alone is written whole instead.
+      const onLogin = {
+        ...(emailChanged && !taken ? { email } : {}),
+        ...(passwordEnc ? { passwordEnc } : {}),
+        ...(membershipChanged ? { hasMembership } : {}),
+      };
+
+      const others = await prisma.$transaction(async (tx) => {
+        await holdLogins(tx, [existing.accountId, ...(taken ? [taken.id] : [])]);
+        // Filled by another tab since it was read above.
+        if (taken && !(await hasRoom(tx, siteKey, taken.id))) return null;
+
+        const accountId = leaves
+          ? (
+              await tx.vaultAccount.create({
+                data: {
+                  siteKey,
+                  email,
+                  discordUserId: viewer.discordUserId,
+                  passwordEnc,
+                  hasMembership,
+                  assigneeId,
+                },
+                select: { id: true },
+              })
+            ).id
+          : (taken?.id ?? existing.accountId);
+
+        // `fields` carries no name, so the existing one -- and its key -- are untouched.
+        // Renaming is not offered at all; see the create branch for why.
+        await tx.vaultProfile.update({
+          // Still on the login it was read on: moved off it by another tab, this save would go on
+          // to rename a login it no longer has anything to do with.
+          where: { id: existing.id, accountId: existing.accountId },
           data: {
             ...fields,
             ...(cardSecrets ?? {}),
+            accountId,
             updatedBy: viewer.discordUserId,
             ...(changedAt ? { failuresClearedAt: changedAt } : {}),
           },
-        }),
-        ...(changedAt
-          ? [
-              clearFailures([existing.id], changedAt),
-              clearProfileErrors([existing.id], changedAt, viewer.discordUserId),
-            ]
-          : []),
-      ]);
-
-      if (password || email !== existing.account.email || membershipChanged) {
-        await prisma.vaultAccount.update({
-          where: { id: existing.accountId },
-          data: {
-            ...(email !== existing.account.email ? { email } : {}),
-            ...(password
-              ? { passwordEnc: encrypt(password, { entity: "vault_account", field: "password" }) }
-              : {}),
-            ...(membershipChanged ? { hasMembership } : {}),
-          },
         });
-      }
+        if (changedAt) {
+          await clearFailures([existing.id], changedAt, tx);
+          await clearProfileErrors([existing.id], changedAt, viewer.discordUserId, tx);
+        }
+        if (assigneeId !== existing.account.assigneeId) {
+          await moveWaitingEdits({ loginIds: [], profileIds: [existing.id] }, assigneeId, tx);
+        }
+
+        // The login it left, if it was the last one on it: a dot-trick spelling of the account it
+        // has just joined has no reason to stay in the accounts file.
+        if (accountId !== existing.accountId) await dropEmptyLogins(tx, [existing.accountId]);
+
+        if (leaves || Object.keys(onLogin).length === 0) return [];
+        await tx.vaultAccount.update({ where: { id: accountId }, data: onLogin });
+        return loginChanged(tx, {
+          id: accountId,
+          except: [existing.id],
+          at: changedAt ?? new Date(),
+          by: viewer.discordUserId,
+        });
+      });
+      if (!others) return { ok: false, error: loginFull(siteKey, taken ? namesOf(taken) : []) };
 
       if (changed.length) {
-        await recordChange(
+        await recordSave(
           {
             actorDiscordId: viewer.discordUserId,
             ownerDiscordId: viewer.discordUserId,
@@ -482,14 +593,23 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
             entityId: existing.id,
             action: VaultAction.UPDATE,
             siteKey,
-            assigneeId: existing.account.assigneeId,
+            assigneeId,
             label: existing.name,
             fields: changed,
           },
           viewer.displayName,
+          {
+            others,
+            login: [
+              ...("email" in onLogin ? ["account email"] : []),
+              ...("passwordEnc" in onLogin ? ["account password"] : []),
+            ],
+            from: existing.account.assigneeId,
+          },
         );
       }
       edited = existing.id;
+      editedWithIt = others.map((profile) => profile.id);
     }
   } catch (error) {
     // Never surface the raw error: it can echo the submitted row back to the browser.
@@ -503,6 +623,11 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
     await carryEditsAfterSave(viewer, [{ profileId: edited }], {
       cardReplaced: Boolean(pan || savedCard),
     });
+    // Apart from it, because these took the login's new email and no new card.
+    await carryEditsAfterSave(
+      viewer,
+      editedWithIt.map((profileId) => ({ profileId })),
+    );
   }
 
   revalidatePath("/dashboard/profiles");
@@ -510,16 +635,71 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
 }
 
 /**
- * What `saveProfile` reads of a login it might finish into a profile. No ciphertext: whether
- * one has a password is asked of the database separately, with a NULL filter.
+ * What `saveProfile` reads of a login it might put the profile on. No ciphertext: whether one has
+ * a password is asked of the database separately, by hasPassword.
  */
-const LOGIN_TO_FINISH = {
+const LOGIN_FOR_PROFILE = {
   id: true,
   email: true,
   discordUserId: true,
   assigneeId: true,
-  profile: { select: { name: true } },
+  profiles: { select: { name: true }, orderBy: { name: "asc" } },
 } as const;
+
+const namesOf = (login: { profiles: { name: string }[] }) => login.profiles.map((p) => p.name);
+
+/** Whether a login has a password on file: a NULL filter, so the ciphertext stays put. */
+async function hasPassword(loginId: string): Promise<boolean> {
+  const count = await prisma.vaultAccount.count({
+    where: { id: loginId, passwordEnc: { not: null } },
+  });
+  return count > 0;
+}
+
+/**
+ * Record one profile's save, with whatever it changed beyond that profile, and notify once.
+ *
+ * `others` are the profiles sharing a login this save changed: each is a change of its own, since
+ * the bot has to load each again, and `login` says which of the login's columns they were. `from`
+ * is the runner the profile was with -- a profile moved onto a login another runner holds goes to
+ * their bot, and is recorded the way a full admin's move is (assign-actions.ts), so the old runner
+ * is told to take it off.
+ */
+async function recordSave(
+  change: ChangeRecord,
+  actorName: string,
+  {
+    others,
+    login,
+    from,
+  }: { others: { id: string; name: string }[]; login: string[]; from?: string },
+): Promise<void> {
+  const to = change.assigneeId;
+  const move = from && to && from !== to ? handover(change, from, to) : [];
+  if (others.length === 0 && move.length === 0) return recordChange(change, actorName);
+
+  const shared = others.map((profile) => ({
+    ...change,
+    entityId: profile.id,
+    action: VaultAction.UPDATE,
+    label: profile.name,
+    fields: login,
+  }));
+  const did = [
+    `${change.action === VaultAction.CREATE ? "added" : "updated"} ${change.siteKey} profile \`${change.label}\``,
+    ...(shared.length > 0
+      ? [`changed the login it shares with ${shared.length} other${shared.length === 1 ? "" : "s"}`]
+      : []),
+    ...(move.length > 0 ? ["moved it to a login another runner holds"] : []),
+  ];
+  await recordBulkChange(
+    [change, ...shared, ...move],
+    actorName,
+    did.join(" and "),
+    // Each name once, and one instant for the lot, which is how the queue reads a move.
+    { listed: [change, ...shared], at: new Date() },
+  );
+}
 
 /** The plain columns compared for the audit diff. Secrets are excluded by construction. */
 const ALL_PLAIN = {
@@ -673,12 +853,14 @@ export async function deleteProfiles(form: FormData): Promise<ActionResult & { r
   });
   if (profiles.length === 0) return { ok: false, error: "Not found." };
 
-  // The accounts go with them: one account serves exactly one profile, so leaving them
-  // behind would strand logins nobody can see or reach.
-  await prisma.$transaction([
-    prisma.vaultProfile.deleteMany({ where: { id: { in: profiles.map((p) => p.id) } } }),
-    prisma.vaultAccount.deleteMany({ where: { id: { in: profiles.map((p) => p.accountId) } } }),
-  ]);
+  // Their logins go with them, unless another profile still signs in with one: a login left
+  // behind by its last profile is one nobody can see or reach.
+  const loginIds = [...new Set(profiles.map((p) => p.accountId))];
+  await prisma.$transaction(async (tx) => {
+    await holdLogins(tx, loginIds);
+    await tx.vaultProfile.deleteMany({ where: { id: { in: profiles.map((p) => p.id) } } });
+    await dropEmptyLogins(tx, loginIds);
+  });
 
   await recordBulkChange(
     profiles.map((profile) => ({
@@ -873,7 +1055,7 @@ async function loginTarget(
       id: loginId,
       discordUserId,
       siteKey,
-      ...(takesProfiles ? { profile: { is: null } } : {}),
+      ...(takesProfiles ? { profiles: { none: {} } } : {}),
     },
     select: { id: true, email: true, active: true, assigneeId: true },
   });

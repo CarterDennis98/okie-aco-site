@@ -670,14 +670,18 @@ model VaultAccount {
   id      String @id @default(uuid())
   siteKey String @map("site_key")
 
-  // The retailer login. Also the profile's email: the 1:1 rule members asked for is
-  // enforced structurally by this unique plus VaultProfile.accountId being unique,
-  // rather than by a check that could drift.
+  // The retailer login. Also the email of every profile on it, so the two can't come apart.
+  // One row per address per retailer, by the unique below -- a login belongs to one member.
+  //
+  // How many PROFILES share it is the retailer's rule (profilesPerAccount in sites.ts): one
+  // everywhere but Topps, where a member runs up to five cards on one account, at one address.
+  // The database holds the one (VaultProfile's partial unique on accountId); the five is
+  // counted under a lock on this row as a profile is added (lib/vault/login-store.ts).
   email String
 
   // Nullable: some retailers need no login at all. Pokémon Center checks out as a guest
   // against the email on the profile, so an account row there exists to carry the
-  // address and hold the 1:1 link, not a password. Null means "no login", never
+  // address, not a password. Null means "no login", never
   // "password unknown" -- a site that needs one and lacks it shows as missing in admin.
   passwordEnc String? @map("password_enc")
 
@@ -708,13 +712,14 @@ model VaultAccount {
   active        Boolean @default(true)
   note          String?
 
-  // The runner this login -- and the profile behind it, when there is one -- is assigned
-  // to: the one whose export it goes out in, whose queue its changes land in, and the only
+  // The runner this login -- and the profiles on it, when there are any -- is assigned to:
+  // the one whose export it goes out in, whose queue its changes land in, and the only
   // runner who can see it at all. Chosen when the row is created (see defaultAssignee) and
   // moved only by a full admin.
   //
-  // On the ACCOUNT rather than the profile so one column covers both shapes: a profile is
-  // 1:1 with its account, and a login-only retailer's account has no profile to hold it.
+  // On the ACCOUNT rather than the profile so one column covers every shape: a login-only
+  // retailer's account has no profile to hold it, and profiles sharing a login have to be on
+  // one bot, since it can only be signed in to from one.
   //
   // A plain Discord id, not a relation -- the same call `pas_bills.payee_id` makes. A runner
   // can be assigned members before they have ever signed in, and a foreign key would turn
@@ -724,10 +729,10 @@ model VaultAccount {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  member  DiscordMember @relation(fields: [discordUserId], references: [discordUserId])
-  profile VaultProfile?
+  member   DiscordMember  @relation(fields: [discordUserId], references: [discordUserId])
+  // None yet (11 in the original import had none), one, or on Topps up to five.
+  profiles VaultProfile[]
 
-  // An account may exist with no profile yet -- 11 do in the current export.
   @@unique([siteKey, email])
   @@index([discordUserId, siteKey])
   // One runner's slice of a retailer: their roster, their export, their site counts.
@@ -754,7 +759,9 @@ model VaultProfile {
   // Per-site enable/disable, so a member can park a profile without deleting it.
   active Boolean @default(true)
 
-  accountId String @unique @map("account_id")
+  // The login it signs in with, and the only place its email is kept. See VaultAccount.email
+  // for how many profiles may share one.
+  accountId String @map("account_id")
 
   firstName String  @map("first_name")
   lastName  String  @map("last_name")
@@ -823,9 +830,15 @@ model VaultProfile {
   errors            VaultProfileError[]
 
   @@unique([siteKey, name])
+  // One profile per login, held by the database, everywhere but Topps -- the one retailer whose
+  // members run several cards on one account. A retailer joining it in sites.ts
+  // (profilesPerAccount) needs a migration adding it here too. Partial, so findUnique can't use
+  // it: a profile is looked up by its id, or through its login's `profiles`.
+  @@unique([accountId], map: "vault_profiles_one_per_account_key", where: raw("site_key <> 'topps'"))
   @@index([discordUserId, siteKey])
   @@index([profileKey])
   @@index([siteKey, active])
+  @@index([accountId])
   @@map("vault_profiles")
 }
 
@@ -1177,16 +1190,20 @@ model VaultReveal {
 
 model DropProduct {
   id      String @id @default(uuid())
-  // The retailer it runs on. Only Target today, but the key keeps a second retailer from
-  // needing a second table.
+  // The retailer it runs on: Target, Pokémon Center or Topps. See lib/products/sku-lists.ts for
+  // what the last two do differently.
   siteKey String @map("site_key")
 
   // What groups it on the page, e.g. "Mega Evolution — Phantasmal Flames". Free text: a set
-  // is just the products that share one, so there is nothing to create first.
-  setName String @map("set_name")
+  // is just the products that share one, so there is nothing to create first. "" on a Topps
+  // product posted without one.
+  setName String  @map("set_name")
   name    String
-  url     String
-  // The retailer's own product id -- Target's TCIN. What the bot's tasks actually watch.
+  // The product's page. Null only on Topps, whose pages are often not up until the drop is.
+  url     String?
+  // The retailer's own product id -- Target's TCIN, Pokémon Center's item number. What the bot's
+  // tasks actually watch. Topps has none: there it's the link's handle, or one made from the
+  // name, which only keeps the same product from being posted twice (topps-input.ts).
   sku     String
 
   // Retail price, shown to members deciding what they want. Never a fee: fees live on Item.

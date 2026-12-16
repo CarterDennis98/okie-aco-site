@@ -2,7 +2,12 @@
 
 import { useActionState, useState } from "react";
 import { importProfileFile, type ImportResult } from "@/lib/vault/import-actions";
-import { siteImportsValor, siteStoresPassword, siteStyle } from "@/lib/sites";
+import {
+  siteImportsValor,
+  siteProfilesPerAccount,
+  siteStoresPassword,
+  siteStyle,
+} from "@/lib/sites";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
@@ -57,6 +62,7 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
   // Offered until a retailer is picked, as it always was; hidden once one that keeps no
   // password is.
   const wantsLogins = !site || siteStoresPassword(site);
+  const perLogin = siteProfilesPerAccount(site);
 
   return (
     <section className="mt-12">
@@ -124,6 +130,9 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
                 {siteImportsValor(site)
                   ? "AYCD’s profile export, or Valor’s own — either works as it is."
                   : "The profile export from AYCD Toolbox."}
+                {/* The intro's "matched by email" is the rule everywhere else. */}
+                {perLogin > 1 &&
+                  ` One email can be on up to ${perLogin} ${siteStyle(site).label} profiles with a different card on each, so these are matched by email and card.`}
               </p>
             </div>
 

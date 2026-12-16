@@ -14,6 +14,10 @@
  *   HIDDEN         Costco's profiles as Hidden AIO's CSV: the runner's own share, decrypted,
  *                  filed under Hidden's Costco group, and recorded as the profile export it
  *                  is. Refused on any retailer Hidden doesn't run.
+ *   A TOPPS DROP   the profiles, the logins and the mailboxes of whoever signed up for what's
+ *                  posted, and nobody else's, in the files Makebot loads -- with a login that
+ *                  several profiles share listed once, and even a full admin's Makebot
+ *                  mailboxes kept to one runner's share.
  *
  * The one thing faked is who is asking: requireAnyAdmin reads a session cookie that cannot
  * exist outside a request. Everything after that -- the scope, the profiles, the forwarding
@@ -25,6 +29,7 @@ import { prisma } from "@/db/client";
 import { ALL_SITES, type AdminSites } from "@/lib/auth/admin-scope";
 import { encrypt } from "@/lib/vault/crypto";
 import { HIDDEN_HEADER } from "@/lib/vault/hidden";
+import { MAKEBOT_HEADER } from "@/lib/vault/makebot";
 
 type FakeViewer = {
   discordUserId: string;
@@ -51,8 +56,12 @@ const OTHER_RUNNER = "999900000000000232";
 const CR_RUNNER = "999900000000000233";
 const MATTEL_RUNNER = "999900000000000234";
 const COSTCO_RUNNER = "999900000000000235";
+const DROP_RUNNER = "999900000000000236";
 const MEMBER_A = "999900000000000211";
 const MEMBER_B = "999900000000000212";
+// A Topps drop's two: one signs up, one doesn't.
+const SIGNED_UP = "999900000000000213";
+const NOT_SIGNED_UP = "999900000000000214";
 
 const PREFIX = "export-spec-";
 const A_MAILBOX = `${PREFIX}a@example.com`;
@@ -77,6 +86,11 @@ const mattelRunner: FakeViewer = {
 const costcoRunner: FakeViewer = {
   discordUserId: COSTCO_RUNNER,
   adminSites: ["costco"],
+  isAdmin: false,
+};
+const dropRunner: FakeViewer = {
+  discordUserId: DROP_RUNNER,
+  adminSites: ["topps"],
   isAdmin: false,
 };
 
@@ -123,21 +137,30 @@ async function profile(
     site = SITE,
     hasMembership = false,
     password,
-  }: { site?: string; hasMembership?: boolean; password?: string } = {},
+    sharing,
+  }: {
+    site?: string;
+    hasMembership?: boolean;
+    password?: string;
+    /** A login already made, for another profile on it. */
+    sharing?: { accountId: string };
+  } = {},
 ) {
-  const account = await prisma.vaultAccount.create({
-    data: {
-      siteKey: site,
-      email,
-      discordUserId: owner,
-      assigneeId: assignee,
-      hasMembership,
-      passwordEnc: password
-        ? encrypt(password, { entity: "vault_account", field: "password" })
-        : undefined,
-    },
-  });
-  await prisma.vaultProfile.create({
+  const account = sharing
+    ? { id: sharing.accountId }
+    : await prisma.vaultAccount.create({
+        data: {
+          siteKey: site,
+          email,
+          discordUserId: owner,
+          assigneeId: assignee,
+          hasMembership,
+          passwordEnc: password
+            ? encrypt(password, { entity: "vault_account", field: "password" })
+            : undefined,
+        },
+      });
+  return prisma.vaultProfile.create({
     data: {
       siteKey: site,
       discordUserId: owner,
@@ -157,6 +180,7 @@ async function profile(
       cardNumberEnc: encrypt("4242424242424242", { entity: "vault_profile", field: "card_number" }),
       cardCvvEnc: encrypt("123", { entity: "vault_profile", field: "card_cvv" }),
     },
+    select: { id: true, accountId: true },
   });
 }
 
@@ -570,15 +594,198 @@ describe.skipIf(!canRun)("exports for a runner", () => {
   });
 });
 
+/**
+ * One Topps drop, as CrispHeinz runs it: SKUs posted, some members signed up for them, and three
+ * files out -- the profiles and the mailboxes in Makebot's own forms, and the logins as always.
+ */
+describe.skipIf(!canRun)("a Topps drop", () => {
+  const C_LOGIN = `${PREFIX}drop-c@example.com`;
+  const C_SECOND = `${PREFIX}drop-c2@example.com`;
+  const D_LOGIN = `${PREFIX}drop-d@example.com`;
+  let mega = "";
+  let blaster = "";
+  let retired = "";
+
+  const product = async (name: string, active = true) =>
+    (
+      await prisma.dropProduct.create({
+        data: {
+          siteKey: SITE,
+          setName: "",
+          name: `${PREFIX}${name}`,
+          sku: `${PREFIX}${name}`.toLowerCase().replaceAll(" ", "-"),
+          active,
+          createdBy: DROP_RUNNER,
+        },
+        select: { id: true },
+      })
+    ).id;
+
+  beforeAll(async () => {
+    await cleanup();
+    await prisma.discordMember.createMany({
+      data: [SIGNED_UP, NOT_SIGNED_UP].map((discordUserId) => ({
+        discordUserId,
+        username: `export-spec-${discordUserId.slice(-3)}`,
+        roles: [],
+      })),
+    });
+    // Three cards on one login, as up to five may be here, and one more on a login of its own.
+    const c1 = await profile(SIGNED_UP, DROP_RUNNER, "c1", C_LOGIN, { password: "pw-c" });
+    const c2 = await profile(SIGNED_UP, DROP_RUNNER, "c2", C_LOGIN, { sharing: c1 });
+    await profile(SIGNED_UP, DROP_RUNNER, "c3", C_LOGIN, { sharing: c1 });
+    const c4 = await profile(SIGNED_UP, DROP_RUNNER, "c4", C_SECOND, { password: "pw-c2" });
+    await profile(NOT_SIGNED_UP, DROP_RUNNER, "d1", D_LOGIN, { password: "pw-d" });
+    await credential(SIGNED_UP, C_LOGIN, "cccc cccc cccc cccc");
+    await credential(SIGNED_UP, C_SECOND, "eeee eeee eeee eeee");
+    await credential(NOT_SIGNED_UP, D_LOGIN, "dddd dddd dddd dddd");
+
+    mega = await product("Mega Box");
+    blaster = await product("Blaster");
+    retired = await product("Retired", false);
+    const signUp = (productId: string, profileIds: string[]) =>
+      prisma.productSelection.create({
+        data: {
+          discordUserId: SIGNED_UP,
+          productId,
+          allProfiles: false,
+          profiles: { create: profileIds.map((profileId) => ({ profileId })) },
+        },
+      });
+    await signUp(mega, [c1.id, c2.id]);
+    await signUp(blaster, [c4.id]);
+    await signUp(retired, [c1.id]);
+  });
+
+  afterAll(cleanup);
+
+  /** This test's rows in a Makebot CSV, each as column name -> value. */
+  const rowsIn = (csv: string) =>
+    csv
+      .split("\n")
+      .slice(1)
+      .filter((line) => line.startsWith(PREFIX))
+      .map((line) => {
+        const cells = line.split(",");
+        return Object.fromEntries(MAKEBOT_HEADER.map((column, i) => [column, cells[i]]));
+      });
+  const names = (csv: string) => rowsIn(csv).map((row) => row.profileName.slice(PREFIX.length));
+
+  it("writes Makebot's CSV of whoever signed up for anything posted, decrypted", async () => {
+    const { status, body, filename, contentType } = await exportAs(
+      dropRunner,
+      `site=${SITE}&bot=all&format=makebot&signup=any`,
+    );
+    expect(status).toBe(200);
+    expect(contentType).toBe("text/csv; charset=utf-8");
+    expect(filename).toMatch(/^okie-profiles-makebot-topps-signed-up-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(body.split("\n")[0]).toBe(MAKEBOT_HEADER.join(","));
+    // c3 was left out of the sign-up, d1's owner never signed up, and what's retired doesn't count.
+    expect(names(body)).toEqual(["c1", "c2", "c4"]);
+    expect(rowsIn(body)[1]).toMatchObject({
+      email: C_LOGIN,
+      state: "OK",
+      country: "US",
+      ccNumber: "4242424242424242",
+      ccMonth: "12",
+      ccYear: "30",
+      cvv: "123",
+    });
+  });
+
+  it("narrows to one SKU, named for it, and to everyone with no sign-up asked for", async () => {
+    const one = await exportAs(dropRunner, `site=${SITE}&bot=all&format=makebot&signup=${mega}`);
+    expect(names(one.body)).toEqual(["c1", "c2"]);
+    expect(one.filename).toMatch(/^okie-profiles-makebot-topps-export-spec-mega-box-\d{4}-/);
+
+    const all = await exportAs(dropRunner, `site=${SITE}&bot=all&format=makebot`);
+    expect(names(all.body)).toEqual(["c1", "c2", "c3", "c4", "d1"]);
+    expect(all.filename).toMatch(/^okie-profiles-makebot-topps-\d{4}-/);
+  });
+
+  it("lists each login once, however many profiles share it, and records that many", async () => {
+    await prisma.vaultExport.deleteMany({ where: { actorDiscordId: DROP_RUNNER } });
+    const { body, filename } = await exportAs(
+      dropRunner,
+      `site=${SITE}&format=accounts&signup=any`,
+    );
+    expect(body.split("\n").sort()).toEqual([`${C_SECOND}:pw-c2`, `${C_LOGIN}:pw-c`].sort());
+    expect(filename).toMatch(/^okie-accounts-topps-signed-up-/);
+    expect(
+      await prisma.vaultExport.findMany({ where: { actorDiscordId: DROP_RUNNER } }),
+    ).toMatchObject([{ siteKey: SITE, format: "accounts", scope: "site", accountCount: 2 }]);
+  });
+
+  it("writes the mailboxes of whoever signed up as Makebot's lines, and nobody else's", async () => {
+    const { status, body, filename, contentType } = await exportAs(
+      dropRunner,
+      `site=${SITE}&format=imap&lines=makebot&signup=${mega}`,
+    );
+    expect(status).toBe(200);
+    expect(contentType).toBe("text/plain; charset=utf-8");
+    expect(filename).toMatch(/^okie-imap-makebot-topps-export-spec-mega-box-.*\.txt$/);
+    expect(body).toBe(`imap.gmail.com:993:${C_LOGIN}:cccccccccccccccc\n`);
+    // The CSV narrows the same way, in the form it always had.
+    const csv = await exportAs(dropRunner, `site=${SITE}&format=imap&signup=${blaster}`);
+    expect(mailboxesIn(csv.body)).toEqual([C_SECOND]);
+  });
+
+  it("keeps a full admin's Makebot mailboxes to the share on screen, unlike their CSV", async () => {
+    const lines = (body: string) => body.split("\n").filter((line) => line.includes(PREFIX));
+    const mine = await exportAs(operator, `site=${SITE}&format=imap&lines=makebot`);
+    expect(lines(mine.body)).toEqual([]);
+    const theirs = await exportAs(
+      operator,
+      `site=${SITE}&format=imap&lines=makebot&runner=${DROP_RUNNER}`,
+    );
+    expect(lines(theirs.body)).toHaveLength(3);
+    expect(theirs.filename).toContain(`runner-${DROP_RUNNER}`);
+    const csv = await exportAs(operator, `site=${SITE}&format=imap`);
+    expect(mailboxesIn(csv.body)).toEqual([C_SECOND, C_LOGIN, D_LOGIN].sort());
+  });
+
+  it("refuses a SKU that isn't posted, and sign-ups where there are none to go by", async () => {
+    for (const id of [retired, "0b6f0f0c-6b7c-4a53-9a53-00000000dead", "", "everyone"]) {
+      const { status, body } = await exportAs(
+        dropRunner,
+        `site=${SITE}&format=accounts&signup=${id}`,
+      );
+      expect(status, id).toBe(400);
+      expect(body).toBe("That SKU isn't posted any more. Reload the page.");
+    }
+    const target = await exportAs(operator, "site=target&bot=all&signup=any");
+    expect(target.status).toBe(400);
+    expect(target.body).toBe("Target exports aren't narrowed by SKU sign-ups.");
+    expect((await exportAs(operator, "format=imap&signup=any")).status).toBe(400);
+  });
+
+  it("refuses Makebot's files on a retailer it doesn't run, and lines on any other file", async () => {
+    const costco = await exportAs(costcoRunner, "site=costco&bot=all&format=makebot");
+    expect(costco.status).toBe(400);
+    expect(costco.body).toBe("Costco profiles don't export as Makebot.");
+    const target = await exportAs(operator, "site=target&format=imap&lines=makebot");
+    expect(target.status).toBe(400);
+    expect(target.body).toBe("Target app passwords don't export as Makebot.");
+    for (const query of [
+      "format=imap&lines=makebot",
+      `site=${SITE}&format=imap&lines=json`,
+      `site=${SITE}&format=accounts&lines=makebot`,
+      `site=${SITE}&bot=all&format=makebot&sep=semicolon`,
+    ])
+      expect((await exportAs(operator, query)).status, query).toBe(400);
+  });
+});
+
 async function cleanup() {
-  const members = [MEMBER_A, MEMBER_B];
+  const members = [MEMBER_A, MEMBER_B, SIGNED_UP, NOT_SIGNED_UP];
   await prisma.vaultExport.deleteMany({
     where: {
       actorDiscordId: {
-        in: [OPERATOR, RUNNER, OTHER_RUNNER, CR_RUNNER, MATTEL_RUNNER, COSTCO_RUNNER],
+        in: [OPERATOR, RUNNER, OTHER_RUNNER, CR_RUNNER, MATTEL_RUNNER, COSTCO_RUNNER, DROP_RUNNER],
       },
     },
   });
+  await prisma.dropProduct.deleteMany({ where: { createdBy: DROP_RUNNER } });
   await prisma.vaultProfile.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.vaultAccount.deleteMany({ where: { email: { startsWith: PREFIX } } });
   await prisma.emailAlias.deleteMany({ where: { email: { startsWith: PREFIX } } });

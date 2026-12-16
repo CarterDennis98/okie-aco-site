@@ -915,7 +915,7 @@ export async function getProductChoices(now: Date = new Date()): Promise<Product
       const key = `${row.siteKey}:${row.sku}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      choices.push({ ...row, from });
+      choices.push({ ...row, url: row.url ?? "", from });
     }
   }
   return choices;

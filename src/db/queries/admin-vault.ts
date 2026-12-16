@@ -640,7 +640,7 @@ export async function getUnfinishedLoginsForAdmin(
   if (!siteUsesProfiles(siteKey)) return [];
 
   const accounts = await prisma.vaultAccount.findMany({
-    where: { AND: [accountsIn(scope), { siteKey, profile: { is: null } }] },
+    where: { AND: [accountsIn(scope), { siteKey, profiles: { none: {} } }] },
     select: {
       id: true,
       discordUserId: true,
@@ -1205,7 +1205,7 @@ export async function getVaultSites(
     }),
     prisma.vaultAccount.groupBy({
       by: ["siteKey"],
-      where: { AND: [accountsIn(scope), { profile: { is: null } }] },
+      where: { AND: [accountsIn(scope), { profiles: { none: {} } }] },
       _count: { _all: true },
     }),
   ]);

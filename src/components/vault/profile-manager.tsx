@@ -6,8 +6,8 @@ import type {
   VaultProfileDetail,
   VaultProfileSummary,
 } from "@/db/queries/vault";
-import { relativeTime } from "@/lib/format";
-import { siteMembership, siteStyle } from "@/lib/sites";
+import { listNames, plural, relativeTime } from "@/lib/format";
+import { siteMembership, siteProfilesPerAccount, siteStyle } from "@/lib/sites";
 import { EMPTY_ADDRESS_BOOK, type AddressBook } from "@/lib/vault/address-book";
 import { errorDetail } from "@/lib/vault/profile-errors";
 import {
@@ -25,6 +25,7 @@ import {
   BUTTON_OUTLINE,
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  BUTTON_QUIET,
   PANEL,
   STATUS,
   STATUS_TEXT,
@@ -50,6 +51,9 @@ import { RevealAppPassword } from "@/components/vault/reveal-app-password";
  * Costco login saved before Costco took full profiles. Each is finished with "Add address
  * & card", which opens the profile form on that login, or removed. See UnfinishedLogins.
  *
+ * Where several profiles can share an account (Topps), a row also offers "Add another card":
+ * the same form, filled in from that profile but for the card. See lib/vault/shared-login.ts.
+ *
  * The edit form fetches the full profile on demand rather than the page shipping every
  * field for every profile up front -- a member with 90 profiles would otherwise send a
  * large payload of addresses to the browser to render a list that shows five columns.
@@ -66,11 +70,17 @@ function confirmedLabel(confirmedAt: Date | null): string {
   return confirmedAt ? `Confirmed ${relativeTime(confirmedAt)}` : "Up to date";
 }
 
-/** "A", "A and B", "A, B and C" -- a list a person reads, not an array dumped on screen. */
-function listNames(names: string[]): string {
-  if (names.length === 1) return names[0];
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
+/**
+ * The form that's open, if one is. One at a time: opening another closes it, and its unsaved
+ * typing goes with it.
+ */
+type OpenForm =
+  | { kind: "add" }
+  | { kind: "edit"; profile: VaultProfileDetail }
+  /** Another card on the account this profile is on. */
+  | { kind: "copy"; from: VaultProfileDetail }
+  /** A login with no profile behind it, being finished into one. */
+  | { kind: "finish"; login: VaultLoginSummary };
 
 function Toggle({ profile }: { profile: VaultProfileSummary }) {
   // useActionState rather than a bare form action: these return an ActionResult, and a
@@ -171,18 +181,22 @@ function HintChip({ label, detail, tone }: { label: string; detail: string; tone
 function ProfileRow({
   profile,
   onEdit,
+  onAddCard,
   onBackup,
   selected,
   onSelect,
 }: {
   profile: VaultProfileSummary;
   onEdit: (id: string) => void;
+  /** Where its account has room for another profile. Nothing is offered otherwise. */
+  onAddCard?: (id: string) => void;
   /** Sits past the retailer's soft cap, so it runs on the backup bot. */
   onBackup: boolean;
   selected: boolean;
   onSelect: (checked: boolean) => void;
 }) {
   const membership = siteMembership(profile.siteKey);
+  const sharesLogins = siteProfilesPerAccount(profile.siteKey) > 1;
   // The success/fail history under the row, opened from its count.
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = `history-${profile.id}`;
@@ -338,14 +352,35 @@ function ProfileRow({
           a word. It used to drop to bare text from `sm` up, where as a 21x16 text run it was
           both the smallest target in the row and the only one that didn't look tappable.
           44px tall on touch, pulled back with a negative margin so the row keeps its
-          height. */}
-      <button
-        type="button"
-        onClick={() => onEdit(profile.id)}
-        className={`${BUTTON_OUTLINE_SM} -my-2 flex min-h-11 shrink-0 items-center self-center sm:my-0 sm:min-h-0`}
+          height.
+
+          Where a profile can also be copied for another card, the two take a line of their own on
+          a phone, which beside the name would squeeze it to nothing. "Add another card" is text
+          only, so Edit stays the row's one box. */}
+      <div
+        className={
+          "flex shrink-0 items-center justify-end gap-4 self-center " +
+          (sharesLogins ? "basis-full sm:basis-auto" : "")
+        }
       >
-        Edit
-      </button>
+        {onAddCard && (
+          <button
+            type="button"
+            onClick={() => onAddCard(profile.id)}
+            aria-label={`Add another card on ${profile.name}’s account`}
+            className={`${BUTTON_QUIET} -my-2 flex min-h-11 items-center sm:my-0 sm:min-h-0`}
+          >
+            Add another card
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onEdit(profile.id)}
+          className={`${BUTTON_OUTLINE_SM} -my-2 flex min-h-11 items-center sm:my-0 sm:min-h-0`}
+        >
+          Edit
+        </button>
+      </div>
 
       {historyOpen && profile.activity && (
         <ProfileHistoryPanel profileId={profile.id} activity={profile.activity} id={historyId} />
@@ -373,11 +408,14 @@ function ProfileRow({
  */
 function BulkBar({
   profiles,
+  sharesLogins,
   selected,
   onToggleAll,
   onCleared,
 }: {
   profiles: VaultProfileSummary[];
+  /** Whether a login here can have other profiles on it, and so outlive the ones removed. */
+  sharesLogins: boolean;
   selected: Set<string>;
   onToggleAll: (checked: boolean) => void;
   onCleared: () => void;
@@ -478,7 +516,11 @@ function BulkBar({
             <span className="text-xs text-[var(--color-muted)]">
               {state && !state.ok
                 ? state.error
-                : `Delete ${count} profile${count === 1 ? "" : "s"} and their logins?`}
+                : `Delete ${count} profile${count === 1 ? "" : "s"}${
+                    sharesLogins
+                      ? "? A login goes with the last profile on it."
+                      : " and their logins?"
+                  }`}
             </span>
             <button
               type="submit"
@@ -587,10 +629,8 @@ export function ProfileManager({
   /** Their saved addresses and cards, which every profile form here can fill from. */
   addressBook?: AddressBook;
 }) {
-  const [editing, setEditing] = useState<VaultProfileDetail | null>(null);
-  const [adding, setAdding] = useState(false);
-  // The login being finished into a profile, if any. One form open at a time, like the rest.
-  const [finishing, setFinishing] = useState<VaultLoginSummary | null>(null);
+  const [form, setForm] = useState<OpenForm | null>(null);
+  const closeForm = () => setForm(null);
   const [exporting, setExporting] = useState(false);
   const [loading, setLoading] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -632,15 +672,17 @@ export function ProfileManager({
   const runningCount = profiles.filter((p) => p.active && !p.error).length;
   const onMain = cap === undefined ? runningCount : Math.min(runningCount, cap);
 
-  async function onEdit(id: string) {
+  // How many profiles each account has on it, where one can have several.
+  const perLogin = siteProfilesPerAccount(siteKey);
+  const onAccount = new Map<string, number>();
+  for (const { email } of profiles) onAccount.set(email, (onAccount.get(email) ?? 0) + 1);
+
+  /** Fetch a profile in full, then open a form on it. */
+  async function openOn(id: string, open: (profile: VaultProfileDetail) => OpenForm) {
     setLoading(id);
     const detail = await loadProfileForEdit(id);
     setLoading(null);
-    if (detail) {
-      setEditing(detail);
-      setAdding(false);
-      setFinishing(null);
-    }
+    if (detail) setForm(open(detail));
   }
 
   return (
@@ -664,6 +706,9 @@ export function ProfileManager({
                 {backupIds.size > 0 && ` · ${backupIds.size} on backup`}
               </>
             )}
+            {perLogin > 1 &&
+              onAccount.size > 0 &&
+              ` · ${onAccount.size} ${plural(onAccount.size, "account")}`}
           </span>
         </div>
 
@@ -684,17 +729,18 @@ export function ProfileManager({
           )}
           <button
             type="button"
-            onClick={() => {
-              setAdding((v) => !v);
-              setEditing(null);
-              setFinishing(null);
-            }}
+            onClick={() => setForm(form?.kind === "add" ? null : { kind: "add" })}
             className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
           >
-            {adding ? "Cancel" : "Add profile"}
+            {form?.kind === "add" ? "Cancel" : "Add profile"}
           </button>
         </div>
       </header>
+
+      {/* Before there is anything to list as well as after: it is how to set the first one up. */}
+      {style.accountAdvice && (
+        <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">{style.accountAdvice}</p>
+      )}
 
       {/* A step before the download rather than a bare link: the file holds every full card
           number and security code on this retailer, in plain text, and that is worth one
@@ -735,57 +781,75 @@ export function ProfileManager({
         <UnfinishedLogins
           label={style.label}
           logins={unfinished}
-          onFinish={(login) => {
-            setFinishing(login);
-            setAdding(false);
-            setEditing(null);
-          }}
+          onFinish={(login) => setForm({ kind: "finish", login })}
         />
       )}
 
-      {finishing && (
+      {form?.kind === "finish" && (
         <div className="mb-4 max-w-4xl rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
           <p className="mb-4 text-sm font-semibold break-all text-white">
-            Finishing {finishing.email}
+            Finishing {form.login.email}
           </p>
           {/* Keyed on the login for the reason the edit form below is keyed on the profile:
               finishing a second login while one is open must remount, not inherit. */}
           <ProfileForm
-            key={finishing.id}
+            key={form.login.id}
             siteKey={siteKey}
-            login={finishing}
+            login={form.login}
             nextName={nextName}
             siblings={profiles}
             addressBook={addressBook}
-            onDone={() => setFinishing(null)}
+            onDone={closeForm}
           />
         </div>
       )}
 
-      {adding && (
+      {form?.kind === "add" && (
         <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
           <ProfileForm
             siteKey={siteKey}
             nextName={nextName}
             siblings={profiles}
             addressBook={addressBook}
-            onDone={() => setAdding(false)}
+            onDone={closeForm}
           />
         </div>
       )}
 
-      {editing && (
+      {form?.kind === "copy" && (
+        <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
+          <p className="text-sm font-semibold break-all text-white">
+            Another card on {form.from.email}
+          </p>
+          <p className="mt-1 mb-4 text-xs text-[var(--color-muted)]">
+            Everything is copied from {form.from.name} except its card. Enter the new one, and
+            change anything else that&rsquo;s different.
+          </p>
+          {/* Keyed on the profile it copies, for the reason the edit form is keyed below. */}
+          <ProfileForm
+            key={form.from.id}
+            siteKey={siteKey}
+            template={form.from}
+            nextName={nextName}
+            siblings={profiles}
+            addressBook={addressBook}
+            onDone={closeForm}
+          />
+        </div>
+      )}
+
+      {form?.kind === "edit" && (
         <div className="mb-4 max-w-4xl rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-surface)] p-5 motion-safe:animate-reveal">
-          <p className="mb-4 text-sm font-semibold text-white">Editing {editing.name}</p>
+          <p className="mb-4 text-sm font-semibold text-white">Editing {form.profile.name}</p>
           {/* The runner's note again, where the fixing happens -- and the rule, since a save
               with nothing changed is the one thing that won't clear it. */}
-          {editing.error && (
+          {form.profile.error && (
             <p className="-mt-2 mb-4 flex gap-2 text-xs text-[var(--color-muted)]">
               <LeadDot tone="brand" />
               <span>
                 <span className="font-medium text-[var(--color-fg)]">
                   Flagged with a profile error
-                  {editing.error.note ? `: “${editing.error.note}”` : "."}
+                  {form.profile.error.note ? `: “${form.profile.error.note}”` : "."}
                 </span>{" "}
                 Change what&rsquo;s wrong and save — a saved change clears it and puts this profile
                 back in the bot. Saving it unchanged won&rsquo;t.
@@ -800,13 +864,13 @@ export function ProfileManager({
               and saving wrote them onto carter - 4. Remounting is what makes switching
               profiles cancel the open edit rather than inherit it. */}
           <ProfileForm
-            key={editing.id}
+            key={form.profile.id}
             siteKey={siteKey}
-            profile={editing}
+            profile={form.profile}
             // Everything but the one being edited: its own name is not a collision.
-            siblings={profiles.filter((p) => p.id !== editing.id)}
+            siblings={profiles.filter((p) => p.id !== form.profile.id)}
             addressBook={addressBook}
-            onDone={() => setEditing(null)}
+            onDone={closeForm}
           />
         </div>
       )}
@@ -819,6 +883,7 @@ export function ProfileManager({
         <>
           <BulkBar
             profiles={profiles}
+            sharesLogins={perLogin > 1}
             selected={selected}
             onToggleAll={(checked) =>
               setSelected(checked ? new Set(profiles.map((p) => p.id)) : new Set())
@@ -928,7 +993,12 @@ export function ProfileManager({
                 profile={
                   loading === profile.id ? { ...profile, name: `${profile.name}…` } : profile
                 }
-                onEdit={onEdit}
+                onEdit={(id) => openOn(id, (detail) => ({ kind: "edit", profile: detail }))}
+                onAddCard={
+                  onAccount.get(profile.email)! < perLogin
+                    ? (id) => openOn(id, (detail) => ({ kind: "copy", from: detail }))
+                    : undefined
+                }
                 onBackup={backupIds.has(profile.id)}
                 selected={selected.has(profile.id)}
                 onSelect={(checked) =>

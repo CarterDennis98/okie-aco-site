@@ -38,7 +38,7 @@ function fieldsOf(product: CatalogProduct): ProductFields {
   return {
     setName: product.setName,
     name: product.name,
-    url: product.url,
+    url: product.url ?? "",
     sku: product.sku,
     price: product.priceCents === null ? "" : (product.priceCents / 100).toFixed(2),
     pasFee: product.pasFeeCents === null ? "" : (product.pasFeeCents / 100).toFixed(2),

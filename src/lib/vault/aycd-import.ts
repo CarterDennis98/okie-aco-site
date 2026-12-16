@@ -1,6 +1,7 @@
 import { countryCode, stateCode } from "@/lib/vault/aycd";
 import { isValidPostalCode, nextProfileName, profileBaseFor } from "@/lib/vault/profile-input";
 import {
+  cardSignature,
   detectBrand,
   isExpired,
   isLuhnValid,
@@ -120,6 +121,11 @@ export type ParseOptions = {
    * data -- those profiles import, but they will fail at checkout until corrected.
    */
   allowInvalidCvv?: boolean;
+  /**
+   * Whether the same email may appear more than once, as the next card on one account. Off by
+   * default: only where a login can carry several profiles -- see profilesPerAccount in sites.ts.
+   */
+  sharedLogins?: boolean;
 };
 
 /** One address as a file spells it: trimmed, and nothing else done to it yet. */
@@ -240,8 +246,8 @@ function aycdRow(raw: unknown): RawProfile {
 /**
  * Whether each profile in a file may enter the vault, and in what form.
  *
- * Every rule an upload is held to, in one place: the limit on a file, the 1:1 address rule,
- * the ZIP and card checks, and the two-letter state the rest of the system stores. `read`
+ * Every rule an upload is held to, in one place: the limit on a file, no profile twice, the ZIP
+ * and card checks, and the two-letter state the rest of the system stores. `read`
  * is the format's reader, and only ever decides where a field lives in that format.
  *
  * The count is checked BEFORE any entry is read. The limit is what bounds the work one
@@ -270,7 +276,7 @@ export function checkProfiles(
 
   const profiles: ParsedProfile[] = [];
   const issues: ImportIssue[] = [];
-  const seenEmails = new Set<string>();
+  const seen = new Set<string>();
 
   entries.forEach((entry, i) => {
     const row = read(entry);
@@ -286,12 +292,15 @@ export function checkProfiles(
       fail("No usable email address on the profile.");
       return;
     }
-    // The 1:1 account-to-profile rule means one address cannot appear twice.
-    if (seenEmails.has(email)) {
-      fail("That email appears more than once in this file.");
-      return;
+    // One profile to a login means one address cannot appear twice. Where a login takes several,
+    // it can, and the repeat to refuse is the same card on it again -- once that's been read.
+    if (!options.sharedLogins) {
+      if (seen.has(email)) {
+        fail("That email appears more than once in this file.");
+        return;
+      }
+      seen.add(email);
     }
-    seenEmails.add(email);
 
     const { firstName, lastName } = row;
     if (!firstName || !lastName) {
@@ -340,6 +349,14 @@ export function checkProfiles(
     if (pan.length < 12 || pan.length > 19) {
       fail(`Card number is ${pan.length} digits, which isn't a card length.`);
       return;
+    }
+    if (options.sharedLogins) {
+      const profile = `${email}|${pan}`;
+      if (seen.has(profile)) {
+        fail("That email and card appear together more than once in this file.");
+        return;
+      }
+      seen.add(profile);
     }
     // A warning, not a rejection: the same call the operator's own importer makes, and
     // some store cards genuinely fail Luhn.
@@ -456,16 +473,23 @@ export type ExistingAccount = {
   id: string;
   email: string;
   discordUserId: string;
-  /** The profile hanging off it, if it has one. Accounts may exist profile-less. */
-  profileId: string | null;
+  /**
+   * The profiles on it, with each one's card as cardSignature puts it. None on an account still
+   * to be finished; one everywhere else but where they may share a login.
+   */
+  profiles: { id: string; card: string | null }[];
 };
 
 export type PlannedCreate = {
   parsed: ParsedProfile;
   /** Server-assigned. Never the name from the file. */
   name: string;
-  /** Reuse an existing account row, or create one with `password`. */
+  /**
+   * The account already on file, or null for a new one. The first create for a new email makes
+   * it, and any others for that email go on the one it made.
+   */
   accountId: string | null;
+  /** The login supplied with the upload, on the first row to use its account. Null on the rest. */
   password: string | null;
 };
 
@@ -473,17 +497,44 @@ export type PlannedUpdate = {
   parsed: ParsedProfile;
   profileId: string;
   accountId: string;
-  /** Only set when the upload supplied a login for an account we already hold. */
+  /** As on a create: set when the upload supplied a login for an account we already hold. */
   password: string | null;
 };
 
 export type ImportPlan = {
   creates: PlannedCreate[];
   updates: PlannedUpdate[];
-  /** Addresses that would be new accounts but had no login supplied. */
+  /** The address of each row that needs a new account but had no login supplied for one. */
   needPassword: string[];
   issues: ImportIssue[];
 };
+
+/**
+ * Which profile on an account each of its rows in the file is about.
+ *
+ * By CARD first: where several share a login, the card is what tells them apart. Then, only where
+ * the file has exactly as many rows for the account as it has profiles, whatever is left over
+ * pairs off in order -- the same profiles coming back with new cards. One and one is that case
+ * every day: a profile edited in AYCD, matched by its email whatever changed on it.
+ *
+ * A row with no match is another card for that account, never a guess at which profile to
+ * overwrite: the card it would replace can't be read back to undo it.
+ */
+function matchRows(
+  rows: readonly ParsedProfile[],
+  profiles: ExistingAccount["profiles"],
+): Map<ParsedProfile, string> {
+  const matches = new Map<ParsedProfile, string>();
+  const left = [...profiles];
+  for (const row of rows) {
+    const at = left.findIndex((p) => p.card !== null && p.card === cardSignature(row));
+    if (at >= 0) matches.set(row, left.splice(at, 1)[0].id);
+  }
+  if (rows.length === profiles.length) {
+    for (const row of rows) if (!matches.has(row)) matches.set(row, left.shift()!.id);
+  }
+  return matches;
+}
 
 export function planImport(input: {
   profiles: ParsedProfile[];
@@ -501,6 +552,8 @@ export function planImport(input: {
    * is dropped rather than stored as a credential nothing reads. Defaults to true.
    */
   storesPassword?: boolean;
+  /** How many profiles one login may carry, and what to say past it. One, unless told otherwise. */
+  login?: { limit: number; full: string };
 }): ImportPlan {
   const accountByEmail = new Map(input.accounts.map((a) => [a.email.toLowerCase(), a]));
   const base = profileBaseFor(input.myNames, input.viewerUsername);
@@ -509,10 +562,22 @@ export function planImport(input: {
   const plan: ImportPlan = { creates: [], updates: [], needPassword: [], issues: [] };
 
   const storesPassword = input.storesPassword !== false;
+  const limit = input.login?.limit ?? 1;
+
+  const matches = new Map(
+    [...Map.groupBy(input.profiles, (parsed) => parsed.email)].flatMap(([email, rows]) => [
+      ...matchRows(rows, accountByEmail.get(email)?.profiles ?? []),
+    ]),
+  );
+  // How many profiles each login carries once this file is in, and the ones whose password an
+  // earlier row already brings.
+  const carried = new Map(input.accounts.map((a) => [a.email.toLowerCase(), a.profiles.length]));
+  const supplied = new Set<string>();
 
   for (const parsed of input.profiles) {
     const existing = accountByEmail.get(parsed.email);
-    const password = storesPassword ? (input.passwords.get(parsed.email) ?? null) : null;
+    const given = storesPassword ? (input.passwords.get(parsed.email) ?? null) : null;
+    const password = supplied.has(parsed.email) ? null : given;
 
     if (existing && existing.discordUserId !== input.viewerDiscordId) {
       plan.issues.push({
@@ -524,21 +589,31 @@ export function planImport(input: {
       continue;
     }
 
-    if (existing?.profileId) {
-      plan.updates.push({
-        parsed,
-        profileId: existing.profileId,
-        accountId: existing.id,
-        password,
-      });
+    const profileId = matches.get(parsed);
+    if (existing && profileId) {
+      plan.updates.push({ parsed, profileId, accountId: existing.id, password });
+      supplied.add(parsed.email);
       continue;
     }
 
     // A brand-new account needs a login; neither AYCD's profile export nor Valor's carries one.
-    if (!existing && !password && storesPassword) {
+    if (!existing && !given && storesPassword) {
       plan.needPassword.push(parsed.email);
       continue;
     }
+
+    const on = carried.get(parsed.email) ?? 0;
+    if (on >= limit) {
+      plan.issues.push({
+        position: parsed.position,
+        name: parsed.sourceName,
+        problem: input.login?.full ?? "That email already has a profile.",
+        severity: "error",
+      });
+      continue;
+    }
+    carried.set(parsed.email, on + 1);
+    supplied.add(parsed.email);
 
     const name = nextProfileName(base, taken);
     taken.push(name);

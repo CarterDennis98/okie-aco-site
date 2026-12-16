@@ -152,8 +152,8 @@ describe.skipIf(!canRun)("member product picks", () => {
       [products[1].id]: { all: true, profileIds: [], qty: null, profileQty: {} },
     });
     const counts = await getSelectionCounts(SITE);
-    expect(counts[products[0].id]).toEqual({ members: 1, profiles: 1 });
-    expect(counts[products[1].id]).toEqual({ members: 1, profiles: 2 });
+    expect(counts[products[0].id]).toEqual({ members: 1, profiles: 1, billElsewhere: 0 });
+    expect(counts[products[1].id]).toEqual({ members: 1, profiles: 2, billElsewhere: 0 });
 
     const after = await getDropStats(SITE);
     expect({

@@ -11,10 +11,12 @@ import {
   type AddressBook,
   type SavedAddressSummary,
 } from "@/lib/vault/address-book";
+import { listNames, plural } from "@/lib/format";
 import { detectBrand, expectedCvvLength } from "@/lib/vault/card";
 import { saveProfile, type ActionResult } from "@/lib/vault/actions";
 import {
   siteMembership,
+  siteProfilesPerAccount,
   siteRequiresPhone,
   siteStoresPassword,
   siteStyle,
@@ -22,6 +24,7 @@ import {
 } from "@/lib/sites";
 import { POSTAL_CODE_RE } from "@/lib/vault/profile-input";
 import { randomFirstName, randomLastName, randomPhone } from "@/lib/vault/random-identity";
+import { loginStanding, type LoginStanding } from "@/lib/vault/shared-login";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, FIELD, LABEL } from "@/components/ui/styles";
 import { PasswordInput } from "@/components/vault/password-input";
 
@@ -54,6 +57,11 @@ const ZIP_TITLE = "Five digits, or ZIP+4 like 73069-1234.";
  * only the address and the card. Every Costco login from before Costco took full profiles
  * is finished this way. The email arrives filled in, and the password is asked for only if
  * none was saved -- the stored one is kept unless a new one is typed.
+ *
+ * Given a `template`, it adds ANOTHER CARD to that profile's account: a new profile with
+ * everything the template has but the card, where several may share a login (Topps --
+ * lib/vault/shared-login.ts). Wherever they may, the email is what decides: the form says whose
+ * account it names as it's typed, and asks for a password only where the account has none yet.
  *
  * Given the member's ADDRESS BOOK, it offers to fill itself from it. An address is copied into
  * the fields, where the member can still change anything -- addresses are shown on this form
@@ -122,6 +130,7 @@ function Field({
   type = "text",
   className = "",
   hint,
+  hintWarns = false,
   pattern,
   patternTitle,
   randomize,
@@ -150,6 +159,8 @@ function Field({
   type?: string;
   className?: string;
   hint?: string;
+  /** The hint says what's wrong with the value rather than what belongs there. */
+  hintWarns?: boolean;
   /**
    * Native constraint validation, for fields with a shape a browser can check.
    *
@@ -220,13 +231,23 @@ function Field({
           )}
         </div>
       )}
-      {hint && <p className="mt-1 text-xs text-[var(--color-muted)]">{hint}</p>}
+      {hint && (
+        <p
+          className={
+            "mt-1 text-xs " + (hintWarns ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]")
+          }
+        >
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
 
 /** The member's other profiles on this retailer, as far as this form reads them. */
 type Sibling = {
+  name: string;
+  email: string;
   firstName: string;
   lastName: string;
   cardBrand?: string;
@@ -235,10 +256,48 @@ type Sibling = {
   cardExpYear?: string;
 };
 
+/**
+ * Under the account email, where an account can carry several profiles: whose account it is, now
+ * or once this is saved.
+ */
+function sharingHint(
+  { is, with: names }: LoginStanding,
+  { limit, isEdit, copied }: { limit: number; isEdit: boolean; copied: boolean },
+): string {
+  const others = listNames(names);
+  switch (is) {
+    case "alone":
+      return `One account per address. Up to ${limit} profiles can use the same one, with a different card on each.`;
+    case "shared":
+      return `Shared with ${others}.`;
+    case "joining":
+      // A copied profile has the same address already.
+      return copied
+        ? `Goes on the same account as ${others}.`
+        : `${isEdit ? "Moves this profile onto" : "Goes on"} the same account as ${others}, so give it the same address.`;
+    case "full":
+      return `That account already has ${limit} profiles on it, the most it can take. Use another account for this one.`;
+    case "leaving":
+      return `This profile shares its account with ${others}.`;
+  }
+}
+
+/** Under the account password, where the account has one on file that a blank field keeps. */
+function keptPasswordHint({ is, with: names }: LoginStanding, isEdit: boolean): string {
+  if (is === "joining") return "Already saved with that account — leave blank to keep it.";
+  if (!isEdit) return "Already saved with this login — leave blank to keep it.";
+  const keep = "Leave blank to keep the current password.";
+  // A full account won't take this profile, so there's no sharing it to describe.
+  return names.length > 0 && is !== "full"
+    ? `${keep} A new one is saved for all ${names.length + 1} profiles on this account.`
+    : keep;
+}
+
 export function ProfileForm({
   siteKey,
   profile,
   login,
+  template,
   nextName,
   siblings = [],
   addressBook = EMPTY_ADDRESS_BOOK,
@@ -248,12 +307,15 @@ export function ProfileForm({
   profile?: VaultProfileDetail;
   /** A login with no profile behind it, to finish into one. Never with `profile`. */
   login?: VaultLoginSummary;
+  /** A profile to copy all but the card from, into a new one. Never with either of the above. */
+  template?: VaultProfileDetail;
   /** Preview of the name a new profile will be given. Display only. */
   nextName?: string;
   /**
    * The member's other profiles on this retailer: so a randomized name doesn't come back as
-   * one they already use, and so the card picker can say which saved card is already on some
-   * of them. Names and the card's clear columns -- nothing here reads anything else off them.
+   * one they already use, so the card picker can say which saved card is already on some of
+   * them, and so the email can say which of them it would share an account with. Names, emails
+   * and the card's clear columns -- nothing here reads anything else off them.
    */
   siblings?: Sibling[];
   /** Their saved addresses and cards, to fill this form from. See lib/vault/address-book.ts. */
@@ -261,9 +323,8 @@ export function ProfileForm({
   onDone?: () => void;
 }) {
   const isEdit = Boolean(profile);
-  // Finishing a login whose password is already on file: the field may stay blank, exactly
-  // as on an edit, and `saveProfile` keeps the stored one. See the note on this component.
-  const keepsPassword = isEdit || Boolean(login?.hasPassword);
+  // What the fields start with. The card is the exception: a copied profile starts without one.
+  const source = profile ?? template;
   // Guest-checkout retailers have no login. The email stays -- it's where the order
   // confirmation goes -- but asking for a password invents a credential that does not
   // exist, and made the profile unsaveable because the field was required.
@@ -274,17 +335,33 @@ export function ProfileForm({
   const storesPassword = siteStoresPassword(siteKey);
   const membership = siteMembership(siteKey);
   const retailer = siteStyle(siteKey).label;
+  // One, except where several cards run on one account. See profilesPerAccount in sites.ts.
+  const perLogin = siteProfilesPerAccount(siteKey);
   // Walmart will not check out without a phone number, so the field is required and gets no
   // die at all -- see requiresPhone in sites.ts.
   const phoneRequired = siteRequiresPhone(siteKey);
-  const [sameBilling, setSameBilling] = useState(profile?.sameBillingAndShipping ?? true);
+  const [sameBilling, setSameBilling] = useState(source?.sameBillingAndShipping ?? true);
   const [cardBrand, setCardBrand] = useState(profile?.cardBrand ?? "Unknown");
 
+  // Controlled, because what's typed decides the rest of the account fields: whether it names an
+  // account some of their other profiles are on, or takes this one off such an account.
+  const [email, setEmail] = useState(source?.email ?? login?.email ?? "");
+  const [emailForAll, setEmailForAll] = useState(false);
+  // Not asked about a login being finished: that one is never joined to another.
+  const standing = loginStanding(siteKey, login ? [] : siblings, email, profile?.email);
+  // Leaving a shared account for one of its own, unless the account's email is what changed.
+  const splits = standing.is === "leaving" && !emailForAll;
+  // Where the account has a password on file the field may stay blank, and `saveProfile` keeps
+  // the stored one: on an edit, on an account others of theirs are on already, and on a login
+  // being finished that came with one.
+  const keepsPassword =
+    !splits && (isEdit || standing.is === "joining" || Boolean(login?.hasPassword));
+
   // Controlled, because the randomize buttons -- and the address book -- write to them.
-  const [firstName, setFirstName] = useState(profile?.firstName ?? "");
-  const [lastName, setLastName] = useState(profile?.lastName ?? "");
-  const [phone, setPhone] = useState(profile?.phone ?? "");
-  const [shipState, setShipState] = useState(profile?.shipState ?? "");
+  const [firstName, setFirstName] = useState(source?.firstName ?? "");
+  const [lastName, setLastName] = useState(source?.lastName ?? "");
+  const [phone, setPhone] = useState(source?.phone ?? "");
+  const [shipState, setShipState] = useState(source?.shipState ?? "");
 
   // The address book entry last filled in, and how many times one has been. The rest of the
   // address fields are uncontrolled, and an uncontrolled input reads its defaultValue only
@@ -293,7 +370,7 @@ export function ProfileForm({
   // is what picking an address means.
   const [filled, setFilled] = useState<SavedAddressSummary | null>(null);
   const [fills, setFills] = useState(0);
-  const address = filled ?? profile;
+  const address = filled ?? source;
 
   // A saved card picked to pay with, by id. Its number never comes to the browser.
   const [savedCardId, setSavedCardId] = useState("");
@@ -411,15 +488,23 @@ export function ProfileForm({
             name="email"
             label={usesAccounts ? "Account email" : "Email"}
             type="email"
-            defaultValue={profile?.email ?? login?.email}
+            value={email}
+            onChange={setEmail}
             required
             hint={
               !usesAccounts
                 ? "Must be unique — one per profile. Checkout is as a guest, so there's no password."
-                : storesPassword
-                  ? "Must be unique — one account per profile."
-                  : `The email your ${retailer} account is registered to — no password needed. One account per profile.`
+                : !storesPassword
+                  ? `The email your ${retailer} account is registered to — no password needed. One account per profile.`
+                  : perLogin === 1
+                    ? "Must be unique — one account per profile."
+                    : sharingHint(standing, {
+                        limit: perLogin,
+                        isEdit,
+                        copied: Boolean(template),
+                      })
             }
+            hintWarns={standing.is === "full"}
           />
           {storesPassword && (
             <Field
@@ -427,17 +512,46 @@ export function ProfileForm({
               label="Account password"
               type="password"
               placeholder={
-                isEdit ? "•••••••• (unchanged)" : keepsPassword ? "•••••••• (saved)" : ""
+                !keepsPassword
+                  ? ""
+                  : isEdit && standing.is !== "joining"
+                    ? "•••••••• (unchanged)"
+                    : "•••••••• (saved)"
               }
               required={!keepsPassword}
               hint={
-                isEdit
-                  ? "Leave blank to keep the current password."
-                  : keepsPassword
-                    ? "Already saved with this login — leave blank to keep it."
+                keepsPassword
+                  ? keptPasswordHint(standing, isEdit)
+                  : splits
+                    ? "For the account this profile is moving to."
                     : undefined
               }
             />
+          )}
+          {/* A new email on an account they share. An edit reaches only the profile it's made on,
+              so that is what happens unless this is ticked -- for an account whose own email
+              changed, or was mistyped. */}
+          {standing.is === "leaving" && (
+            <div className="sm:col-span-2">
+              <label className="flex min-h-11 items-center gap-2.5 text-sm text-[var(--color-fg)] sm:min-h-0">
+                <input
+                  type="checkbox"
+                  name="emailForAll"
+                  // Not `checked`: a refused save resets the form, which puts a box back to its
+                  // default -- so the default is kept as whatever was last picked.
+                  defaultChecked={emailForAll}
+                  onChange={(e) => setEmailForAll(e.currentTarget.checked)}
+                  className="size-4 accent-[var(--color-brand)]"
+                />
+                Change the email for all {standing.with.length + 1} profiles on this account
+              </label>
+              <p className="mt-1 text-xs text-[var(--color-muted)]">
+                {listNames(standing.with)}{" "}
+                {emailForAll
+                  ? `${plural(standing.with.length, "moves", "move")} to the new email too.`
+                  : `${plural(standing.with.length, "stays", "stay")} on ${profile!.email}, and this profile moves to an account of its own.`}
+              </p>
+            </div>
           )}
           {/* Where the password would be: it is the other half of what the bot needs to know
               about this account. A checkbox, not a required choice -- most accounts won't
@@ -450,7 +564,7 @@ export function ProfileForm({
                 <input
                   type="checkbox"
                   name="hasMembership"
-                  defaultChecked={profile?.hasMembership ?? false}
+                  defaultChecked={source?.hasMembership ?? false}
                   className="size-4 accent-[var(--color-brand)]"
                 />
                 This account has {membership.short}
@@ -625,6 +739,8 @@ export function ProfileForm({
                 // the rule spelled out here. Matches the asterisk above it and the server:
                 // required to create a profile, blank on edit means "keep the current card".
                 required={!isEdit}
+                // The one thing left to fill in when the rest was copied, and below the fold.
+                autoFocus={Boolean(template)}
                 onChange={(e) => setCardBrand(detectBrand(e.target.value))}
                 className={field}
               />
@@ -675,7 +791,7 @@ export function ProfileForm({
             <input
               type="checkbox"
               name="matchNameOnCardAndAddress"
-              defaultChecked={profile?.matchNameOnCardAndAddress ?? true}
+              defaultChecked={source?.matchNameOnCardAndAddress ?? true}
               className="size-4 accent-[var(--color-brand)]"
             />
             Name on the card matches the billing name

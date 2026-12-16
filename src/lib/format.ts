@@ -20,6 +20,12 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return n === 1 ? one : many;
 }
 
+/** "A", "A and B", "A, B and C" -- a list a person reads, not an array dumped on screen. */
+export function listNames(names: readonly string[]): string {
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 /** Thousands separators, for the headline counters. */
 export function count(n: number): string {
   return n.toLocaleString("en-US");

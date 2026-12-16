@@ -25,7 +25,8 @@ import {
   setPkcProductActive,
   updatePkcProduct,
 } from "@/lib/products/pkc-actions";
-import { EMPTY_PKC_PRODUCT, PKC_SITE } from "@/lib/products/pkc-input";
+import { PKC_SITE } from "@/lib/products/pkc-input";
+import { EMPTY_SKU } from "@/lib/products/sku-input";
 
 const asking = vi.hoisted(() => ({ viewer: { discordUserId: "", isAdmin: true } }));
 vi.mock("@/lib/auth/guard", () => ({
@@ -45,8 +46,8 @@ const TARGET_SKU = "97700001";
 
 const as = (discordUserId: string) => (asking.viewer = { discordUserId, isAdmin: true });
 
-const fields = (over: Partial<typeof EMPTY_PKC_PRODUCT> = {}) => ({
-  ...EMPTY_PKC_PRODUCT,
+const fields = (over: Partial<typeof EMPTY_SKU> = {}) => ({
+  ...EMPTY_SKU,
   sku: SKU,
   name: `${PREFIX}Elite Trainer Box`,
   setName: `${PREFIX}set`,
@@ -54,7 +55,7 @@ const fields = (over: Partial<typeof EMPTY_PKC_PRODUCT> = {}) => ({
 });
 
 /** Posts a SKU as the admin, and answers its id. */
-async function posted(over: Partial<typeof EMPTY_PKC_PRODUCT> = {}): Promise<string> {
+async function posted(over: Partial<typeof EMPTY_SKU> = {}): Promise<string> {
   as(ADMIN);
   const result = await createPkcProduct({ fields: fields(over) });
   if (!result.ok) throw new Error(result.error);

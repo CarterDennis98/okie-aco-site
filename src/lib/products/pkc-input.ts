@@ -1,16 +1,14 @@
-import { parseCents } from "@/lib/money";
-import { PRODUCT_NAME_LIMIT, parseSetName } from "@/lib/products/product-input";
+import { parseSkuDetails, type SkuFields, type SkuInput } from "@/lib/products/sku-input";
 
 /**
  * What an admin types into "Post SKU" on Pokémon Center Products, checked.
- *
- * Pure, and shared: the dialog runs it to show a problem before anything is sent, and the
- * Server Action runs it again on what actually arrived, since a crafted POST skips the form.
  *
  * Pokémon Center's item number -- "10-10425-120" -- is the SKU: what members sign up for and
  * what Valor's tasks watch. A product link pasted into the SKU field works too: the number is
  * read out of it. The link members click is built from the number, as the product page
  * Pokémon Center serves for it, so there is no link field to get out of step with the SKU.
+ *
+ * The rest of a SKU is checked by the rules every SKU page shares -- see sku-input.ts.
  */
 
 /** The retailer these products run on: the vault's key for Pokémon Center. */
@@ -41,49 +39,10 @@ export function pkcProductUrl(sku: string): string {
   return `https://www.pokemoncenter.com/product/${encodeURIComponent(sku)}`;
 }
 
-export type PkcProductFields = {
-  /** The item number, or a product link to read it from. */
-  sku: string;
-  name: string;
-  setName: string;
-  price: string;
-  /** The PAS fee per unit, as typed. Blank for none. */
-  pasFee: string;
-  imageUrl: string;
-};
-
-export type PkcProductInput = {
-  sku: string;
-  name: string;
-  setName: string;
-  url: string;
-  priceCents: number | null;
-  pasFeeCents: number | null;
-  imageUrl: string | null;
-};
-
-export const EMPTY_PKC_PRODUCT: PkcProductFields = {
-  sku: "",
-  name: "",
-  setName: "",
-  price: "",
-  pasFee: "",
-  imageUrl: "",
-};
-
-function httpsUrl(raw: string): URL | null {
-  try {
-    const url = new URL(raw.trim());
-    return url.protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 /** The product, or the first thing wrong with it. The rules are a Target product's, less the link. */
 export function parsePkcProductInput(
-  fields: PkcProductFields,
-): { ok: true; value: PkcProductInput } | { ok: false; error: string } {
+  fields: SkuFields,
+): { ok: true; value: SkuInput } | { ok: false; error: string } {
   if (!fields.sku.trim()) return { ok: false, error: "What's the SKU?" };
   const sku = pkcSku(fields.sku);
   if (!sku) {
@@ -94,44 +53,7 @@ export function parsePkcProductInput(
     };
   }
 
-  const name = fields.name.trim().replace(/\s+/g, " ");
-  if (!name) return { ok: false, error: "Give it a name." };
-  if (name.length > PRODUCT_NAME_LIMIT) return { ok: false, error: "That name is too long." };
-
-  const set = parseSetName(fields.setName);
-  if (!set.ok) return set;
-
-  let priceCents: number | null = null;
-  if (fields.price.trim()) {
-    priceCents = parseCents(fields.price);
-    if (priceCents === null || priceCents === 0)
-      return { ok: false, error: "That price isn't a number." };
-  }
-
-  // Blank lists no fee. $0 is one: a product run for free says so.
-  let pasFeeCents: number | null = null;
-  if (fields.pasFee.trim()) {
-    pasFeeCents = parseCents(fields.pasFee);
-    if (pasFeeCents === null) return { ok: false, error: "That PAS fee isn't a number." };
-  }
-
-  let imageUrl: string | null = null;
-  if (fields.imageUrl.trim()) {
-    const image = httpsUrl(fields.imageUrl);
-    if (!image) return { ok: false, error: "The image needs an https:// link." };
-    imageUrl = image.href;
-  }
-
-  return {
-    ok: true,
-    value: {
-      sku,
-      name,
-      setName: set.value,
-      url: pkcProductUrl(sku),
-      priceCents,
-      pasFeeCents,
-      imageUrl,
-    },
-  };
+  const details = parseSkuDetails(fields);
+  if (!details.ok) return details;
+  return { ok: true, value: { ...details.value, sku, url: pkcProductUrl(sku) } };
 }

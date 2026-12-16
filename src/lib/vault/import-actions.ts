@@ -11,6 +11,7 @@ import { carryEditsAfterSave } from "@/lib/marketplace/claim-refresh";
 import {
   isKnownSite,
   siteImportsValor,
+  siteProfilesPerAccount,
   siteStoresPassword,
   siteStyle,
   siteUsesProfiles,
@@ -24,8 +25,11 @@ import {
   type ImportIssue,
   type ParsedProfile,
 } from "@/lib/vault/aycd-import";
+import { cardSignature } from "@/lib/vault/card";
 import { encrypt } from "@/lib/vault/crypto";
+import { hasRoom, holdLogins, loginChanged } from "@/lib/vault/login-store";
 import { profileIdentity } from "@/lib/vault/profile-input";
+import { loginFull } from "@/lib/vault/shared-login";
 import { isValorExport, parseValorExport } from "@/lib/vault/valor-import";
 
 /**
@@ -146,8 +150,14 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
     };
   }
 
+  // Where several profiles may share a login, a file may hold the same email several times: each
+  // is a card on that account. See lib/vault/shared-login.ts.
+  const perLogin = siteProfilesPerAccount(siteKey);
+  const options = { sharedLogins: perLogin > 1 };
   const { profiles, issues } =
-    source === "Valor" ? parseValorExport(profilesText) : parseAycdExport(profilesText);
+    source === "Valor"
+      ? parseValorExport(profilesText, options)
+      : parseAycdExport(profilesText, options);
   if (profiles.length === 0) {
     return { ok: false, error: "Nothing importable in that file.", issues };
   }
@@ -163,7 +173,17 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
         email: true,
         discordUserId: true,
         assigneeId: true,
-        profile: { select: { id: true } },
+        // The card's clear columns: what tells one profile on a shared login from another.
+        profiles: {
+          select: {
+            id: true,
+            cardBrand: true,
+            cardLast4: true,
+            cardExpMonth: true,
+            cardExpYear: true,
+          },
+          orderBy: { name: "asc" },
+        },
       },
     }),
     prisma.vaultProfile.findMany({
@@ -178,7 +198,7 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
       id: a.id,
       email: a.email,
       discordUserId: a.discordUserId,
-      profileId: a.profile?.id ?? null,
+      profiles: a.profiles.map((p) => ({ id: p.id, card: cardSignature(p) })),
     })),
     takenNames: allProfiles.map((p) => p.name),
     myNames: allProfiles.filter((p) => p.discordUserId === viewer.discordUserId).map((p) => p.name),
@@ -186,8 +206,8 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
     viewerDiscordId: viewer.discordUserId,
     viewerUsername: viewer.username,
     storesPassword: siteStoresPassword(siteKey),
+    login: { limit: perLogin, full: loginFull(siteKey, []) },
   });
-  issues.push(...plan.issues);
 
   const changes: ChangeRecord[] = [];
 
@@ -203,6 +223,8 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
   // it: its failed checkouts stop counting, as they do for an edit (lib/vault/failure-flags.ts),
   // and a runner's error on it clears (lib/vault/profile-errors.ts).
   const importedAt = new Date();
+  // Every profile written, so a login's new password is recorded once for the rest of them.
+  const written: string[] = [];
   for (const update of plan.updates) {
     const [row] = await prisma.$transaction([
       prisma.vaultProfile.update({
@@ -213,14 +235,7 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
       clearFailures([update.profileId], importedAt),
       clearProfileErrors([update.profileId], importedAt, viewer.discordUserId),
     ]);
-    if (update.password) {
-      await prisma.vaultAccount.update({
-        where: { id: update.accountId },
-        data: {
-          passwordEnc: encrypt(update.password, { entity: "vault_account", field: "password" }),
-        },
-      });
-    }
+    written.push(row.id);
     changes.push({
       actorDiscordId: viewer.discordUserId,
       ownerDiscordId: viewer.discordUserId,
@@ -234,42 +249,67 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
     });
   }
 
+  let created = 0;
+  // The accounts made here, by email, for the next rows that go on the same one.
+  const made = new Map<string, string>();
   for (const create of plan.creates) {
-    let accountId = create.accountId;
-    if (!accountId) {
-      // `newAssignee` is set whenever a create has no account to hang off -- see above.
-      const account = await prisma.vaultAccount.create({
+    const { email } = create.parsed;
+    const onFile = create.accountId ?? made.get(email) ?? null;
+    const row = await prisma.$transaction(async (tx) => {
+      if (onFile) {
+        await holdLogins(tx, [onFile]);
+        // Filled by another tab since the plan was made.
+        if (!(await hasRoom(tx, siteKey, onFile))) return null;
+      }
+      const accountId =
+        onFile ??
+        (
+          await tx.vaultAccount.create({
+            data: {
+              siteKey,
+              email,
+              // Null only where the retailer keeps no password at all (Mattel, guest checkout);
+              // everywhere else planImport has already held back any create without one.
+              passwordEnc: create.password
+                ? encrypt(create.password, { entity: "vault_account", field: "password" })
+                : null,
+              discordUserId: viewer.discordUserId,
+              // Set whenever a create has no account to hang off -- see above.
+              assigneeId: newAssignee!,
+            },
+            select: { id: true },
+          })
+        ).id;
+      return tx.vaultProfile.create({
         data: {
           siteKey,
-          email: create.parsed.email,
-          // Null only where the retailer keeps no password at all (Mattel, guest checkout);
-          // everywhere else planImport has already held back any create without one.
-          passwordEnc: create.password
-            ? encrypt(create.password, { entity: "vault_account", field: "password" })
-            : null,
           discordUserId: viewer.discordUserId,
-          assigneeId: newAssignee!,
+          name: create.name,
+          // Derived from the assigned name with the bot's own normalizer, so a checkout
+          // attributed to "carter - 3" still resolves to this member.
+          ...profileIdentity(create.name),
+          accountId,
+          active: true,
+          ...profileFields(create.parsed),
         },
-        select: { id: true, assigneeId: true },
+        select: { id: true, accountId: true },
       });
-      accountId = account.id;
-      assigneeOf.set(account.id, account.assigneeId);
-    }
-
-    const row = await prisma.vaultProfile.create({
-      data: {
-        siteKey,
-        discordUserId: viewer.discordUserId,
-        name: create.name,
-        // Derived from the assigned name with the bot's own normalizer, so a checkout
-        // attributed to "carter - 3" still resolves to this member.
-        ...profileIdentity(create.name),
-        accountId,
-        active: true,
-        ...profileFields(create.parsed),
-      },
-      select: { id: true },
     });
+    if (!row) {
+      plan.issues.push({
+        position: create.parsed.position,
+        name: create.parsed.sourceName,
+        problem: loginFull(siteKey, []),
+        severity: "error",
+      });
+      continue;
+    }
+    if (!onFile) {
+      made.set(email, row.accountId);
+      assigneeOf.set(row.accountId, newAssignee!);
+    }
+    created++;
+    written.push(row.id);
     changes.push({
       actorDiscordId: viewer.discordUserId,
       ownerDiscordId: viewer.discordUserId,
@@ -277,13 +317,45 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
       entityId: row.id,
       action: VaultAction.CREATE,
       siteKey,
-      assigneeId: assigneeOf.get(accountId) ?? null,
+      assigneeId: assigneeOf.get(row.accountId) ?? null,
       label: create.name,
       fields: [`imported from ${source}`],
     });
   }
 
-  const created = plan.creates.length;
+  // The logins supplied for accounts already on file. Last, so a profile sharing one that isn't
+  // in this file is told from the ones that are: its password changed too, and that is a change
+  // its runner has to load.
+  for (const { accountId, password } of [...plan.updates, ...plan.creates]) {
+    if (!accountId || !password) continue;
+    const others = await prisma.$transaction(async (tx) => {
+      await tx.vaultAccount.update({
+        where: { id: accountId },
+        data: { passwordEnc: encrypt(password, { entity: "vault_account", field: "password" }) },
+      });
+      return loginChanged(tx, {
+        id: accountId,
+        except: written,
+        at: importedAt,
+        by: viewer.discordUserId,
+      });
+    });
+    changes.push(
+      ...others.map((profile) => ({
+        actorDiscordId: viewer.discordUserId,
+        ownerDiscordId: viewer.discordUserId,
+        entity: VaultEntity.VAULT_PROFILE,
+        entityId: profile.id,
+        action: VaultAction.UPDATE,
+        siteKey,
+        assigneeId: assigneeOf.get(accountId) ?? null,
+        label: profile.name,
+        fields: ["account password"],
+      })),
+    );
+  }
+
+  issues.push(...plan.issues);
   const updated = plan.updates.length;
   const skipped = plan.needPassword.length + plan.issues.length;
 
@@ -306,5 +378,13 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
   );
 
   revalidatePath("/dashboard/profiles");
-  return { ok: true, created, updated, skipped, needPassword: plan.needPassword, issues };
+  return {
+    ok: true,
+    created,
+    updated,
+    skipped,
+    // Each address once, however many of the profiles skipped for it were on it.
+    needPassword: [...new Set(plan.needPassword)],
+    issues,
+  };
 }

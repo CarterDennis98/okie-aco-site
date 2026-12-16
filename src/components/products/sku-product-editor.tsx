@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { SKU_ACTIONS } from "@/components/products/sku-actions";
 import {
   BUTTON_DANGER_SM,
   BUTTON_OUTLINE,
@@ -13,27 +14,26 @@ import {
 } from "@/components/ui/styles";
 import type { CatalogProduct } from "@/db/queries/products";
 import { PRODUCT_NAME_LIMIT, SET_NAME_LIMIT } from "@/lib/products/product-input";
-import { createPkcProduct, deletePkcProduct, updatePkcProduct } from "@/lib/products/pkc-actions";
-import {
-  EMPTY_PKC_PRODUCT,
-  parsePkcProductInput,
-  type PkcProductFields,
-} from "@/lib/products/pkc-input";
+import { EMPTY_SKU, type SkuFields } from "@/lib/products/sku-input";
+import { SKU_LISTS, type SkuList, type SkuSite } from "@/lib/products/sku-lists";
 
 /**
- * "Post SKU" and a SKU's "Edit" on Pokémon Center Products -- a native <dialog>, like the
- * raffle editor. The fields are the ones a SKU is posted with: its number (or a product link
- * to read the number from), its name and set, the retail price, the PAS fee, and a picture.
+ * "Post SKU" and a SKU's "Edit" on a retailer's SKU page -- a native <dialog>, like the raffle
+ * editor. The fields are the ones a SKU is posted with: what identifies it (Pokémon Center's
+ * item number, a Topps product link), its name and set, the retail price, the PAS fee, and a
+ * picture. The words, and the rule for what identifies one, are the retailer's own -- see
+ * sku-lists.ts.
  *
  * Checked here for a fast answer and again by the action, which is the check that holds.
  */
 
 const field = `${FIELD} w-full`;
 
-function fieldsOf(product: CatalogProduct | null): PkcProductFields {
-  if (!product) return { ...EMPTY_PKC_PRODUCT };
+function fieldsOf(product: CatalogProduct | null, list: SkuList): SkuFields {
+  if (!product) return { ...EMPTY_SKU };
   return {
-    sku: product.sku,
+    // Where the number means nothing, what was typed is the link -- and that's what to edit.
+    sku: list.showSku ? product.sku : (product.url ?? ""),
     name: product.name,
     setName: product.setName,
     price: product.priceCents === null ? "" : (product.priceCents / 100).toFixed(2),
@@ -42,37 +42,52 @@ function fieldsOf(product: CatalogProduct | null): PkcProductFields {
   };
 }
 
-export function PkcProductEditor({
+export function SkuProductEditor({
+  site,
   product,
   sets,
 }: {
+  site: SkuSite;
   /** The SKU being edited; null for "Post SKU". */
   product: CatalogProduct | null;
   /** Set names already in use, offered as the set is typed. */
   sets: string[];
 }) {
+  const list = SKU_LISTS[site];
+  const { copy } = list;
+  const actions = SKU_ACTIONS[site];
   const dialog = useRef<HTMLDialogElement>(null);
-  const [fields, setFields] = useState<PkcProductFields>(() => fieldsOf(product));
+  const [fields, setFields] = useState<SkuFields>(() => fieldsOf(product, list));
+  // The name a pasted link filled in, so a corrected link refills it and a typed name is left be.
+  const [filledName, setFilledName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
   const id = product?.id ?? "new";
 
   function open() {
-    setFields(fieldsOf(product));
+    setFields(fieldsOf(product, list));
+    setFilledName("");
     setError(null);
     dialog.current?.showModal();
   }
 
-  function set<K extends keyof PkcProductFields>(key: K, value: string) {
+  function set<K extends keyof SkuFields>(key: K, value: string) {
     setFields((current) => ({ ...current, [key]: value }));
   }
 
+  function setSku(value: string) {
+    const name = list.nameFrom?.(value)?.slice(0, PRODUCT_NAME_LIMIT) ?? null;
+    const fills = name !== null && (!fields.name.trim() || fields.name === filledName);
+    setFields({ ...fields, sku: value, ...(fills ? { name } : {}) });
+    if (fills) setFilledName(name);
+  }
+
   function save() {
-    const checked = parsePkcProductInput(fields);
+    const checked = list.parse(fields);
     if (!checked.ok) return setError(checked.error);
     startSaving(async () => {
       const result = await (
-        product ? updatePkcProduct({ id: product.id, fields }) : createPkcProduct({ fields })
+        product ? actions.update({ id: product.id, fields }) : actions.create({ fields })
       ).catch(() => ({ ok: false as const, error: "That didn't save. Check your connection." }));
       if (!result.ok) return setError(result.error);
       dialog.current?.close();
@@ -105,7 +120,7 @@ export function PkcProductEditor({
           scrollbars. See SetEditor. */}
       <dialog
         ref={dialog}
-        aria-labelledby={`pkc-${id}-title`}
+        aria-labelledby={`sku-${id}-title`}
         className={`${PANEL} m-auto max-h-[calc(100dvh-2rem)] w-[min(34rem,calc(100vw-2rem))] overflow-hidden p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col`}
       >
         <form
@@ -118,13 +133,11 @@ export function PkcProductEditor({
         >
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 id={`pkc-${id}-title`} className="text-base font-semibold text-white">
+              <h2 id={`sku-${id}-title`} className="text-base font-semibold text-white">
                 {product ? "Edit SKU" : "Post SKU"}
               </h2>
               <p className="mt-1 text-xs text-[var(--color-muted)]">
-                {product
-                  ? "Sign-ups stay as members left them. The next Valor export builds from what you save."
-                  : "Members can sign up as soon as it’s posted. The Valor export builds a task group for each combination of SKUs signed up for."}
+                {product ? copy.editing : copy.posting}
               </p>
             </div>
             <button
@@ -138,53 +151,52 @@ export function PkcProductEditor({
           </div>
 
           <div>
-            <label htmlFor={`pkc-${id}-sku`} className={LABEL}>
-              SKU
+            <label htmlFor={`sku-${id}-sku`} className={LABEL}>
+              {copy.skuLabel}
             </label>
             <input
-              id={`pkc-${id}-sku`}
+              id={`sku-${id}-sku`}
               value={fields.sku}
-              onChange={(event) => set("sku", event.currentTarget.value)}
-              placeholder="10-10425-120"
+              onChange={(event) => setSku(event.currentTarget.value)}
+              placeholder={copy.skuPlaceholder}
               autoComplete="off"
-              aria-describedby={`pkc-${id}-sku-hint`}
+              aria-describedby={`sku-${id}-sku-hint`}
               className={field}
             />
-            <p id={`pkc-${id}-sku-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
-              Pokémon Center&rsquo;s item number, or paste the product link and the number is read
-              from it. It&rsquo;s what Valor&rsquo;s tasks watch.
+            <p id={`sku-${id}-sku-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
+              {copy.skuHint}
             </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor={`pkc-${id}-name`} className={LABEL}>
+              <label htmlFor={`sku-${id}-name`} className={LABEL}>
                 Product name
               </label>
               <input
-                id={`pkc-${id}-name`}
+                id={`sku-${id}-name`}
                 value={fields.name}
                 onChange={(event) => set("name", event.currentTarget.value)}
                 maxLength={PRODUCT_NAME_LIMIT}
-                placeholder="Elite Trainer Box"
+                placeholder={copy.namePlaceholder}
                 className={field}
               />
             </div>
             <div>
-              <label htmlFor={`pkc-${id}-set`} className={LABEL}>
-                Set name
+              <label htmlFor={`sku-${id}-set`} className={LABEL}>
+                {copy.setLabel}
               </label>
               <input
-                id={`pkc-${id}-set`}
+                id={`sku-${id}-set`}
                 value={fields.setName}
                 onChange={(event) => set("setName", event.currentTarget.value)}
                 maxLength={SET_NAME_LIMIT}
-                list={`pkc-${id}-sets`}
-                placeholder="Mega Evolution — Ascended Heroes"
+                list={`sku-${id}-sets`}
+                placeholder={copy.setPlaceholder}
                 autoComplete="off"
                 className={field}
               />
-              <datalist id={`pkc-${id}-sets`}>
+              <datalist id={`sku-${id}-sets`}>
                 {sets.map((name) => (
                   <option key={name} value={name} />
                 ))}
@@ -195,11 +207,11 @@ export function PkcProductEditor({
           <div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-[9rem_9rem]">
               <div>
-                <label htmlFor={`pkc-${id}-price`} className={LABEL}>
+                <label htmlFor={`sku-${id}-price`} className={LABEL}>
                   Price <span className="font-normal">(retail)</span>
                 </label>
                 <input
-                  id={`pkc-${id}-price`}
+                  id={`sku-${id}-price`}
                   value={fields.price}
                   onChange={(event) => set("price", event.currentTarget.value)}
                   inputMode="decimal"
@@ -208,36 +220,36 @@ export function PkcProductEditor({
                 />
               </div>
               <div>
-                <label htmlFor={`pkc-${id}-pas`} className={LABEL}>
+                <label htmlFor={`sku-${id}-pas`} className={LABEL}>
                   PAS fee <span className="font-normal">(per unit)</span>
                 </label>
                 <input
-                  id={`pkc-${id}-pas`}
+                  id={`sku-${id}-pas`}
                   value={fields.pasFee}
                   onChange={(event) => set("pasFee", event.currentTarget.value)}
                   inputMode="decimal"
                   placeholder="$5"
-                  aria-describedby={`pkc-${id}-pas-hint`}
+                  aria-describedby={`sku-${id}-pas-hint`}
                   className={field}
                 />
               </div>
             </div>
-            <p id={`pkc-${id}-pas-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
+            <p id={`sku-${id}-pas-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
               Shown to members beside the price. Display only: bills take their fee from the PAS
               run.
             </p>
           </div>
 
           <div>
-            <label htmlFor={`pkc-${id}-image`} className={LABEL}>
+            <label htmlFor={`sku-${id}-image`} className={LABEL}>
               Image link
             </label>
             <input
-              id={`pkc-${id}-image`}
+              id={`sku-${id}-image`}
               value={fields.imageUrl}
               onChange={(event) => set("imageUrl", event.currentTarget.value)}
               inputMode="url"
-              placeholder="https://www.pokemoncenter.com/images/…"
+              placeholder={copy.imagePlaceholder}
               className={field}
             />
           </div>
@@ -291,7 +303,15 @@ const DOUBLE_CLICK_MS = 400;
  * raffle's Delete does. The count it shows is the count the action checks, so nobody's
  * sign-up made since is deleted unseen.
  */
-export function DeletePkcProductButton({ productId, picks }: { productId: string; picks: number }) {
+export function DeleteSkuButton({
+  site,
+  productId,
+  picks,
+}: {
+  site: SkuSite;
+  productId: string;
+  picks: number;
+}) {
   const [armedAt, setArmedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -312,7 +332,7 @@ export function DeletePkcProductButton({ productId, picks }: { productId: string
     if (now - armedAt < DOUBLE_CLICK_MS) return;
     setArmedAt(null);
     startTransition(async () => {
-      const result = await deletePkcProduct({ id: productId, picks }).catch(() => ({
+      const result = await SKU_ACTIONS[site].remove({ id: productId, picks }).catch(() => ({
         ok: false as const,
         error: "That didn't go through. Check your connection.",
       }));

@@ -3,11 +3,12 @@ import "server-only";
 import { toAycdProfile, type ExportableProfile } from "@/lib/vault/aycd";
 import { decrypt } from "@/lib/vault/crypto";
 import { toHiddenCsv, type HiddenGroup } from "@/lib/vault/hidden";
+import { toMakebotCsv } from "@/lib/vault/makebot";
 
 /**
  * What the profile exports share: the operator's (api/admin/vault/export) and a member's own
  * (api/vault/export). Built here once so a member's download is byte-for-byte the file the
- * operator would load for them -- and so the operator's Hidden file decrypts exactly as the
+ * operator would load for them -- and so the Hidden and Makebot files decrypt exactly as the
  * AYCD one does.
  */
 
@@ -48,6 +49,11 @@ export function aycdFile(rows: StoredProfile[]): string {
  */
 export function hiddenFile(rows: StoredProfile[], group: HiddenGroup): string {
   return toHiddenCsv(rows.map(withSecrets), group);
+}
+
+/** Makebot's profile CSV -- see makebot.ts. Decrypted, and recorded first, exactly as aycdFile is. */
+export function makebotFile(rows: StoredProfile[]): string {
+  return toMakebotCsv(rows.map(withSecrets));
 }
 
 export function fileResponse(body: string, filename: string, contentType: string): Response {

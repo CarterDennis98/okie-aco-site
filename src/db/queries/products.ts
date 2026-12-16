@@ -1,6 +1,8 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
+import { profilesIn } from "@/db/queries/admin-vault";
+import type { VaultScope } from "@/lib/auth/admin-scope";
 import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import {
   qtysByProfile,
@@ -23,7 +25,8 @@ export type CatalogProduct = {
   siteKey: string;
   setName: string;
   name: string;
-  url: string;
+  /** The product's page. Null only on Topps, where one can go up before its page does. */
+  url: string | null;
   sku: string;
   priceCents: number | null;
   /** The PAS fee per unit members are shown. Display only; see DropProduct. */
@@ -192,41 +195,68 @@ async function selectionRows(where: {
   }));
 }
 
+export type SignupCount = {
+  members: number;
+  profiles: number;
+  /** Of the profiles, how many bill to an address other than the one they ship to. */
+  billElsewhere: number;
+};
+
 /**
- * How many members and ACTIVE profiles each product would run on, for the operator's view of
- * the page. Counted by the same rule the export builds tasks with, so the two never disagree.
+ * What's posted on a retailer, and how many members and ACTIVE profiles each product would run
+ * on -- with how many are signed up for any of it, and how many there are at all. Counted by the
+ * same rule the exports narrow and build by, so the two never disagree.
+ *
+ * `scope` narrows the counts to one runner's profiles (vaultScopeFor): what THEIR bot would run.
+ * Left out, everyone's.
  */
-export async function getSelectionCounts(
+export async function getSignups(
   siteKey: string,
-): Promise<Record<string, { members: number; profiles: number }>> {
+  scope?: VaultScope,
+): Promise<{
+  products: CatalogProduct[];
+  counts: Record<string, SignupCount>;
+  /** Signed up for anything posted. */
+  any: SignupCount;
+  /** Every profile an export takes, signed up or not. */
+  all: SignupCount;
+}> {
   const [catalog, selections] = await Promise.all([
     getCatalog(siteKey),
     selectionRows({ siteKey }),
   ]);
-  const members = [...new Set(selections.map((s) => s.discordUserId))];
   const profiles = await prisma.vaultProfile.findMany({
-    // As the exports read them: active, and none flagged with an error.
-    where: { siteKey, active: true, ...NO_OPEN_ERROR, discordUserId: { in: members } },
-    select: { id: true, discordUserId: true },
+    // As the exports read them: active, and none flagged with an error. AND, never a spread, so
+    // the scope's own retailers and runner narrow this rather than being replaced by it.
+    where: { AND: [profilesIn(scope), { siteKey, active: true, ...NO_OPEN_ERROR }] },
+    select: { id: true, discordUserId: true, sameBillingAndShipping: true },
   });
   const skus = skusByProfile(profiles, selections, catalog);
 
-  const counts: Record<string, { members: number; profiles: number }> = {};
-  const bySku = new Map(catalog.map((p) => [p.sku, p.id]));
-  for (const product of catalog) counts[product.id] = { members: 0, profiles: 0 };
-  const seen = new Map<string, Set<string>>();
-  for (const profile of profiles) {
-    for (const sku of skus.get(profile.id) ?? []) {
-      const id = bySku.get(sku);
-      if (!id) continue;
-      counts[id].profiles += 1;
-      const owners = seen.get(id) ?? new Set<string>();
-      owners.add(profile.discordUserId);
-      seen.set(id, owners);
-    }
-  }
-  for (const [id, owners] of seen) counts[id].members = owners.size;
-  return counts;
+  const count = (of: typeof profiles): SignupCount => ({
+    members: new Set(of.map((p) => p.discordUserId)).size,
+    profiles: of.length,
+    billElsewhere: of.filter((p) => !p.sameBillingAndShipping).length,
+  });
+  return {
+    products: catalog,
+    counts: Object.fromEntries(
+      catalog.map((product) => [
+        product.id,
+        count(profiles.filter((p) => skus.get(p.id)?.includes(product.sku))),
+      ]),
+    ),
+    any: count(profiles.filter((p) => skus.get(p.id)?.length)),
+    all: count(profiles),
+  };
+}
+
+/** The counts alone, for whoever posts on a products page. See getSignups. */
+export async function getSelectionCounts(
+  siteKey: string,
+  scope?: VaultScope,
+): Promise<Record<string, SignupCount>> {
+  return (await getSignups(siteKey, scope)).counts;
 }
 
 /**

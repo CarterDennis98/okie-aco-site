@@ -287,6 +287,40 @@ export type SiteStyle = {
   hiddenGroup?: { name: string; id: string };
 
   /**
+   * Whether this retailer's bot is MAKEBOT, which loads files of its own rather than AYCD's: a
+   * profile CSV, and each mailbox as one line. Offered first on the exports, since it's what
+   * gets loaded, with AYCD's file still beside it. See makebot.ts and profile-format.ts.
+   *
+   * Only where the export shows ONE profile link to put the format picker beside, for the
+   * reason hiddenGroup gives. A test pins it.
+   *
+   * Unset: AYCD's file only.
+   */
+  makebot?: boolean;
+
+  /**
+   * How many of a member's profiles may share ONE LOGIN here: the same email, and the same
+   * address, on a card each.
+   *
+   * One everywhere but Topps, and the one is held by the database too (the partial unique on
+   * VaultProfile.accountId), so raising it on another retailer takes a migration with it. Topps
+   * cancels hard down to its limits per account, so its runner wants one account per address
+   * with up to five cards on it (CrispHeinz, 2026-12-15). Before this, members got there with
+   * five spellings of one Gmail address, which Topps's accounts didn't match.
+   *
+   * Read by the profile form, the save and import actions, and the export, whose accounts file
+   * lists a shared login once.
+   */
+  profilesPerAccount?: number;
+
+  /**
+   * How this retailer's runner wants members to set their accounts up, shown above their profiles
+   * here from before they have any. For what the page can't enforce or work out for itself: a rule
+   * the bot needs is a field of its own.
+   */
+  accountAdvice?: string;
+
+  /**
    * Which of this retailer's CANCELLATIONS flag a profile, by the policy it gave -- set where
    * only some should. Lowercase.
    *
@@ -456,7 +490,16 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
     // unset. No profileSoftCap, as on Crunchyroll.
     //
     // CrispHeinz's Makebot names the store by its domain -- "shop.topps.com" for the US
-    // store, "shop-uk.topps.com" for the UK one -- and siteKey folds both into this key.
+    // store, "shop-uk.topps.com" for the UK one -- and siteKey folds both into this key. It
+    // loads its own profile CSV and mailbox lines: see makebot.
+    //
+    // One account per address, with up to five cards on it. See profilesPerAccount. The rest of
+    // the advice is CrispHeinz's as well: a dotted Gmail address is not the account's email, so
+    // he was correcting them by hand, and a jigged address has to age before it checks out.
+    makebot: true,
+    profilesPerAccount: 5,
+    accountAdvice:
+      "Topps cancels orders past its limits, so use one account per address. Up to 5 profiles can share an account: the same email and address, with a different card on each. Use the account’s exact email every time, not a version with dots added. Real addresses run first. Jigged ones need time to age, and may sit out some drops.",
     selfServe: true,
   },
   mattel: {
@@ -657,6 +700,19 @@ export function siteHiddenGroup(
   site: string | null | undefined,
 ): { name: string; id: string } | null {
   return siteStyle(site).hiddenGroup ?? null;
+}
+
+/**
+ * Whether this retailer's bot loads Makebot's own files. Read by the export route, which
+ * refuses them anywhere else, and by the profiles page, which offers them. See `makebot`.
+ */
+export function siteUsesMakebot(site: string | null | undefined): boolean {
+  return siteStyle(site).makebot === true;
+}
+
+/** How many profiles may share one login here: one, unless the retailer says more. See `profilesPerAccount`. */
+export function siteProfilesPerAccount(site: string | null | undefined): number {
+  return siteStyle(site).profilesPerAccount ?? 1;
 }
 
 /**

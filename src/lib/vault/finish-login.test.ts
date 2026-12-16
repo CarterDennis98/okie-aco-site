@@ -101,7 +101,7 @@ const account = (id: string) =>
       passwordEnc: true,
       cardCvvEnc: true,
       assigneeId: true,
-      profile: { select: { name: true, cardLast4: true } },
+      profiles: { select: { name: true, cardLast4: true } },
     },
   });
 
@@ -146,14 +146,14 @@ describe.skipIf(!canRun)("finishing a login into a profile", () => {
     expect(result).toEqual({ ok: true });
 
     const after = await account(login.id);
-    expect(after.profile).toMatchObject({ cardLast4: "4242" });
+    expect(after.profiles).toMatchObject([{ cardLast4: "4242" }]);
     expect(passwordOf(after.passwordEnc)).toBe("old-pass");
     expect(after.assigneeId).toBe(RUNNER);
     // The card on the profile carries its own code now.
     expect(after.cardCvvEnc).toBeNull();
     // Finished, so no longer waiting -- and the runner's queue says what it was.
     expect(await unfinishedEmails()).toEqual([]);
-    expect(recorded.labels).toEqual([`${after.profile!.name} (finished ${login.email})`]);
+    expect(recorded.labels).toEqual([`${after.profiles[0].name} (finished ${login.email})`]);
   });
 
   it("takes a new password and email typed while finishing", async () => {
@@ -180,7 +180,7 @@ describe.skipIf(!canRun)("finishing a login into a profile", () => {
     expect(result).toEqual({ ok: true });
 
     const after = await account(login.id);
-    expect(after.profile).not.toBeNull();
+    expect(after.profiles).toHaveLength(1);
     expect(passwordOf(after.passwordEnc)).toBe("typed-pass");
     expect(await prisma.vaultAccount.count({ where: { discordUserId: MEMBER } })).toBe(1);
   });
@@ -191,7 +191,7 @@ describe.skipIf(!canRun)("finishing a login into a profile", () => {
     const result = await saveProfile(form({ loginId: login.id, email: login.email }));
     expect(result).toEqual({ ok: false, error: "Enter the retailer account password." });
     // Nothing written: still a login, still waiting.
-    expect((await account(login.id)).profile).toBeNull();
+    expect((await account(login.id)).profiles).toEqual([]);
   });
 
   it("refuses someone else's login, and one already finished", async () => {
@@ -200,7 +200,7 @@ describe.skipIf(!canRun)("finishing a login into a profile", () => {
       ok: false,
       error: "Login not found.",
     });
-    expect((await account(theirs.id)).profile).toBeNull();
+    expect((await account(theirs.id)).profiles).toEqual([]);
 
     const mine = await oldLogin(MEMBER, "twice");
     expect((await saveProfile(form({ loginId: mine.id, email: mine.email }))).ok).toBe(true);

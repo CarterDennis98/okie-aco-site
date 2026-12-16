@@ -103,7 +103,7 @@ export function RaffleEditor({
   function pick(product: CatalogProduct) {
     setFields((current) => ({
       ...current,
-      url: product.url,
+      url: product.url ?? "",
       sku: product.sku,
       name: product.name,
       price: product.priceCents === null ? "" : (product.priceCents / 100).toFixed(2),

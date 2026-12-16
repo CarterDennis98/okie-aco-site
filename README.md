@@ -217,6 +217,18 @@ mutation-checked: removing `discordUserId` from the `where` clause makes it fail
   card is re-encrypted into the profile's own columns on the server
   (`src/lib/vault/card-secrets.ts`) — every envelope is bound to its column, so a plain copy of
   the ciphertext would never decrypt there.
+- **A login is one profile's, except on Topps.** Topps cancels orders past its limits per
+  account, so members run one account per address there with up to five cards on it
+  (`profilesPerAccount` in `src/lib/sites.ts`). Profiles that share a login share its email and
+  password and nothing else: a new password is a change to every one of them, the login is
+  deleted with the last of them, and it moves between runners whole. Everywhere else a partial
+  unique index on `vault_profiles` holds the one, so raising the number on another retailer takes
+  a migration as well. See `src/lib/vault/shared-login.ts`.
+- **Topps is run from sign-ups, like Pokémon Center.** Its runner posts what they're running on
+  `/dashboard/products/topps` and members tick it there. The admin Profiles page then exports only
+  the ones who signed up, in the files Topps's bot loads: profiles as Makebot's CSV, mailboxes as
+  `imap.gmail.com:993:email:password` lines, and accounts as `email:password`. See
+  `src/lib/products/sku-lists.ts` and `src/lib/vault/makebot.ts`.
 - **ACO credit is a ledger, never a stored balance.** `aco_credits` holds each give (+) and
   take-back (−), and each bill records what it spent in `pas_bills.credit_cents`; a balance is
   the one less the other, on real runs only (`src/db/queries/aco-credit.ts`). The bot reads

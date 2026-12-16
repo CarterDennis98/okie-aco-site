@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/db/client";
 import type { Prisma } from "@/generated/prisma/client";
 import { getRunnerNames, isRunnerFor } from "@/db/queries/runners";
-import { VaultAction, VaultEntity } from "@/generated/prisma/enums";
+import { VaultEntity } from "@/generated/prisma/enums";
 import { EVERYONE } from "@/lib/auth/admin-scope";
 import { requireAdmin } from "@/lib/auth/guard";
 import { isKnownSite, siteStyle, siteUsesProfiles } from "@/lib/sites";
 import { recordBulkChange, type ChangeRecord } from "@/lib/vault/audit";
+import { handover, moveWaitingEdits } from "@/lib/vault/login-store";
 
 /**
  * Moving profiles between runners. FULL ADMINS ONLY: every export here calls
@@ -25,6 +26,10 @@ import { recordBulkChange, type ChangeRecord } from "@/lib/vault/audit";
  * Edits the member made that are STILL waiting to reach a bot move with the profile: the new
  * runner loads its current details anyway, and the old one is taking it off, so the old
  * queue has nothing left to do with them.
+ *
+ * A LOGIN MOVES WHOLE. Who runs a profile is kept on its login, so the profiles that share one
+ * (Topps) go together, whichever of them was picked: one account can't be signed in to from two
+ * bots. Each is still a line of its own in both queues.
  *
  * Moves are recorded in `admin_audit` as well, since `vault_changes` rows are a to-do list
  * that gets confirmed away and this is the permanent record of who reassigned what.
@@ -80,14 +85,14 @@ export async function assignProfiles(form: FormData): Promise<AssignResult> {
       email: true,
       discordUserId: true,
       assigneeId: true,
-      profile: { select: { id: true, name: true } },
+      profiles: { select: { id: true, name: true }, orderBy: { name: "asc" } },
     },
   });
   // Not an error: the selection was valid, it was just already where it was being sent.
   if (accounts.length === 0) return { ok: true, moved: 0 };
 
   const ids = accounts.map((account) => account.id);
-  const profileIds = accounts.flatMap((account) => (account.profile ? [account.profile.id] : []));
+  const profileIds = accounts.flatMap((account) => account.profiles.map((profile) => profile.id));
   const previous = Object.fromEntries(
     [...Map.groupBy(accounts, (account) => account.assigneeId)].map(([id, list]) => [
       id,
@@ -98,17 +103,7 @@ export async function assignProfiles(form: FormData): Promise<AssignResult> {
   await prisma.$transaction([
     prisma.vaultAccount.updateMany({ where: { id: { in: ids } }, data: { assigneeId: to } }),
     // Waiting edits follow the profile -- see the note at the top.
-    prisma.vaultChange.updateMany({
-      where: {
-        appliedAt: null,
-        action: { notIn: [VaultAction.ASSIGN, VaultAction.UNASSIGN] },
-        OR: [
-          { entity: VaultEntity.VAULT_ACCOUNT, entityId: { in: ids } },
-          { entity: VaultEntity.VAULT_PROFILE, entityId: { in: profileIds } },
-        ],
-      },
-      data: { assigneeId: to },
-    }),
+    moveWaitingEdits({ loginIds: ids, profileIds }, to),
     prisma.adminAudit.create({
       data: {
         actorDiscordId: viewer.discordUserId,
@@ -127,41 +122,46 @@ export async function assignProfiles(form: FormData): Promise<AssignResult> {
   ]);
 
   // The pair of changes per row. A profile is named by its profile row, which is what the
-  // queue and the member's page already key on; a login-only retailer's login stands alone.
+  // queue and the member's page already key on; a login with no profile on it stands alone.
   const changes: ChangeRecord[] = [];
   const incoming: ChangeRecord[] = [];
   for (const account of accounts) {
-    const subject = account.profile
-      ? {
-          entity: VaultEntity.VAULT_PROFILE,
-          entityId: account.profile.id,
-          label: account.profile.name,
-        }
-      : { entity: VaultEntity.VAULT_ACCOUNT, entityId: account.id, label: account.email };
-    const base = {
-      actorDiscordId: viewer.discordUserId,
-      ownerDiscordId: account.discordUserId,
-      siteKey,
-      ...subject,
-    };
-    const arriving = { ...base, action: VaultAction.ASSIGN, assigneeId: to };
-    changes.push(
-      { ...base, action: VaultAction.UNASSIGN, assigneeId: account.assigneeId },
-      arriving,
-    );
-    incoming.push(arriving);
+    const subjects =
+      account.profiles.length > 0
+        ? account.profiles.map((profile) => ({
+            entity: VaultEntity.VAULT_PROFILE,
+            entityId: profile.id,
+            label: profile.name,
+          }))
+        : [{ entity: VaultEntity.VAULT_ACCOUNT, entityId: account.id, label: account.email }];
+    for (const subject of subjects) {
+      const [leaving, arriving] = handover(
+        {
+          actorDiscordId: viewer.discordUserId,
+          ownerDiscordId: account.discordUserId,
+          siteKey,
+          ...subject,
+        },
+        account.assigneeId,
+        to,
+      );
+      changes.push(leaving, arriving);
+      incoming.push(arriving);
+    }
   }
+  // Counted as the queue and the page list them: by profile, not by login.
+  const moved = incoming.length;
 
   const noun = siteUsesProfiles(siteKey) ? "profile" : "login";
   const toName = (await getRunnerNames([to]))[to];
   await recordBulkChange(
     changes,
     viewer.displayName,
-    `moved ${ids.length} ${siteKey} ${noun}${ids.length === 1 ? "" : "s"} to ${toName}`,
+    `moved ${moved} ${siteKey} ${noun}${moved === 1 ? "" : "s"} to ${toName}`,
     // Each name once, not once per half of the move.
     { listed: incoming, at: new Date() },
   );
 
   revalidatePath("/admin/profiles");
-  return { ok: true, moved: ids.length };
+  return { ok: true, moved };
 }
