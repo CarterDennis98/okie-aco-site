@@ -5,6 +5,7 @@ import type { ClaimStatus, ListingStatus } from "@/generated/prisma/enums";
 import type { Viewer } from "@/lib/auth/guard";
 import { shipTo, type RaffleRef, type ShipTo } from "@/lib/marketplace/address-limit";
 import { MARKET_SITES } from "@/lib/marketplace/listing-input";
+import { openClaims, type OpenClaim } from "@/lib/marketplace/open-claims";
 import { searchTerms } from "@/lib/products/sets";
 import { addressTitle } from "@/lib/vault/address-book";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
@@ -587,6 +588,28 @@ export async function getAllClaims(take = 1000): Promise<OverseenClaimRow[]> {
 /** Claims still waiting on the seller's order with their raffle's deadline gone, for the operator's tab. */
 export async function getOverdueClaimCount(now: Date): Promise<number> {
   return prisma.marketClaim.count({ where: { status: "CLAIMED", listing: { deadline: { lte: now } } } });
+}
+
+/**
+ * A seller's claims still waiting to be ordered, a row per purchase, for their Selling tab's Open
+ * claims: who bought what, and whether their fee is in. No checkout details -- those are on each
+ * claim's page, and in the export.
+ */
+export async function getOpenClaims(sellerId: string, now: Date = new Date()): Promise<OpenClaim[]> {
+  const rows = await prisma.marketClaim.findMany({
+    where: { status: "CLAIMED", listing: { sellerId } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      batchId: true,
+      buyerId: true,
+      feePaidAt: true,
+      buyerPaidAt: true,
+      cardErasedAt: true,
+      buyer: { select: { username: true, globalName: true } },
+      listing: { select: { siteKey: true, name: true, setName: true, qty: true, deadline: true } },
+    },
+  });
+  return openClaims(rows, now);
 }
 
 /** How many of a seller's claims still need them: unpaid fees, or paid and not yet ordered. */

@@ -241,10 +241,67 @@ function address(parts: {
 export function exportPhone(
   profile: Pick<ExportableProfile, "id" | "siteKey" | "phone" | "shipState">,
 ): string {
+  if (siteBotGeneratesPhone(profile.siteKey)) return profile.phone?.trim() || BOT_SENTINEL_PHONE;
+  return dialablePhone(profile);
+}
+
+/**
+ * The number itself, never Valor's "0": the stored one, or the generated one above. What
+ * exportPhone gives off Valor -- and what a file for a bot that ISN'T Valor needs on every
+ * retailer, Pokémon Center included. See shikari.ts.
+ */
+export function dialablePhone(
+  profile: Pick<ExportableProfile, "id" | "phone" | "shipState">,
+): string {
   const stored = profile.phone?.trim() ?? "";
-  if (siteBotGeneratesPhone(profile.siteKey)) return stored || BOT_SENTINEL_PHONE;
   if (stored && stored !== BOT_SENTINEL_PHONE) return stored;
   return randomPhone(profile.shipState, seededRandom(profile.id));
+}
+
+/**
+ * An address as every bot but AYCD takes one: first and last name apart, and the state and
+ * country as their two-letter codes.
+ */
+export type CodedAddress = {
+  firstName: string;
+  lastName: string;
+  line1: string;
+  line2: string;
+  postCode: string;
+  city: string;
+  country: string;
+  state: string;
+};
+
+/** Where a profile ships and where it bills, the billing written out even when it's the same. */
+export function codedAddresses(profile: ExportableProfile): {
+  shipping: CodedAddress;
+  billing: CodedAddress;
+} {
+  const shipping: CodedAddress = {
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    line1: profile.shipLine1,
+    line2: profile.shipLine2 ?? "",
+    postCode: profile.shipPostalCode,
+    city: profile.shipCity,
+    country: countryCode(profile.shipCountry) || "US",
+    state: stateCode(profile.shipState),
+  };
+  if (profile.sameBillingAndShipping) return { shipping, billing: shipping };
+  return {
+    shipping,
+    billing: {
+      firstName: profile.billFirstName ?? profile.firstName,
+      lastName: profile.billLastName ?? profile.lastName,
+      line1: profile.billLine1 ?? "",
+      line2: profile.billLine2 ?? "",
+      postCode: profile.billPostalCode ?? "",
+      city: profile.billCity ?? "",
+      country: countryCode(profile.billCountry ?? "") || "US",
+      state: stateCode(profile.billState ?? ""),
+    },
+  };
 }
 
 export function toAycdProfile(profile: ExportableProfile): AycdProfile {

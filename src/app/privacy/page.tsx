@@ -230,8 +230,8 @@ export default function PrivacyPage() {
         number, addresses, and card — plus the profile&rsquo;s account email, for reference — is made
         for that claim on our server. The copy&rsquo;s card number and security code are encrypted like
         the originals, and the seller is the only person who can open them: to reveal the card and
-        type it into the retailer&rsquo;s checkout, or to download the claim as an AYCD file for their
-        bot. Each reveal and each download is logged with who did it, when, and whose card it was.
+        type it into the retailer&rsquo;s checkout, or to download the claim as a profile file for
+        their bot. Each reveal and each download is logged with who did it, when, and whose card it was.
         An Okie admin can read a claim to help sort out a problem, but cannot see its card.
       </p>
       <p>

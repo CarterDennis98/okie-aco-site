@@ -1,4 +1,4 @@
-import { countryCode, exportPhone, stateCode, type ExportableProfile } from "@/lib/vault/aycd";
+import { codedAddresses, exportPhone, type ExportableProfile } from "@/lib/vault/aycd";
 import { detectBrand, normalizeExpiry, normalizePan } from "@/lib/vault/card";
 
 /**
@@ -93,17 +93,6 @@ export function hiddenPhone(phone: string): string {
   return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
 }
 
-type Address = {
-  firstName: string;
-  lastName: string;
-  line1: string;
-  line2: string;
-  postCode: string;
-  city: string;
-  country: string;
-  state: string;
-};
-
 /** One profile as Hidden's columns. The name on the card is the billing name. */
 export function toHiddenRow(
   profile: ExportableProfile,
@@ -111,28 +100,7 @@ export function toHiddenRow(
 ): Record<HiddenColumn, string> {
   // The same number the AYCD file gives this profile -- generated, where it has none.
   const phone = hiddenPhone(exportPhone(profile));
-  const shipping: Address = {
-    firstName: profile.firstName,
-    lastName: profile.lastName,
-    line1: profile.shipLine1,
-    line2: profile.shipLine2 ?? "",
-    postCode: profile.shipPostalCode,
-    city: profile.shipCity,
-    country: countryCode(profile.shipCountry) || "US",
-    state: stateCode(profile.shipState),
-  };
-  const billing: Address = profile.sameBillingAndShipping
-    ? shipping
-    : {
-        firstName: profile.billFirstName ?? profile.firstName,
-        lastName: profile.billLastName ?? profile.lastName,
-        line1: profile.billLine1 ?? "",
-        line2: profile.billLine2 ?? "",
-        postCode: profile.billPostalCode ?? "",
-        city: profile.billCity ?? "",
-        country: countryCode(profile.billCountry ?? "") || "US",
-        state: stateCode(profile.billState ?? ""),
-      };
+  const { shipping, billing } = codedAddresses(profile);
   const cardNumber = normalizePan(profile.cardNumber);
   const expiry = normalizeExpiry(profile.cardExpMonth, profile.cardExpYear);
 
@@ -177,7 +145,7 @@ export function toHiddenRow(
 }
 
 /** Quoted only when it has to be -- a comma, a quote or a line break, "1 Main St, Apt 2" being the usual one. */
-function cell(value: string): string {
+export function csvCell(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
@@ -185,7 +153,7 @@ function cell(value: string): string {
 export function toHiddenCsv(profiles: ExportableProfile[], group: HiddenGroup): string {
   const lines = profiles.map((profile) => {
     const row = toHiddenRow(profile, group);
-    return HIDDEN_HEADER.map((column) => cell(row[column])).join(",");
+    return HIDDEN_HEADER.map((column) => csvCell(row[column])).join(",");
   });
   return [HIDDEN_HEADER.join(","), ...lines].join("\n");
 }

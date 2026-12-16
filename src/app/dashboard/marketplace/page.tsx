@@ -4,6 +4,7 @@ import { ClaimList } from "@/components/marketplace/claim-list";
 import { FetchOrders } from "@/components/marketplace/fetch-orders";
 import { LISTING_GRID, ListingCard } from "@/components/marketplace/listing-card";
 import { ListingForm } from "@/components/marketplace/listing-form";
+import { OpenClaims } from "@/components/marketplace/open-claims";
 import { SellerBatches } from "@/components/marketplace/seller-batches";
 import { SELLER_FEE_FILTERS, SellerFees } from "@/components/marketplace/seller-fees";
 import { SellerMailboxes } from "@/components/marketplace/tracking-tools";
@@ -33,6 +34,7 @@ import {
   getCheckoutChoices,
   getMarket,
   getMarketSellers,
+  getOpenClaims,
   getOverdueClaimCount,
   getProductChoices,
   getSellerBatches,
@@ -69,7 +71,8 @@ const BANDAI = "premium-bandai";
  *                 Premium Bandai's in a section of their own under "Every site"
  *   My claims  -- the wins they claimed, and where each order is
  *   Selling    -- the Team or Marketplace Seller role: post wins (by hand, or found in their
- *                 inboxes by Fetch orders), manage their own, and see the fees buyers owe them
+ *                 inboxes by Fetch orders), manage their own, see the fees buyers owe them, and
+ *                 export the buyers waiting on an order together
  *   Archive    -- wins that closed unclaimed, or were taken down
  *   All claims -- the operator (Logic) alone: every claim, and how quickly each seller confirms
  *                 fees and orders
@@ -108,12 +111,13 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
       ? getBuyerShipments(viewer.discordUserId, new Date(now.getTime() - SAME_RAFFLE_MS))
       : Promise.resolve([]),
   ]);
-  const [batches, products, myPayment, myMailboxes, myFees] = await Promise.all([
+  const [batches, products, myPayment, myMailboxes, myFees, myOpenClaims] = await Promise.all([
     tab === "selling" ? getSellerBatches(viewer.discordUserId, now) : Promise.resolve([]),
     tab === "selling" ? getProductChoices(now) : Promise.resolve([]),
     tab === "selling" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
     tab === "selling" ? getSellerMailboxes(viewer.discordUserId) : Promise.resolve([]),
     tab === "selling" ? getSellerFees(viewer.discordUserId, feeFilter) : Promise.resolve(null),
+    tab === "selling" ? getOpenClaims(viewer.discordUserId, now) : Promise.resolve([]),
   ]);
   const openClaims = claims.filter((c) => c.status !== "DELIVERED" && c.status !== "CANCELLED").length;
   const listingBlocked = hasConfirmedPaymentInfo(myPayment) ? null : STAFF_PAYMENT_MISSING;
@@ -315,6 +319,7 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
               />
             </section>
             {myFees && <SellerFees fees={myFees} filter={feeFilter} hrefFor={(key) => href({ fees: key })} />}
+            <OpenClaims claims={myOpenClaims} nowIso={now.toISOString()} />
             <section className="mt-8">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <h2 className={SECTION_TITLE}>

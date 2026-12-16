@@ -5,14 +5,16 @@ import { ClaimFeePanel } from "@/components/marketplace/claim-fee-panel";
 import { ClaimHeader } from "@/components/marketplace/claim-header";
 import { ClaimStatusBadge } from "@/components/marketplace/claim-status";
 import { ChangeCheckout, ClaimProgress, RevealCard } from "@/components/marketplace/claim-tools";
+import { ClaimsExport } from "@/components/marketplace/claims-export";
 import { RefreshTracking } from "@/components/marketplace/tracking-tools";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { LeadDot, Status } from "@/components/ui/status";
-import { BUTTON_OUTLINE_SM, PAGE_WIDTH, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { PAGE_WIDTH, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import {
   getCheckoutChoices,
   getClaimBatchFor,
   getSellerMailboxes,
+  getSellerTodoCount,
   mailboxStatus,
   type ClaimCheckout,
 } from "@/db/queries/marketplace";
@@ -101,10 +103,11 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
   // Only retailers whose order emails are read follow along by themselves: not Premium Bandai.
   const tracked = tracksOrderEmails(first.listing.siteKey);
 
-  const [sellerPayment, choices, mailbox] = await Promise.all([
+  const [sellerPayment, choices, mailbox, toOrder] = await Promise.all([
     isBuyer ? getStaffPayment(batch.sellerId) : Promise.resolve(null),
     isBuyer && pending.length > 0 ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
     tracked ? getSellerMailboxes(batch.sellerId).then(mailboxStatus) : Promise.resolve(null),
+    isSeller && waiting.length > 0 ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
   ]);
 
   // Where the orders' status comes from, said above them; "Check for updates" sits beside it.
@@ -265,11 +268,25 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
                   })}
                   {isSeller && waiting.length > 0 && (
                     <div className="flex flex-wrap items-center gap-3">
-                      <a href={`/api/marketplace/export?batch=${batch.batchId}`} className={`${BUTTON_OUTLINE_SM} inline-flex`}>
-                        Export to AYCD ({waiting.length} profile{waiting.length === 1 ? "" : "s"})
-                      </a>
+                      <ClaimsExport
+                        siteKey={first.listing.siteKey}
+                        batchIds={[batch.batchId]}
+                        profiles={waiting.length}
+                      />
                       <p className="text-xs text-[var(--color-muted)]">
                         {perWin ? "Each win's own details. " : ""}Every export is logged.
+                        {/* Their other buyers' wins too: those export together. */}
+                        {toOrder > pending.length && (
+                          <>
+                            {" "}
+                            <Link
+                              href="/dashboard/marketplace?tab=selling#open-claims"
+                              className="underline underline-offset-2 hover:text-white"
+                            >
+                              Export several claims at once
+                            </Link>
+                          </>
+                        )}
                       </p>
                     </div>
                   )}
