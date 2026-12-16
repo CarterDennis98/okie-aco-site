@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
+import { keepFields } from "@/components/ui/keep-fields";
 import { BUTTON_PRIMARY_SM, FIELD_SM } from "@/components/ui/styles";
 import { assignProfiles, type AssignResult } from "@/lib/vault/assign-actions";
 
@@ -48,7 +49,11 @@ export function RunnerSelect({
     : [{ id: current, name: `${names[current] ?? current} (not a runner)` }, ...runners];
 
   return (
-    <form action={action} className="flex flex-wrap items-center gap-1.5">
+    <form
+      action={action}
+      onSubmit={keepFields(action)}
+      className="flex flex-wrap items-center gap-1.5"
+    >
       <input type="hidden" name="siteKey" value={siteKey} />
       <input type="hidden" name="accountId" value={accountId} />
       <select
@@ -109,7 +114,11 @@ export function MoveAll({
   );
 
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form
+      action={action}
+      onSubmit={keepFields(action)}
+      className="flex flex-wrap items-center gap-2"
+    >
       <input type="hidden" name="siteKey" value={siteKey} />
       {accountIds.map((accountId) => (
         <input key={accountId} type="hidden" name="accountId" value={accountId} />

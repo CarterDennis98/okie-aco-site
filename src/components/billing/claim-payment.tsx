@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { keepFields } from "@/components/ui/keep-fields";
 import {
   BUTTON_OUTLINE,
   BUTTON_PRIMARY,
@@ -126,6 +127,7 @@ export function ClaimPayment({
       ) : (
         <form
           action={claimAction}
+          onSubmit={keepFields(claimAction)}
           className="mt-3 flex flex-wrap items-end gap-3 motion-safe:animate-reveal"
         >
           <input type="hidden" name="billId" value={billId} />

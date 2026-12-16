@@ -8,6 +8,7 @@ import {
   siteStoresPassword,
   siteStyle,
 } from "@/lib/sites";
+import { keepFields } from "@/components/ui/keep-fields";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
@@ -49,9 +50,16 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
   // Decides what the form SAYS about the files, never what is accepted -- the action checks
   // the retailer against the file for itself.
   const [site, setSite] = useState("");
+  // How many imports have been tried, which is the file fields' key: they start over after each,
+  // because a file edited since it was picked can't be sent again. The retailer stays picked.
+  const [tries, setTries] = useState(0);
 
   const [state, formAction, pending] = useActionState(
-    async (_previous: ImportResult | null, formData: FormData) => importProfileFile(formData),
+    async (_previous: ImportResult | null, formData: FormData) => {
+      const result = await importProfileFile(formData);
+      setTries((n) => n + 1);
+      return result;
+    },
     null,
   );
 
@@ -86,7 +94,11 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
           Import a file
         </button>
       ) : (
-        <form action={formAction} className={`${PANEL} max-w-4xl p-4 motion-safe:animate-reveal`}>
+        <form
+          action={formAction}
+          onSubmit={keepFields(formAction)}
+          className={`${PANEL} max-w-4xl p-4 motion-safe:animate-reveal`}
+        >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label htmlFor="siteKey" className={LABEL}>
@@ -119,6 +131,7 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
                 Profiles <span className="font-normal">(.json)</span>
               </label>
               <input
+                key={tries}
                 id="profiles"
                 name="profiles"
                 type="file"
@@ -142,6 +155,7 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
                   Logins <span className="font-normal">(optional, .txt)</span>
                 </label>
                 <input
+                  key={tries}
                   id="accounts"
                   name="accounts"
                   type="file"

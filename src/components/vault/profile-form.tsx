@@ -25,6 +25,7 @@ import {
 import { POSTAL_CODE_RE } from "@/lib/vault/profile-input";
 import { randomFirstName, randomLastName, randomPhone } from "@/lib/vault/random-identity";
 import { loginStanding, type LoginStanding } from "@/lib/vault/shared-login";
+import { keepFields } from "@/components/ui/keep-fields";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, FIELD, LABEL } from "@/components/ui/styles";
 import { PasswordInput } from "@/components/vault/password-input";
 
@@ -416,7 +417,11 @@ export function ProfileForm({
   const randomizePhone = () => setPhone(randomPhone(shipState));
 
   return (
-    <form action={formAction} className="flex max-w-4xl flex-col gap-5">
+    <form
+      action={formAction}
+      onSubmit={keepFields(formAction)}
+      className="flex max-w-4xl flex-col gap-5"
+    >
       <input type="hidden" name="siteKey" value={siteKey} />
       {profile && <input type="hidden" name="profileId" value={profile.id} />}
       {login && <input type="hidden" name="loginId" value={login.id} />}
@@ -537,9 +542,7 @@ export function ProfileForm({
                 <input
                   type="checkbox"
                   name="emailForAll"
-                  // Not `checked`: a refused save resets the form, which puts a box back to its
-                  // default -- so the default is kept as whatever was last picked.
-                  defaultChecked={emailForAll}
+                  checked={emailForAll}
                   onChange={(e) => setEmailForAll(e.currentTarget.checked)}
                   className="size-4 accent-[var(--color-brand)]"
                 />

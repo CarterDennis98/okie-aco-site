@@ -11,6 +11,7 @@ import {
   testOwnEmailCredential,
   type ActionResult,
 } from "@/lib/vault/actions";
+import { keepFields } from "@/components/ui/keep-fields";
 import { LeadDot, Status } from "@/components/ui/status";
 import {
   BUTTON_OUTLINE_SM,
@@ -365,6 +366,7 @@ export function EmailCredentials({
       ) : (
         <form
           action={formAction}
+          onSubmit={keepFields(formAction)}
           className={`${PANEL} mt-4 flex max-w-4xl flex-wrap items-end gap-3 p-4 motion-safe:animate-reveal`}
         >
           <div className="min-w-56 flex-1">

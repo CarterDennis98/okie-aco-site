@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { Fragment, useActionState, useState } from "react";
+import { keepFields } from "@/components/ui/keep-fields";
 import { BUTTON_PRIMARY_SM, BUTTON_QUIET, FIELD_SM } from "@/components/ui/styles";
 import { confirmBillPaid, reopenBill, type BillingResult } from "@/lib/billing/actions";
 import { PAYMENT_METHODS } from "@/lib/billing/methods";
@@ -37,31 +38,39 @@ export function ConfirmPayment({
   );
 
   return (
-    <form action={formAction} className="flex flex-wrap items-center justify-end gap-2">
+    <form
+      action={formAction}
+      onSubmit={keepFields(formAction)}
+      className="flex flex-wrap items-center justify-end gap-2"
+    >
       <input type="hidden" name="billId" value={billId} />
-      {/* Defaults to what the member SAID they sent when that was less than the balance,
-          otherwise to the whole remainder -- so the operator is agreeing with the claim
-          in front of them rather than retyping it. */}
-      <input
-        name="amount"
-        inputMode="decimal"
-        defaultValue={((claimedCents ?? remaining) / 100).toFixed(2)}
-        aria-label="Amount received"
-        className={`${FIELD_SM} w-20`}
-      />
-      <select
-        name="method"
-        defaultValue={claimedMethod ?? ""}
-        aria-label="Payment method"
-        className={FIELD_SM}
-      >
-        <option value="">Method…</option>
-        {PAYMENT_METHODS.map((m) => (
-          <option key={m.value} value={m.value}>
-            {m.label}
-          </option>
-        ))}
-      </select>
+      {/* Keyed on what has been paid: recording a part payment starts these over with what is
+          left, and a refused one leaves them as they were typed. */}
+      <Fragment key={paidCents}>
+        {/* Defaults to what the member SAID they sent when that was less than the balance,
+            otherwise to the whole remainder -- so the operator is agreeing with the claim
+            in front of them rather than retyping it. */}
+        <input
+          name="amount"
+          inputMode="decimal"
+          defaultValue={((claimedCents ?? remaining) / 100).toFixed(2)}
+          aria-label="Amount received"
+          className={`${FIELD_SM} w-20`}
+        />
+        <select
+          name="method"
+          defaultValue={claimedMethod ?? ""}
+          aria-label="Payment method"
+          className={FIELD_SM}
+        >
+          <option value="">Method…</option>
+          {PAYMENT_METHODS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </Fragment>
       <button type="submit" disabled={pending} className={BUTTON_PRIMARY_SM}>
         {pending ? "Saving…" : "Mark received"}
       </button>

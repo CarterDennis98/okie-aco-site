@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import type { AdminMemberRow } from "@/db/queries/admin-vault";
+import { keepFields } from "@/components/ui/keep-fields";
 import { Status } from "@/components/ui/status";
 import {
   BUTTON_OUTLINE_SM,
@@ -379,6 +380,7 @@ function MoveMembers({
   return (
     <form
       action={action}
+      onSubmit={keepFields(action)}
       className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--color-edge)] pt-3"
     >
       <input type="hidden" name="siteKey" value={siteKey} />

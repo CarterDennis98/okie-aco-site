@@ -12,6 +12,7 @@ import {
   type ActionResult,
 } from "@/lib/vault/actions";
 import { SiteChip } from "@/components/site-chip";
+import { keepFields } from "@/components/ui/keep-fields";
 import { Status } from "@/components/ui/status";
 import {
   BUTTON_DANGER_SM,
@@ -85,7 +86,11 @@ function LoginForm({
   );
 
   return (
-    <form action={formAction} className="flex max-w-4xl flex-col gap-4">
+    <form
+      action={formAction}
+      onSubmit={keepFields(formAction)}
+      className="flex max-w-4xl flex-col gap-4"
+    >
       <input type="hidden" name="siteKey" value={siteKey} />
       {login && <input type="hidden" name="loginId" value={login.id} />}
 

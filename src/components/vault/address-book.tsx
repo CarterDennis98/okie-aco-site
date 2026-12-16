@@ -21,6 +21,7 @@ import {
 import type { ActionResult } from "@/lib/vault/actions";
 import { POSTAL_CODE_RE } from "@/lib/vault/profile-input";
 import { siteStyle } from "@/lib/sites";
+import { keepFields } from "@/components/ui/keep-fields";
 import { Status } from "@/components/ui/status";
 import {
   BUTTON_OUTLINE_SM,
@@ -136,7 +137,7 @@ export function AddressForm({
   );
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} onSubmit={keepFields(formAction)} className="flex flex-col gap-4">
       {entry && <input type="hidden" name="addressId" value={entry.id} />}
       <ErrorLine result={state} />
 
@@ -274,7 +275,7 @@ export function CardForm({
   );
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} onSubmit={keepFields(formAction)} className="flex flex-col gap-4">
       {card && <input type="hidden" name="cardId" value={card.id} />}
       <ErrorLine result={state} />
       {card && (
