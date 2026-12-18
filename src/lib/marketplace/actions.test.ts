@@ -421,6 +421,12 @@ describe.skipIf(!canRun)("the Marketplace", () => {
   it("shows a claim only to its two sides (and an admin), and the card only to the seller", async () => {
     const asBuyer = await getClaimBatchFor(claimBatchId, people[BUYER]);
     expect(asBuyer).toMatchObject({ viewerIs: "buyer", checkouts: null });
+    // Each side gets the other's Discord username, for the page's "Message on Discord".
+    expect(asBuyer).toMatchObject({
+      sellerId: SELLER,
+      sellerUsername: `${PREFIX}${SELLER.slice(-3)}`,
+      buyerUsername: `${PREFIX}${BUYER.slice(-3)}`,
+    });
     expect(asBuyer?.claims[0].listing.accountEmail).toBeNull();
     const asSeller = await getClaimBatchFor(claimBatchId, people[SELLER]);
     // Each win's own details, Win 1 first.

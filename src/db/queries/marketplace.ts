@@ -26,15 +26,25 @@ const fold = (value: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
-async function namesOf(ids: readonly string[]): Promise<Map<string, string>> {
+/** A member as a page names them: their display name, and their Discord username to find them by. */
+type Person = { name: string; username: string | null };
+
+async function peopleOf(ids: readonly string[]): Promise<Map<string, Person>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
   const rows = await prisma.discordMember.findMany({
     where: { discordUserId: { in: unique } },
     select: { discordUserId: true, username: true, globalName: true },
   });
-  const names = new Map(rows.map((r) => [r.discordUserId, r.globalName ?? r.username]));
-  return new Map(unique.map((id) => [id, names.get(id) ?? id]));
+  const found = new Map(
+    rows.map((r) => [r.discordUserId, { name: r.globalName ?? r.username, username: r.username }]),
+  );
+  return new Map(unique.map((id) => [id, found.get(id) ?? { name: id, username: null }]));
+}
+
+async function namesOf(ids: readonly string[]): Promise<Map<string, string>> {
+  const people = await peopleOf(ids);
+  return new Map([...people].map(([id, person]) => [id, person.name]));
 }
 
 const LISTING_SELECT = {
@@ -624,8 +634,11 @@ export type ClaimBatch = {
   batchId: string;
   buyerId: string;
   buyerName: string;
+  /** Their Discord username, for the other side to find them by. Null without a member row. */
+  buyerUsername: string | null;
   sellerId: string;
   sellerName: string;
+  sellerUsername: string | null;
   viewerIs: "buyer" | "seller" | "admin";
   claims: ClaimRow[];
   /**
@@ -714,7 +727,8 @@ export async function getClaimBatchFor(
   const sellerId = first.listing.sellerId;
   const viewerIs =
     first.buyerId === viewer.discordUserId ? "buyer" : sellerId === viewer.discordUserId ? "seller" : "admin";
-  const names = await namesOf([first.buyerId, sellerId]);
+  const people = await peopleOf([first.buyerId, sellerId]);
+  const names = new Map([...people].map(([id, person]) => [id, person.name]));
 
   // Each claim holds its own copy -- a profile per win, or one for all -- so wins with the same
   // details are shown once, and wins with different ones apart.
@@ -758,8 +772,10 @@ export async function getClaimBatchFor(
     batchId,
     buyerId: first.buyerId,
     buyerName: names.get(first.buyerId) ?? first.buyerId,
+    buyerUsername: people.get(first.buyerId)?.username ?? null,
     sellerId,
     sellerName: names.get(sellerId) ?? sellerId,
+    sellerUsername: people.get(sellerId)?.username ?? null,
     viewerIs,
     claims: rows.map((row) => toClaimRow(row, names, viewer.discordUserId, viewer.isAdmin)),
     checkouts: viewerIs === "buyer" ? null : [...groups.values()],

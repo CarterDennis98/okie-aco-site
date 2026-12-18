@@ -6,6 +6,7 @@ import { AddressLimitCheck, AddressWarning } from "@/components/marketplace/addr
 import { CheckoutPickerFields, useCheckoutPicker } from "@/components/marketplace/checkout-picker";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_PRIMARY_SM, BUTTON_QUIET, FIELD, LABEL, PANEL } from "@/components/ui/styles";
 import type { CheckoutChoice } from "@/db/queries/marketplace";
+import { discordProfileUrl } from "@/lib/discord/profile";
 import { claimListings } from "@/lib/marketplace/actions";
 import { crowdedAddresses, type Crowded, type ShipTo } from "@/lib/marketplace/address-limit";
 import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
@@ -33,6 +34,7 @@ export type ClaimGroup = {
   feeCents: number;
   deadlineIso: string;
   count: number;
+  sellerId: string;
   sellerName: string;
 };
 
@@ -70,6 +72,7 @@ export function ClaimDialog({
 
   const total = count * group.feeCents;
   const payBy = raffleTimeLabel(new Date(group.deadlineIso));
+  const sellerProfile = discordProfileUrl(group.sellerId);
   const crowded =
     counted ??
     crowdedAddresses(
@@ -297,7 +300,23 @@ export function ClaimDialog({
                 {payBy}
                 {sellerPayment ? `: ${sellerPayment}` : "."}
               </p>
-              <p className="text-xs text-[var(--color-muted)]">Then press Mark paid on the claim so they know.</p>
+              <p className="text-xs text-[var(--color-muted)]">
+                Then press Mark paid on the claim so they know.
+                {sellerProfile && (
+                  <>
+                    {" "}
+                    Questions?{" "}
+                    <a
+                      href={sellerProfile}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2 hover:text-white"
+                    >
+                      Message {group.sellerName} on Discord
+                    </a>
+                  </>
+                )}
+              </p>
               <div className="flex flex-wrap gap-3">
                 <Link href={`/dashboard/marketplace/claims/${claimed.batchId}`} className={`${BUTTON_PRIMARY} inline-flex`}>
                   Go to the claim

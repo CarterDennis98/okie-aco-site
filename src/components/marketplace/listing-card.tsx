@@ -114,6 +114,7 @@ export function ListingCard({
                   feeCents: group.feeCents,
                   deadlineIso: group.deadline.toISOString(),
                   count: group.count,
+                  sellerId: group.sellerId,
                   sellerName: group.sellerName,
                 }}
                 choices={choices}

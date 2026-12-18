@@ -148,8 +148,14 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
             title={productTitle(first.listing)}
             quantity={winsLine(batch.claims.length, first.listing.qty, batch.claims.length - live.length)}
             site={marketSiteLabel(first.listing.siteKey)}
-            sellerName={isSeller ? null : batch.sellerName}
-            buyerName={isBuyer ? null : batch.buyerName}
+            seller={
+              isSeller
+                ? null
+                : { discordUserId: batch.sellerId, name: batch.sellerName, username: batch.sellerUsername }
+            }
+            buyer={
+              isBuyer ? null : { discordUserId: batch.buyerId, name: batch.buyerName, username: batch.buyerUsername }
+            }
             claimed={when(first.createdAt)}
           />
 
