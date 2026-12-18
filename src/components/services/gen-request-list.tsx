@@ -34,6 +34,7 @@ export function GenRequestList({
       {rows.map((row) => {
         const summary = requestSummary(
           {
+            kind: row.kind,
             emailSource: row.emailSource,
             emailCount: row.emailCount,
             wantsTarget: row.wantsTarget,

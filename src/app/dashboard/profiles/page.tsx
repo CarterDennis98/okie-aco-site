@@ -23,6 +23,7 @@ import {
   getProfileNaming,
 } from "@/db/queries/vault";
 import { requireMember } from "@/lib/auth/guard";
+import { claimableKindsOf, genKindsOf } from "@/lib/auth/staff";
 import { resolveSiteLogo } from "@/lib/site-logo";
 import { selfServeSiteKeys, siteUsesProfiles } from "@/lib/sites";
 
@@ -53,14 +54,15 @@ export default async function ProfilesPage() {
     for (const profile of group.profiles) profile.activity = activity[profile.id] ?? null;
   }
 
-  // Generation services, at the foot of the page: the form, their requests, and for the
-  // Services team a count of what is waiting in the queue.
+  // Generation services, at the foot of the page: the forms, their requests, and for whoever
+  // works the queue -- the Services team, or peacemaker -- a count of what is waiting in it.
+  const genWorker = genKindsOf(viewer).length > 0;
   const [genPrices, genSpecials, genRequests, genOpen, genMine] = await Promise.all([
     getGenPricing(),
     getGenSpecials(true),
     getMemberGenRequests(viewer.discordUserId),
-    viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
-    viewer.isServices ? getMyActiveGenCount(viewer.discordUserId) : Promise.resolve(0),
+    getOpenGenCount(claimableKindsOf(viewer)),
+    genWorker ? getMyActiveGenCount(viewer.discordUserId) : Promise.resolve(0),
   ]);
 
   // Show a section for every retailer they have profiles on, plus any open site they
@@ -176,7 +178,17 @@ export default async function ProfilesPage() {
             email: c.email,
             state: c.lastError ? "failing" : c.verifiedAt ? "working" : "unchecked",
           }))}
-          staff={viewer.isServices ? { open: genOpen, mine: genMine } : null}
+          staff={
+            genWorker
+              ? {
+                  open: genOpen,
+                  mine: genMine,
+                  who: viewer.isServices
+                    ? "You’re on the Services team"
+                    : "You make the Premium Bandai accounts",
+                }
+              : null
+          }
         />
       </main>
 

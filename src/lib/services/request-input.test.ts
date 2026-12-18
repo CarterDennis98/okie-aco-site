@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   accountsText,
+  MAX_NOTE_LENGTH,
   mergeAccounts,
   parseAccountLines,
+  parseBandaiRequest,
   parseEmailList,
   parseGenRequest,
   type GenRequestFields,
@@ -109,5 +111,31 @@ describe("mergeAccounts", () => {
       [{ email: "b@x.com", password: "22" }, { email: "c@x.com", password: "3" }],
     );
     expect(accountsText(merged)).toBe("a@x.com:1\nb@x.com:22\nc@x.com:3");
+  });
+});
+
+describe("parseBandaiRequest", () => {
+  it("takes a count and a note", () => {
+    expect(parseBandaiRequest({ count: " 25 ", note: "  for the Gundam drop " })).toEqual({
+      ok: true,
+      value: { count: 25, note: "for the Gundam drop" },
+    });
+    expect(parseBandaiRequest({ count: "1", note: "   " })).toEqual({ ok: true, value: { count: 1, note: null } });
+  });
+
+  it("refuses anything but a whole number from 1 to 200", () => {
+    for (const count of ["", "0", "-3", "2.5", "ten", "1e2"]) {
+      expect(parseBandaiRequest({ count, note: "" }).ok).toBe(false);
+    }
+    expect(parseBandaiRequest({ count: "200", note: "" }).ok).toBe(true);
+    expect(parseBandaiRequest({ count: "201", note: "" })).toEqual({
+      ok: false,
+      error: "One request can make at most 200 accounts. Split it in two.",
+    });
+  });
+
+  it("keeps the note to the same length as the other requests'", () => {
+    const result = parseBandaiRequest({ count: "3", note: "x".repeat(900) });
+    expect(result.ok && result.value.note?.length).toBe(MAX_NOTE_LENGTH);
   });
 });

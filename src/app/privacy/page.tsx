@@ -24,10 +24,15 @@ export const metadata: Metadata = {
  *   "exports are logged"  vault_exports table
  *   "feed is delayed"     FEED_DELAY_MS in src/db/queries/public.ts
  *   "feed is anonymous"   getPublicFeed selects no member-identifying column
- *   "Services can open"   getGenRequestFor (db/queries/services.ts): any request for the Services role
+ *   "Services can open"   getGenRequestFor (db/queries/services.ts): any request of the kinds the
+ *                         viewer works (genKindsOf, lib/auth/staff.ts) -- Services the Services
+ *                         role's, Premium Bandai peacemaker's alone (BANDAI_GEN_ID)
  *   "sellers"             staffFlagsFor (lib/auth/staff.ts): the Team or Marketplace Seller role
  *   "Target logins"       gen_requests.target_accounts_enc, decrypted only by revealGenResults
  *                         (lib/services/actions.ts), which logs to vault_reveals first
+ *   "Bandai logins"       gen_requests.bandai_logins_enc / bandai_emails_enc, the same way
+ *   "no inbox for Bandai" revealGenMailboxPassword (lib/services/staff-actions.ts) and the request
+ *                         page's IMAP settings: Services requests only
  *   "a copy for the claim" market_claims, filled by claimListings / changeClaimCheckout
  *                         (lib/marketplace/actions.ts) and re-encrypted for that table
  *   "follows what it came from" carryEditsToClaims (lib/marketplace/claim-refresh.ts), called by
@@ -64,7 +69,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="12 December 2026">
+    <LegalPage title="Privacy" lastUpdated="18 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -214,6 +219,15 @@ export default function PrivacyPage() {
         arranged directly with the team member on Discord. Nothing made for you becomes a checkout
         profile unless you add it yourself.
       </p>
+      <p>
+        Premium Bandai accounts are made by one team member, on email accounts he provides. A
+        request for them stores only how many you asked for, the price, and any note; he is sent a
+        DM naming you, how many, and the total, and nobody else on the team works them. He enters
+        each account&rsquo;s Premium Bandai login and the login for its email account.{" "}
+        <strong>Both include passwords, so both are encrypted</strong> like the Target logins, and
+        opened the same way: by you once the request is complete, by him, or by an Okie admin, with
+        each opening recorded. He never sees the inboxes or app passwords you&rsquo;ve saved here.
+      </p>
 
       <h2>The Marketplace</h2>
       <p>
@@ -319,8 +333,9 @@ export default function PrivacyPage() {
         in order to run drops and fix problems, and can export them into the checkout bots — but not
         the card numbers, security codes, or passwords, which stay unreadable in the interface and
         are logged whenever they are exported. The Services team sees the generation requests you
-        make, and the seller of a Marketplace win you claim sees the checkout details you chose for
-        it, as described above.
+        make, the team member who makes Premium Bandai accounts sees your requests for those, and the
+        seller of a Marketplace win you claim sees the checkout details you chose for it, as
+        described above.
       </p>
 
       <h2>Changing and deleting</h2>

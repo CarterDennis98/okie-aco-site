@@ -5,22 +5,32 @@ import { BUTTON_OUTLINE, BUTTON_QUIET, FIELD, LABEL, PANEL } from "@/components/
 import { revealGenResults } from "@/lib/services/actions";
 
 /**
- * What the team made, for the member to take away: the HMEs and the Target logins, each with
- * Copy and a .txt download. Fetched on a press rather than rendered into the page, because the
- * logins are decrypted to get here and every reveal is logged.
+ * What was made, for the member to take away: the HMEs and the Target logins, or a Premium
+ * Bandai request's logins and the email accounts they're on, each with Copy and a .txt download.
+ * Fetched on a press rather than rendered into the page, because the logins are decrypted to
+ * get here and every reveal is logged.
  */
 export function GenResults({
   id,
   number,
   hmeCount,
   targetCount,
+  bandaiLoginCount = 0,
+  bandaiEmailCount = 0,
 }: {
   id: string;
   number: number;
   hmeCount: number;
   targetCount: number;
+  bandaiLoginCount?: number;
+  bandaiEmailCount?: number;
 }) {
-  const [shown, setShown] = useState<{ hmes: string; logins: string } | null>(null);
+  const [shown, setShown] = useState<{
+    hmes: string;
+    logins: string;
+    bandaiLogins: string;
+    bandaiEmails: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, start] = useTransition();
 
@@ -28,19 +38,28 @@ export function GenResults({
     setError(null);
     start(async () => {
       const result = await revealGenResults({ id });
-      if (result.ok) setShown({ hmes: result.hmeEmails, logins: result.targetAccounts });
-      else setError(result.error);
+      if (result.ok) {
+        setShown({
+          hmes: result.hmeEmails,
+          logins: result.targetAccounts,
+          bandaiLogins: result.bandaiLogins,
+          bandaiEmails: result.bandaiEmails,
+        });
+      } else setError(result.error);
     });
   }
 
   if (!shown) {
+    const ready = [
+      hmeCount > 0 ? `${hmeCount} HMEs` : null,
+      targetCount > 0 ? `${targetCount} Target logins` : null,
+      bandaiLoginCount > 0 ? `${bandaiLoginCount} Premium Bandai login${bandaiLoginCount === 1 ? "" : "s"}` : null,
+      bandaiEmailCount > 0 ? `${bandaiEmailCount} email account${bandaiEmailCount === 1 ? "" : "s"}` : null,
+    ].filter(Boolean);
     return (
       <div className={`${PANEL} px-5 py-4`}>
         <p className="text-sm text-[var(--color-fg)]">
-          {[hmeCount > 0 ? `${hmeCount} HMEs` : null, targetCount > 0 ? `${targetCount} Target logins` : null]
-            .filter(Boolean)
-            .join(" and ")}{" "}
-          ready.
+          {ready.length > 1 ? `${ready.slice(0, -1).join(", ")} and ${ready[ready.length - 1]}` : ready[0]} ready.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" onClick={show} disabled={loading} className={BUTTON_OUTLINE}>
@@ -75,13 +94,37 @@ export function GenResults({
           filename={`okie-request-${number}-target-accounts.txt`}
         />
       )}
-      {!shown.hmes && !shown.logins && (
+      {shown.bandaiLogins && (
+        <CopyBox
+          id={`bandai-logins-${id}`}
+          label={`Premium Bandai logins (${shown.bandaiLogins.split("\n").filter(Boolean).length}) · email:password`}
+          text={shown.bandaiLogins}
+          filename={`okie-request-${number}-bandai-logins.txt`}
+        />
+      )}
+      {shown.bandaiEmails && (
+        <CopyBox
+          id={`bandai-emails-${id}`}
+          label={`Email accounts (${shown.bandaiEmails.split("\n").filter(Boolean).length}) · email:password`}
+          text={shown.bandaiEmails}
+          filename={`okie-request-${number}-email-accounts.txt`}
+        />
+      )}
+      {!shown.hmes && !shown.logins && !shown.bandaiLogins && !shown.bandaiEmails && (
         <p className="text-sm text-[var(--color-muted)]">No credentials on this request.</p>
       )}
-      <p className="text-xs text-[var(--color-muted)]">
-        Generated Target accounts aren&rsquo;t added to your profiles — add the ones you want under
-        Target on this page.
-      </p>
+      {shown.logins && (
+        <p className="text-xs text-[var(--color-muted)]">
+          Generated Target accounts aren&rsquo;t added to your profiles — add the ones you want under
+          Target on the Profiles page.
+        </p>
+      )}
+      {shown.bandaiLogins && (
+        <p className="text-xs text-[var(--color-muted)]">
+          These Premium Bandai accounts aren&rsquo;t added to your profiles — add the ones you want
+          under Premium Bandai on the Profiles page.
+        </p>
+      )}
     </div>
   );
 }

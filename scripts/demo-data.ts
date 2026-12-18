@@ -431,6 +431,7 @@ async function seedServices(you: string, nameOf: Map<string, string>): Promise<{
         "gen_claimed",
         d.claimed,
         claimedDm({
+          kind: "SERVICES",
           number: row.number,
           claimerName: nameOf.get(d.claimer) ?? d.claimer,
           claimerId: d.claimer,
@@ -447,8 +448,16 @@ async function seedServices(you: string, nameOf: Map<string, string>): Promise<{
         "gen_completed",
         d.completed,
         completedDm({
+          kind: "SERVICES",
           number: row.number,
-          delivered: deliveredSummary({ hmeDelivered: hmes.length, targetDelivered: logins.length, pkcDone, emailCount: d.count }),
+          delivered: deliveredSummary({
+            hmeDelivered: hmes.length,
+            targetDelivered: logins.length,
+            pkcDone,
+            emailCount: d.count,
+            bandaiLogins: 0,
+            bandaiEmails: 0,
+          }),
           claimerId: d.claimer,
           url: link,
         }),
@@ -459,6 +468,7 @@ async function seedServices(you: string, nameOf: Map<string, string>): Promise<{
         "gen_cancelled",
         d.cancelled,
         cancelledDm({
+          kind: "SERVICES",
           number: row.number,
           byName: nameOf.get(d.cancelledBy) ?? d.cancelledBy,
           byId: d.cancelledBy,

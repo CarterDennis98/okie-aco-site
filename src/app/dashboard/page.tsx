@@ -30,6 +30,7 @@ import { money } from "@/lib/money";
 import { signOutOfSite } from "@/lib/auth/actions";
 import { hasAdminArea, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { chargeScopeOf, requireMember } from "@/lib/auth/guard";
+import { claimableKindsOf, genKindsOf } from "@/lib/auth/staff";
 
 // Never a build-time artifact and never cached: this is one member's private data.
 export const dynamic = "force-dynamic";
@@ -83,8 +84,9 @@ export default async function DashboardPage() {
     // per-drop breakdown. This is that breakdown, and it replaces the balance box they
     // could only ever see $0 in.
     viewer.isAdmin ? getMemberDropCheckouts(viewer.discordUserId) : Promise.resolve(null),
-    // Generation requests nobody has claimed: the Services team's badge.
-    viewer.isServices ? getOpenGenCount() : Promise.resolve(0),
+    // Generation requests nobody has claimed, of the kinds this person claims: the Services
+    // team's badge, or peacemaker's for Premium Bandai. Zero, unqueried, for anyone else.
+    getOpenGenCount(claimableKindsOf(viewer)),
     // Order tracking's bar above their checkouts (lib/orders).
     getOrderTracking(viewer.discordUserId),
   ]);
@@ -193,8 +195,9 @@ export default async function DashboardPage() {
             <Link href="/dashboard/marketplace" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
               Marketplace
             </Link>
-            {/* The generation-services queue: the Services role (or a full admin) only. */}
-            {viewer.isServices && (
+            {/* The generation-services queue: the Services role, peacemaker for Premium Bandai
+                requests, or a full admin. */}
+            {genKindsOf(viewer).length > 0 && (
               <Link href="/dashboard/services" className={`${NAV_LINK} ${NAV_LINK_OFF}`}>
                 Services
                 {openGen > 0 && (

@@ -1,13 +1,16 @@
 import Link from "next/link";
+import { BandaiRequestForm } from "@/components/services/bandai-request-form";
 import { GenRequestForm, type GenMailboxChoice } from "@/components/services/gen-request-form";
 import { GenRequestList } from "@/components/services/gen-request-list";
 import { PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
 import type { GenRequestRow } from "@/db/queries/services";
+import { BANDAI_GEN_NAME } from "@/lib/auth/staff";
 import type { GenPrices, GenSpecialRule } from "@/lib/services/pricing";
 
 /**
- * "Generation services" on the profiles page: the member's request form and their requests.
- * The Services team also gets a line pointing at the queue, which lives on its own page.
+ * "Generation services" on the profiles page: the member's request forms -- the Services
+ * team's, and peacemaker's Premium Bandai accounts -- and their requests. Whoever works the
+ * queue also gets a line pointing at it, which lives on its own page.
  *
  * No "use client"; the form is the interactive part.
  */
@@ -23,8 +26,11 @@ export function GenerationServices({
   requests: GenRequestRow[];
   /** The member's saved app passwords: a request needs one of them, or a new one. */
   mailboxes: GenMailboxChoice[];
-  /** For the Services team: what's waiting. Null for everyone else. */
-  staff: { open: number; mine: number } | null;
+  /**
+   * For whoever works the queue: what's waiting, and how to say who they are ("You're on the
+   * Services team"). Null for everyone else.
+   */
+  staff: { open: number; mine: number; who: string } | null;
 }) {
   return (
     <section id="generation-services" className="mt-12 scroll-mt-6">
@@ -41,7 +47,7 @@ export function GenerationServices({
       {staff && (
         <div className={`${PANEL} mb-4 flex flex-wrap items-center justify-between gap-3 px-5 py-3`}>
           <p className="text-sm text-[var(--color-muted)]">
-            You&rsquo;re on the Services team:{" "}
+            {staff.who}:{" "}
             <span className="font-semibold text-[var(--color-fg)] tabular-nums">{staff.open}</span>{" "}
             {staff.open === 1 ? "request" : "requests"} waiting to be claimed
             {staff.mine > 0 && (
@@ -62,6 +68,16 @@ export function GenerationServices({
       )}
 
       <GenRequestForm prices={prices} specials={specials} mailboxes={mailboxes} />
+
+      <h3 id="premium-bandai" className="mt-8 scroll-mt-6 text-sm font-semibold text-white">
+        Premium Bandai accounts
+      </h3>
+      <p className="mt-1 mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
+        {BANDAI_GEN_NAME} makes Premium Bandai accounts on email accounts he provides, so all you
+        give is how many. For each one you get its Premium Bandai login and the login for its email
+        account.
+      </p>
+      <BandaiRequestForm makerName={BANDAI_GEN_NAME} />
 
       {requests.length > 0 && (
         <div className="mt-6">

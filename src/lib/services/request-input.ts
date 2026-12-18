@@ -1,4 +1,4 @@
-import type { GenPrices, GenSource } from "@/lib/services/pricing";
+import { BANDAI_PRICES, type GenPrices, type GenSource } from "@/lib/services/pricing";
 
 /**
  * Reading what's typed into a generation request, and into the team's results.
@@ -135,6 +135,24 @@ export function parseGenRequest(
       note,
     },
   };
+}
+
+export type BandaiRequestInput = { count: number; note: string | null };
+
+/**
+ * A Premium Bandai request: how many accounts, and a note. That's all the member gives --
+ * peacemaker brings the email accounts they're made on.
+ */
+export function parseBandaiRequest(fields: { count: string; note: string }): Checked<BandaiRequestInput> {
+  const note = String(fields.note ?? "").trim().slice(0, MAX_NOTE_LENGTH) || null;
+  const typed = String(fields.count ?? "").trim();
+  if (!/^\d+$/.test(typed)) return { ok: false, error: "How many accounts? Enter a whole number." };
+  const count = Number(typed);
+  if (count < 1) return { ok: false, error: "Ask for at least one account." };
+  if (count > BANDAI_PRICES.maxAccounts) {
+    return { ok: false, error: `One request can make at most ${BANDAI_PRICES.maxAccounts} accounts. Split it in two.` };
+  }
+  return { ok: true, value: { count, note } };
 }
 
 export type AccountLine = { email: string; password: string };

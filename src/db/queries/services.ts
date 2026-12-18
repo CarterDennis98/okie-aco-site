@@ -1,8 +1,9 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
-import type { DeliveryStatus, GenStatus } from "@/generated/prisma/enums";
+import type { DeliveryStatus, GenKind, GenStatus } from "@/generated/prisma/enums";
 import type { Viewer } from "@/lib/auth/guard";
+import { genKindsOf } from "@/lib/auth/staff";
 import { DEFAULT_PRICES, type GenPrices, type GenSpecialRule } from "@/lib/services/pricing";
 import { providerForEmail } from "@/lib/vault/email-providers";
 
@@ -11,10 +12,12 @@ import { providerForEmail } from "@/lib/vault/email-providers";
  *
  * Member reads take `discordUserId` from the guard, like every member query. The one read that
  * takes an id from the URL -- a request's own page -- carries both predicates for a member
- * (`{ id, discordUserId }`), so a guessed id is a missing one; Services staff see every request.
+ * (`{ id, discordUserId }`), so a guessed id is a missing one. Staff see every request of the
+ * kinds they work (auth/staff.ts genKindsOf): the Services team theirs, peacemaker the Premium
+ * Bandai ones, a full admin both.
  *
- * Nothing here decrypts. The Target logins are never selected: a page learns only how many
- * there are, and the plaintext comes out through an action that logs the reveal.
+ * Nothing here decrypts. The Target and Bandai logins are never selected: a page learns only
+ * how many there are, and the plaintext comes out through an action that logs the reveal.
  */
 
 export async function getGenPricing(): Promise<GenPrices> {
@@ -52,7 +55,9 @@ export type GenRequestRow = {
   number: number;
   discordUserId: string;
   memberName: string;
-  emailSource: "HME" | "OWN";
+  kind: GenKind;
+  /** Null on a Bandai request: peacemaker brings the email accounts. */
+  emailSource: "HME" | "OWN" | null;
   emailCount: number;
   wantsTarget: boolean;
   wantsPkc: boolean;
@@ -72,6 +77,7 @@ const ROW_SELECT = {
   id: true,
   number: true,
   discordUserId: true,
+  kind: true,
   emailSource: true,
   emailCount: true,
   wantsTarget: true,
@@ -92,7 +98,8 @@ type RawRow = {
   id: string;
   number: number;
   discordUserId: string;
-  emailSource: "HME" | "OWN";
+  kind: GenKind;
+  emailSource: "HME" | "OWN" | null;
   emailCount: number;
   wantsTarget: boolean;
   wantsPkc: boolean;
@@ -146,21 +153,24 @@ export type GenQueue = {
   closed: GenRequestRow[];
 };
 
-/** The Services queue. Callers have passed requireServices(). */
-export async function getGenQueue(viewerId: string): Promise<GenQueue> {
+/**
+ * One kind's queue: the Services team's, or peacemaker's Premium Bandai requests. Callers have
+ * passed requireGenWorker() and checked the viewer works this kind.
+ */
+export async function getGenQueue(viewerId: string, kind: GenKind): Promise<GenQueue> {
   const [open, active, closed] = await Promise.all([
     prisma.genRequest.findMany({
-      where: { status: "OPEN" },
+      where: { kind, status: "OPEN" },
       orderBy: { createdAt: "asc" },
       select: ROW_SELECT,
     }),
     prisma.genRequest.findMany({
-      where: { status: { in: ["CLAIMED", "PAID"] } },
+      where: { kind, status: { in: ["CLAIMED", "PAID"] } },
       orderBy: { claimedAt: "asc" },
       select: ROW_SELECT,
     }),
     prisma.genRequest.findMany({
-      where: { status: { in: ["COMPLETED", "CANCELLED"] } },
+      where: { kind, status: { in: ["COMPLETED", "CANCELLED"] } },
       orderBy: { updatedAt: "desc" },
       take: 50,
       select: ROW_SELECT,
@@ -177,9 +187,13 @@ export async function getGenQueue(viewerId: string): Promise<GenQueue> {
   return { open: openRows, active: activeRows, closed: closedRows };
 }
 
-/** What the Services nav badge counts: requests nobody has claimed. */
-export async function getOpenGenCount(): Promise<number> {
-  return prisma.genRequest.count({ where: { status: "OPEN" } });
+/**
+ * What the Services nav badge counts: requests nobody has claimed, of the kinds the viewer can
+ * claim (auth/staff.ts claimableKindsOf) -- so a full admin isn't nagged about Bandai ones.
+ */
+export async function getOpenGenCount(kinds: readonly GenKind[]): Promise<number> {
+  if (kinds.length === 0) return 0;
+  return prisma.genRequest.count({ where: { status: "OPEN", kind: { in: [...kinds] } } });
 }
 
 /** How many of a team member's own claimed requests still need them. */
@@ -197,6 +211,7 @@ export type GenRequestDetail = GenRequestRow & {
   hmeUnitCents: number;
   targetUnitCents: number;
   pkcUnitCents: number;
+  bandaiUnitCents: number;
   subtotalCents: number;
   discountCents: number;
   cancelledBy: string | null;
@@ -207,20 +222,26 @@ export type GenRequestDetail = GenRequestRow & {
   hmeDelivered: number;
   targetDelivered: number;
   pkcDoneAt: Date | null;
+  bandaiEmailsDelivered: number;
+  bandaiLoginsDelivered: number;
   /** The last DM of each kind about this request, and whether it arrived. */
   dms: { kind: string; status: DeliveryStatus; createdAt: Date }[];
 };
 
 /**
- * One request, for its page: the member's own, or any of them for Services staff. Null for
- * anything else, which the page turns into a 404.
+ * One request, for its page: the member's own, or any of the kinds they work for staff. Null
+ * for anything else, which the page turns into a 404.
  */
 export async function getGenRequestFor(
   id: string,
-  viewer: Pick<Viewer, "discordUserId" | "isServices">,
+  viewer: Pick<Viewer, "discordUserId" | "isServices" | "isAdmin">,
 ): Promise<GenRequestDetail | null> {
+  const kinds = genKindsOf(viewer);
   const row = await prisma.genRequest.findFirst({
-    where: viewer.isServices ? { id } : { id, discordUserId: viewer.discordUserId },
+    where:
+      kinds.length > 0
+        ? { id, OR: [{ kind: { in: kinds } }, { discordUserId: viewer.discordUserId }] }
+        : { id, discordUserId: viewer.discordUserId },
     select: {
       ...ROW_SELECT,
       ownEmails: true,
@@ -229,6 +250,7 @@ export async function getGenRequestFor(
       hmeUnitCents: true,
       targetUnitCents: true,
       pkcUnitCents: true,
+      bandaiUnitCents: true,
       subtotalCents: true,
       discountCents: true,
       cancelledBy: true,
@@ -238,6 +260,8 @@ export async function getGenRequestFor(
       hmeDelivered: true,
       targetDelivered: true,
       pkcDoneAt: true,
+      bandaiEmailsDelivered: true,
+      bandaiLoginsDelivered: true,
     },
   });
   if (!row) return null;
@@ -267,6 +291,7 @@ export async function getGenRequestFor(
     hmeUnitCents: row.hmeUnitCents,
     targetUnitCents: row.targetUnitCents,
     pkcUnitCents: row.pkcUnitCents,
+    bandaiUnitCents: row.bandaiUnitCents,
     subtotalCents: row.subtotalCents,
     discountCents: row.discountCents,
     cancelledBy: row.cancelledBy,
@@ -277,6 +302,8 @@ export async function getGenRequestFor(
     hmeDelivered: row.hmeDelivered,
     targetDelivered: row.targetDelivered,
     pkcDoneAt: row.pkcDoneAt,
+    bandaiEmailsDelivered: row.bandaiEmailsDelivered,
+    bandaiLoginsDelivered: row.bandaiLoginsDelivered,
     dms: [...latest.values()],
   };
 }

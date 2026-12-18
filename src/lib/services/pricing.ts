@@ -174,6 +174,41 @@ export function quote(
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Premium Bandai accounts
+
+/**
+ * Premium Bandai accounts, which peacemaker makes on email accounts he provides (auth/staff.ts
+ * BANDAI_GEN_ID): $1 an account, or 85¢ an account for the whole request from 20 up -- so 19
+ * cost $19.00 and 20 cost $17.00. Carter, 2026-12-18.
+ *
+ * Fixed here rather than on the pricing form, which is the Services team's: a change is a
+ * deploy. Specials don't apply. The cap is a typo guard, not a business rule.
+ */
+export const BANDAI_PRICES = {
+  unitCents: 100,
+  bulkUnitCents: 85,
+  bulkFrom: 20,
+  maxAccounts: 200,
+} as const;
+
+export const BANDAI_LABEL = "Premium Bandai accounts";
+
+export type BandaiQuote = {
+  count: number;
+  /** BANDAI_PRICES.unitCents, or bulkUnitCents from bulkFrom up. */
+  unitCents: number;
+  totalCents: number;
+  bulk: boolean;
+};
+
+export function bandaiQuote(count: number): BandaiQuote {
+  const qty = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  const bulk = qty >= BANDAI_PRICES.bulkFrom;
+  const unitCents = bulk ? BANDAI_PRICES.bulkUnitCents : BANDAI_PRICES.unitCents;
+  return { count: qty, unitCents, totalCents: qty * unitCents, bulk };
+}
+
 /** "HMEs + Target accounts + PKC sign-ups" -- what a special asks for. */
 export function specialServicesLabel(
   rule: Pick<GenSpecialRule, "requiresHme" | "requiresTarget" | "requiresPkc">,

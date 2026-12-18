@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { BandaiWorkEditor } from "@/components/services/bandai-work-editor";
 import { GenStaffControls, GenWithdrawButton } from "@/components/services/gen-request-actions";
 import { GenMailboxes } from "@/components/services/gen-mailboxes";
 import { CopyBox, GenResults } from "@/components/services/gen-results";
@@ -13,9 +14,10 @@ import type { DeliveryStatus } from "@/generated/prisma/enums";
 import { getGenRequestFor, getGenRequestMailboxes } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
 import { requireMember } from "@/lib/auth/guard";
+import { BANDAI_GEN_NAME, genKindsOf, mayClaimKind } from "@/lib/auth/staff";
 import { money } from "@/lib/money";
 import { requestSummary } from "@/lib/services/messages";
-import { SERVICE_LABELS } from "@/lib/services/pricing";
+import { BANDAI_LABEL, SERVICE_LABELS } from "@/lib/services/pricing";
 import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +44,7 @@ const DM_WORDS: Record<DeliveryStatus, string> = {
 };
 
 const DM_KINDS: Record<string, string> = {
+  gen_bandai_new: `New-request DM to ${BANDAI_GEN_NAME}`,
   gen_claimed: "Claim DM",
   gen_released: "Back-in-the-queue DM",
   gen_completed: "Done DM",
@@ -51,8 +54,9 @@ const DM_KINDS: Record<string, string> = {
 /**
  * One generation request: what was asked and quoted, where it stands, and what happens next.
  *
- * The member sees their own (both predicates, in getGenRequestFor); the Services team sees every
- * one, and whoever claimed it works it from here. Anyone else gets the same 404 as a request
+ * The member sees their own (both predicates, in getGenRequestFor); staff see every one of the
+ * kinds they work -- the Services team theirs, peacemaker the Premium Bandai ones, a full admin
+ * both -- and whoever claimed it works it from here. Anyone else gets the same 404 as a request
  * that doesn't exist.
  */
 export default async function GenRequestPage({ params }: PageProps<"/dashboard/services/[id]">) {
@@ -63,25 +67,30 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
   const request = await getGenRequestFor(id, viewer);
   if (!request) notFound();
 
+  const bandai = request.kind === "BANDAI";
   const isOwner = request.discordUserId === viewer.discordUserId;
-  const asStaff = viewer.isServices;
+  const asStaff = genKindsOf(viewer).includes(request.kind);
   const isWorker = asStaff && (request.claimedBy === viewer.discordUserId || viewer.isAdmin);
+  const canClaim = mayClaimKind(viewer, request.kind);
   const inProgress = request.status === "CLAIMED" || request.status === "PAID";
 
   const [claimerPayment, myPayment, mailboxes] = await Promise.all([
     inProgress && request.claimedBy ? getStaffPayment(request.claimedBy) : Promise.resolve(null),
-    asStaff && request.status === "OPEN" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
+    canClaim && request.status === "OPEN" ? getStaffPayment(viewer.discordUserId) : Promise.resolve(null),
     // Where the new accounts' codes land: for whoever is working it, while it's being worked.
-    isWorker && inProgress ? getGenRequestMailboxes(request.discordUserId) : Promise.resolve(null),
+    // Never on a Bandai request: peacemaker uses his own email accounts, not the member's.
+    isWorker && inProgress && !bandai ? getGenRequestMailboxes(request.discordUserId) : Promise.resolve(null),
   ]);
 
   const asked = {
+    kind: request.kind,
     emailSource: request.emailSource,
     emailCount: request.emailCount,
     wantsTarget: request.wantsTarget,
     wantsPkc: request.wantsPkc,
   };
   const lines = [
+    bandai ? { label: BANDAI_LABEL, unit: request.bandaiUnitCents } : null,
     request.emailSource === "HME" ? { label: SERVICE_LABELS.hme, unit: request.hmeUnitCents } : null,
     request.wantsTarget ? { label: SERVICE_LABELS.target, unit: request.targetUnitCents } : null,
     request.wantsPkc ? { label: SERVICE_LABELS.pkc, unit: request.pkcUnitCents } : null,
@@ -101,12 +110,14 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
             href={asStaff && !isOwner ? "/dashboard/services" : "/dashboard/profiles#generation-services"}
             className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
           >
-            ← {asStaff && !isOwner ? "Services queue" : "Profiles"}
+            ← {asStaff && !isOwner ? (viewer.isServices ? "Services queue" : "Premium Bandai queue") : "Profiles"}
           </Link>
 
           <header className="mt-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div>
-              <h1 className={PAGE_TITLE}>Generation request #{request.number}</h1>
+              <h1 className={PAGE_TITLE}>
+                {bandai ? "Premium Bandai request" : "Generation request"} #{request.number}
+              </h1>
               <p className="mt-2 text-sm text-[var(--color-muted)]">
                 {asStaff && !isOwner ? `${request.memberName} · ` : ""}
                 {requestSummary(asked, isOwner ? "your" : "their")}
@@ -121,13 +132,13 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
 
             {asStaff && (
               <div className={`${PANEL} space-y-3 px-5 py-4`}>
-                <StaffNext request={request} isWorker={isWorker} claimer={claimer} />
+                <StaffNext request={request} isWorker={isWorker} canClaim={canClaim} claimer={claimer} />
                 <GenStaffControls
                   id={request.id}
                   number={request.number}
                   status={request.status}
                   isWorker={isWorker}
-                  canClaim
+                  canClaim={canClaim}
                   claimBlockedReason={
                     request.status === "OPEN" && !hasConfirmedPaymentInfo(myPayment) ? STAFF_PAYMENT_MISSING : null
                   }
@@ -151,16 +162,25 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
                 <span aria-hidden className={SECTION_BAR} />
                 Hand back the work
               </h2>
-              <GenWorkEditor
-                id={request.id}
-                emailSource={request.emailSource}
-                emailCount={request.emailCount}
-                wantsTarget={request.wantsTarget}
-                wantsPkc={request.wantsPkc}
-                savedHmes={request.hmeEmails}
-                targetDelivered={request.targetDelivered}
-                pkcDone={Boolean(request.pkcDoneAt)}
-              />
+              {bandai ? (
+                <BandaiWorkEditor
+                  id={request.id}
+                  count={request.emailCount}
+                  emailsDelivered={request.bandaiEmailsDelivered}
+                  loginsDelivered={request.bandaiLoginsDelivered}
+                />
+              ) : (
+                <GenWorkEditor
+                  id={request.id}
+                  emailSource={request.emailSource ?? "OWN"}
+                  emailCount={request.emailCount}
+                  wantsTarget={request.wantsTarget}
+                  wantsPkc={request.wantsPkc}
+                  savedHmes={request.hmeEmails}
+                  targetDelivered={request.targetDelivered}
+                  pkcDone={Boolean(request.pkcDoneAt)}
+                />
+              )}
             </section>
           )}
 
@@ -204,7 +224,7 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
             </section>
           )}
 
-          {request.status === "COMPLETED" && (isOwner || isWorker) && (request.hmeDelivered > 0 || request.targetDelivered > 0) && (
+          {request.status === "COMPLETED" && (isOwner || isWorker) && hasResults(request) && (
             <section className="mt-10">
               <h2 className={`${SECTION_TITLE} mb-3`}>
                 <span aria-hidden className={SECTION_BAR} />
@@ -215,6 +235,8 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
                 number={request.number}
                 hmeCount={request.hmeDelivered}
                 targetCount={request.targetDelivered}
+                bandaiLoginCount={request.bandaiLoginsDelivered}
+                bandaiEmailCount={request.bandaiEmailsDelivered}
               />
             </section>
           )}
@@ -326,6 +348,16 @@ function Step({ tone, children }: { tone: "good" | "neutral"; children: ReactNod
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getGenRequestFor>>>;
 
+/** Anything handed back that's opened from the results panel. */
+function hasResults(request: Detail): boolean {
+  return (
+    request.hmeDelivered > 0 ||
+    request.targetDelivered > 0 ||
+    request.bandaiLoginsDelivered > 0 ||
+    request.bandaiEmailsDelivered > 0
+  );
+}
+
 /** For the member: where their request stands and what they do next. */
 function MemberNext({
   request,
@@ -341,8 +373,9 @@ function MemberNext({
       return (
         <div className={`${PANEL} space-y-3 px-5 py-4`}>
           <p className="text-sm text-[var(--color-fg)]">
-            Waiting for someone on the team to claim it. The Okie bot will DM you who it is and how to
-            pay them.
+            {request.kind === "BANDAI"
+              ? `Waiting for ${BANDAI_GEN_NAME} to claim it. The Okie bot will DM you when he does, and how to pay him.`
+              : "Waiting for someone on the team to claim it. The Okie bot will DM you who it is and how to pay them."}
           </p>
           <GenWithdrawButton id={request.id} />
         </div>
@@ -382,9 +415,7 @@ function MemberNext({
           <p className="text-sm font-semibold text-white">Done.</p>
           <p className="mt-1 text-xs text-[var(--color-muted)]">
             {request.wantsPkc ? "Your Pokémon Center sign-ups are done. " : ""}
-            {request.hmeDelivered > 0 || request.targetDelivered > 0
-              ? "Your credentials are below."
-              : ""}{" "}
+            {hasResults(request) ? "Your credentials are below." : ""}{" "}
             Questions? DM {claimer} on Discord.
           </p>
         </div>
@@ -402,8 +433,21 @@ function MemberNext({
 }
 
 /** For the team: where it stands, from their side. */
-function StaffNext({ request, isWorker, claimer }: { request: Detail; isWorker: boolean; claimer: string }) {
+function StaffNext({
+  request,
+  isWorker,
+  canClaim,
+  claimer,
+}: {
+  request: Detail;
+  isWorker: boolean;
+  canClaim: boolean;
+  claimer: string;
+}) {
+  const bandai = request.kind === "BANDAI";
   const progress = [
+    bandai ? `${request.bandaiLoginsDelivered} of ${request.emailCount} Bandai logins` : null,
+    bandai ? `${request.bandaiEmailsDelivered} of ${request.emailCount} email accounts` : null,
     request.emailSource === "HME" ? `${request.hmeDelivered} of ${request.emailCount} HMEs` : null,
     request.wantsTarget ? `${request.targetDelivered} of ${request.emailCount} Target logins` : null,
     request.wantsPkc ? (request.pkcDoneAt ? "PKC sign-ups done" : "PKC sign-ups not done") : null,
@@ -413,7 +457,9 @@ function StaffNext({ request, isWorker, claimer }: { request: Detail; isWorker: 
     case "OPEN":
       return (
         <p className="text-sm text-[var(--color-fg)]">
-          Nobody has claimed this yet. Claiming DMs {request.memberName} your payment info.
+          {canClaim
+            ? `Nobody has claimed this yet. Claiming DMs ${request.memberName} your payment info.`
+            : `Waiting for ${BANDAI_GEN_NAME} to claim it; only he makes Premium Bandai accounts.`}
         </p>
       );
     case "CLAIMED":

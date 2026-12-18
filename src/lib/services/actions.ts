@@ -6,17 +6,20 @@ import { prisma } from "@/db/client";
 import { getGenPricing, getGenSpecials } from "@/db/queries/services";
 import { VaultEntity } from "@/generated/prisma/enums";
 import { requireMember } from "@/lib/auth/guard";
+import { BANDAI_GEN_ID, genKindsOf } from "@/lib/auth/staff";
+import { sendRecordedDm } from "@/lib/discord/dm";
 import { postWebhook, siteUrl } from "@/lib/discord/webhook";
 import { money } from "@/lib/money";
-import { newRequestPost } from "@/lib/services/messages";
-import { quote } from "@/lib/services/pricing";
-import { parseGenRequest } from "@/lib/services/request-input";
+import { bandaiRequestDm, newRequestPost } from "@/lib/services/messages";
+import { bandaiQuote, quote } from "@/lib/services/pricing";
+import { parseBandaiRequest, parseGenRequest } from "@/lib/services/request-input";
 import { saveEmailCredential } from "@/lib/vault/actions";
 import { decrypt } from "@/lib/vault/crypto";
 
 /**
- * A member's side of generation services: asking, withdrawing an unclaimed request, and
- * collecting what was made.
+ * A member's side of generation services: asking -- the Services team for HMEs, Target accounts
+ * and Pokémon Center sign-ups, or peacemaker for Premium Bandai accounts -- withdrawing an
+ * unclaimed request, and collecting what was made.
  *
  * Every write is the signed-in member's own -- the id comes from the guard, never the request.
  * The price is worked out HERE, from the prices and specials as they stand, never taken from the
@@ -111,15 +114,8 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
     };
   }
 
-  const waiting = await prisma.genRequest.count({
-    where: { discordUserId: viewer.discordUserId, status: "OPEN" },
-  });
-  if (waiting >= MAX_OPEN_PER_MEMBER) {
-    return {
-      ok: false,
-      error: `You have ${waiting} requests waiting to be claimed. Wait for one to be picked up, or cancel one.`,
-    };
-  }
+  const tooMany = await tooManyWaiting(viewer.discordUserId);
+  if (tooMany) return { ok: false, error: tooMany };
 
   // Last of the checks, since adding a new inbox saves it: nothing above can refuse the request
   // after an app password has already been stored for it.
@@ -130,6 +126,7 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
   const request = await prisma.genRequest.create({
     data: {
       discordUserId: viewer.discordUserId,
+      kind: "SERVICES",
       emailSource: input.source,
       emailCount: input.emailCount,
       ownEmails: input.ownEmails ? input.ownEmails.join("\n") : null,
@@ -158,6 +155,7 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
         number: request.number,
         memberName: viewer.displayName,
         asked: {
+          kind: "SERVICES",
           emailSource: input.source,
           emailCount: input.emailCount,
           wantsTarget: input.target,
@@ -170,6 +168,96 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
     },
     "services: new request",
   );
+
+  revalidatePath("/dashboard/profiles");
+  revalidatePath("/dashboard/services");
+  return { ok: true, id: request.id, number: request.number };
+}
+
+/** Requests of either kind count: it's one queue a member could fill. */
+async function tooManyWaiting(memberId: string): Promise<string | null> {
+  const waiting = await prisma.genRequest.count({
+    where: { discordUserId: memberId, status: "OPEN" },
+  });
+  return waiting >= MAX_OPEN_PER_MEMBER
+    ? `You have ${waiting} requests waiting to be claimed. Wait for one to be picked up, or cancel one.`
+    : null;
+}
+
+const bandaiInput = z
+  .object({
+    count: z.string().max(10).default(""),
+    note: z.string().max(2_000).default(""),
+    /** What the form showed. Must match what the server works out. */
+    expectedTotalCents: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/**
+ * Asking peacemaker for Premium Bandai accounts. Only a count and a note: he brings the email
+ * accounts, so there's no inbox to pick and no list to paste. Priced here, from the fixed
+ * prices (pricing.ts BANDAI_PRICES); no specials. He's DMed rather than #aco-notifications
+ * posted, since nobody else can take it.
+ */
+export async function submitBandaiRequest(raw: unknown): Promise<SubmitResult> {
+  const viewer = await requireMember();
+  const parsed = bandaiInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "That didn't send. Reload the page and try again." };
+
+  const checked = parseBandaiRequest(parsed.data);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  const { count, note } = checked.value;
+
+  const priced = bandaiQuote(count);
+  if (priced.totalCents !== parsed.data.expectedTotalCents) {
+    return {
+      ok: false,
+      error: `The price changed while this page was open — it's ${money(priced.totalCents)} now. Check it and send again.`,
+      totalCents: priced.totalCents,
+    };
+  }
+
+  const tooMany = await tooManyWaiting(viewer.discordUserId);
+  if (tooMany) return { ok: false, error: tooMany };
+
+  const request = await prisma.genRequest.create({
+    data: {
+      discordUserId: viewer.discordUserId,
+      kind: "BANDAI",
+      emailSource: null,
+      emailCount: count,
+      ownEmails: null,
+      wantsTarget: false,
+      wantsPkc: false,
+      note,
+      mailboxEmail: null,
+      hmeUnitCents: 0,
+      targetUnitCents: 0,
+      pkcUnitCents: 0,
+      bandaiUnitCents: priced.unitCents,
+      subtotalCents: priced.totalCents,
+      discountCents: 0,
+      totalCents: priced.totalCents,
+      specialName: null,
+    },
+    select: { id: true, number: true },
+  });
+
+  // Recorded like every DM, so the request's page can say whether he got it.
+  await sendRecordedDm({
+    recipientId: BANDAI_GEN_ID,
+    kind: "gen_bandai_new",
+    entityId: request.id,
+    content: bandaiRequestDm({
+      number: request.number,
+      memberName: viewer.displayName,
+      memberId: viewer.discordUserId,
+      count,
+      totalCents: priced.totalCents,
+      note,
+      url: siteUrl(`/dashboard/services/${request.id}`),
+    }),
+  });
 
   revalidatePath("/dashboard/profiles");
   revalidatePath("/dashboard/services");
@@ -207,47 +295,73 @@ export async function cancelMyGenRequest(raw: unknown): Promise<ActionResult> {
 }
 
 export type ResultsReveal =
-  | { ok: true; hmeEmails: string; targetAccounts: string }
+  | { ok: true; hmeEmails: string; targetAccounts: string; bandaiEmails: string; bandaiLogins: string }
   | { ok: false; error: string };
+
+/** The encrypted lists a request can hold, by the field each is bound to (crypto.ts). */
+const SEALED = [
+  { column: "targetAccountsEnc", field: "target_accounts", what: "Target logins" },
+  { column: "bandaiEmailsEnc", field: "bandai_emails", what: "email accounts" },
+  { column: "bandaiLoginsEnc", field: "bandai_logins", what: "Premium Bandai logins" },
+] as const;
 
 /**
  * What was made, for the member once it's done -- or for whoever is making it, any time. The
- * Target logins are decrypted here and nowhere else, and the reveal is logged first, like an app
- * password's (reveal.ts).
+ * Target logins, and a Bandai request's email accounts and logins, are decrypted here and
+ * nowhere else, and each reveal is logged first, like an app password's (reveal.ts).
  */
 export async function revealGenResults(raw: unknown): Promise<ResultsReveal> {
   const viewer = await requireMember();
   const parsed = idInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
 
-  const worker = viewer.isAdmin
-    ? { id: parsed.data.id }
-    : { id: parsed.data.id, claimedBy: viewer.discordUserId };
+  // Whoever is working it: its claimer, or a full admin -- and only on the kinds they work, so
+  // a claim can't reach across them.
+  const kinds = genKindsOf(viewer);
+  const worker = {
+    id: parsed.data.id,
+    kind: { in: kinds },
+    ...(viewer.isAdmin ? {} : { claimedBy: viewer.discordUserId }),
+  };
+  const own = { id: parsed.data.id, discordUserId: viewer.discordUserId, status: "COMPLETED" as const };
   const row = await prisma.genRequest.findFirst({
-    where: viewer.isServices
-      ? { OR: [{ id: parsed.data.id, discordUserId: viewer.discordUserId, status: "COMPLETED" }, worker] }
-      : { id: parsed.data.id, discordUserId: viewer.discordUserId, status: "COMPLETED" },
-    select: { id: true, discordUserId: true, hmeEmails: true, targetAccountsEnc: true },
+    where: kinds.length > 0 ? { OR: [own, worker] } : own,
+    select: {
+      id: true,
+      discordUserId: true,
+      hmeEmails: true,
+      targetAccountsEnc: true,
+      bandaiEmailsEnc: true,
+      bandaiLoginsEnc: true,
+    },
   });
   if (!row) return { ok: false, error: "Nothing to show for that request yet." };
 
-  let targetAccounts = "";
-  if (row.targetAccountsEnc) {
+  const opened = { target_accounts: "", bandai_emails: "", bandai_logins: "" };
+  for (const { column, field, what } of SEALED) {
+    const envelope = row[column];
+    if (!envelope) continue;
     await prisma.vaultReveal.create({
       data: {
         actorDiscordId: viewer.discordUserId,
         ownerDiscordId: row.discordUserId,
         entity: VaultEntity.GEN_REQUEST,
         entityId: row.id,
-        field: "target_accounts",
+        field,
         onBehalf: viewer.discordUserId !== row.discordUserId,
       },
     });
     try {
-      targetAccounts = decrypt(row.targetAccountsEnc, { entity: "gen_request", field: "target_accounts" });
+      opened[field] = decrypt(envelope, { entity: "gen_request", field });
     } catch {
-      return { ok: false, error: "The saved Target logins couldn't be decrypted. Ask the team to re-enter them." };
+      return { ok: false, error: `The saved ${what} couldn't be decrypted. Ask whoever made them to re-enter them.` };
     }
   }
-  return { ok: true, hmeEmails: row.hmeEmails ?? "", targetAccounts };
+  return {
+    ok: true,
+    hmeEmails: row.hmeEmails ?? "",
+    targetAccounts: opened.target_accounts,
+    bandaiEmails: opened.bandai_emails,
+    bandaiLogins: opened.bandai_logins,
+  };
 }

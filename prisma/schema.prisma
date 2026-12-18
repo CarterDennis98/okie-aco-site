@@ -1510,6 +1510,16 @@ enum GenEmailSource {
   @@map("gen_email_source")
 }
 
+// Which work a generation request is, and so who does it (lib/auth/staff.ts genKindsOf).
+enum GenKind {
+  // HMEs, Target accounts and Pokémon Center sign-ups: the Services team's.
+  SERVICES
+  // Premium Bandai accounts, made on email accounts peacemaker provides: his alone.
+  BANDAI
+
+  @@map("gen_kind")
+}
+
 enum GenStatus {
   OPEN
   // A team member took it; the member owes them payment before work starts.
@@ -1576,13 +1586,18 @@ model GenRequest {
   number        Int    @unique @default(autoincrement())
   discordUserId String @map("discord_user_id")
 
-  emailSource GenEmailSource @map("email_source")
-  // HMEs to make, or how many addresses the member's own list holds.
-  emailCount  Int            @map("email_count")
+  // Every request before 18 Dec 2026 is SERVICES.
+  kind GenKind @default(SERVICES)
+
+  // Where the emails come from. Null for BANDAI, where peacemaker brings the email accounts.
+  emailSource GenEmailSource? @map("email_source")
+  // HMEs to make, or how many addresses the member's own list holds -- or, for BANDAI, how
+  // many accounts to make, each on an email account of its own.
+  emailCount  Int             @map("email_count")
   // The member's own addresses, one per line, deduplicated. Null when the team makes HMEs.
-  ownEmails   String?        @map("own_emails")
-  wantsTarget Boolean        @map("wants_target")
-  wantsPkc    Boolean        @map("wants_pkc")
+  ownEmails   String?         @map("own_emails")
+  wantsTarget Boolean         @map("wants_target")
+  wantsPkc    Boolean         @map("wants_pkc")
   note        String?
 
   // The inbox the new accounts' verification codes are read from: one of the member's saved
@@ -1595,6 +1610,8 @@ model GenRequest {
   hmeUnitCents    Int     @map("hme_unit_cents")
   targetUnitCents Int     @map("target_unit_cents")
   pkcUnitCents    Int     @map("pkc_unit_cents")
+  // BANDAI's price an account: 100, or 85 from 20 up (services/pricing.ts). 0 on the others.
+  bandaiUnitCents Int     @default(0) @map("bandai_unit_cents")
   subtotalCents   Int     @map("subtotal_cents")
   discountCents   Int     @default(0) @map("discount_cents")
   totalCents      Int     @map("total_cents")
@@ -1620,6 +1637,13 @@ model GenRequest {
   targetAccountsEnc String?   @map("target_accounts_enc")
   targetDelivered   Int       @default(0) @map("target_delivered")
   pkcDoneAt         DateTime? @map("pkc_done_at") @db.Timestamptz(3)
+  // BANDAI's work: the email accounts peacemaker made them on, and the Premium Bandai logins.
+  // Both carry passwords, so each is an envelope of `email:password` lines like the Target
+  // logins (entity "gen_request", fields "bandai_emails" and "bandai_logins").
+  bandaiEmailsEnc       String? @map("bandai_emails_enc")
+  bandaiEmailsDelivered Int     @default(0) @map("bandai_emails_delivered")
+  bandaiLoginsEnc       String? @map("bandai_logins_enc")
+  bandaiLoginsDelivered Int     @default(0) @map("bandai_logins_delivered")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)

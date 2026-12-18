@@ -10,7 +10,7 @@ import {
   hasAdminArea,
   type AdminSites,
 } from "@/lib/auth/admin-scope";
-import { staffFlagsFor } from "@/lib/auth/staff";
+import { genKindsOf, staffFlagsFor } from "@/lib/auth/staff";
 import { standingInFor } from "@/lib/auth/stand-ins";
 
 /**
@@ -203,6 +203,17 @@ export async function requireServices(): Promise<Viewer> {
 }
 
 /** Marketplace sellers only: the Team or Marketplace Seller role, or a full admin. 404 otherwise. */
+/**
+ * Anyone who works generation requests of some kind: the Services team, peacemaker for the
+ * Premium Bandai ones (auth/staff.ts genKindsOf), or a full admin. What each of them may touch
+ * is narrowed again by the request's kind, wherever one is read or moved.
+ */
+export async function requireGenWorker(): Promise<Viewer> {
+  const viewer = await currentViewer();
+  if (!viewer || genKindsOf(viewer).length === 0) notFound();
+  return viewer;
+}
+
 export async function requireSeller(): Promise<Viewer> {
   const viewer = await currentViewer();
   if (!viewer?.isSeller) notFound();

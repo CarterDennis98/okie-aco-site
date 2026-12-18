@@ -6,11 +6,14 @@
  * nothing is handed back before it's paid; the Target logins are stored encrypted and come out
  * only through a logged reveal -- to the member once it's done, or to whoever is doing it; the
  * requester's IMAP passwords go only to whoever is working the request, logged; and a member
- * can't see, withdraw or collect anyone else's.
+ * can't see, withdraw or collect anyone else's. Premium Bandai requests are peacemaker's alone
+ * -- no one else claims them, and he reaches no other kind, nor any member's inbox -- and both
+ * their lists come out the way the Target logins do.
  *
  * Faked: who is signed in, Next's cache revalidation, and the #aco-notifications post. DMs go
  * nowhere -- DISCORD_BOT_TOKEN is cleared, so each is recorded SKIPPED -- and fetch throws if
- * anything tries the network anyway.
+ * anything tries the network anyway. peacemaker is played by a test id (PEACE), so no row of
+ * his real one is ever written or cleaned up.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
@@ -18,6 +21,7 @@ import { getGenPricing, getGenRequestFor, getGenRequestMailboxes, getGenSpecials
 import {
   cancelMyGenRequest,
   revealGenResults,
+  submitBandaiRequest,
   submitGenRequest,
 } from "@/lib/services/actions";
 import { quote, type GenSelection } from "@/lib/services/pricing";
@@ -28,6 +32,7 @@ import {
   markGenPaid,
   releaseGenRequest,
   revealGenMailboxPassword,
+  saveBandaiWork,
   saveGenPricing,
   saveGenSpecial,
   saveGenWork,
@@ -42,14 +47,36 @@ type FakeViewer = {
   isSeller: boolean;
 };
 const asking = vi.hoisted(() => ({ viewer: null as unknown as FakeViewer }));
-vi.mock("@/lib/auth/guard", () => ({
-  requireMember: async () => asking.viewer,
-  currentViewer: async () => asking.viewer,
-  requireServices: async () => {
-    if (!asking.viewer.isServices) throw new Error("NEXT_NOT_FOUND");
-    return asking.viewer;
-  },
-}));
+/** Plays peacemaker: the rules see his real id, the database only this one. */
+const PEACE = vi.hoisted(() => "999900000000001505");
+vi.mock("@/lib/auth/staff", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/auth/staff")>();
+  const asReal = <T extends { discordUserId: string }>(viewer: T): T =>
+    viewer.discordUserId === PEACE ? { ...viewer, discordUserId: real.BANDAI_GEN_ID } : viewer;
+  return {
+    ...real,
+    BANDAI_GEN_ID: PEACE,
+    genKindsOf: (viewer: Parameters<typeof real.genKindsOf>[0]) => real.genKindsOf(asReal(viewer)),
+    mayClaimKind: (viewer: Parameters<typeof real.mayClaimKind>[0], kind: Parameters<typeof real.mayClaimKind>[1]) =>
+      real.mayClaimKind(asReal(viewer), kind),
+    claimableKindsOf: (viewer: Parameters<typeof real.claimableKindsOf>[0]) => real.claimableKindsOf(asReal(viewer)),
+  };
+});
+vi.mock("@/lib/auth/guard", async () => {
+  const { genKindsOf } = await import("@/lib/auth/staff");
+  return {
+    requireMember: async () => asking.viewer,
+    currentViewer: async () => asking.viewer,
+    requireServices: async () => {
+      if (!asking.viewer.isServices) throw new Error("NEXT_NOT_FOUND");
+      return asking.viewer;
+    },
+    requireGenWorker: async () => {
+      if (genKindsOf(asking.viewer).length === 0) throw new Error("NEXT_NOT_FOUND");
+      return asking.viewer;
+    },
+  };
+});
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 const posts = vi.hoisted(() => ({ sent: [] as { url: string | undefined; content: string }[] }));
 vi.mock("@/lib/discord/webhook", async (importOriginal) => ({
@@ -66,14 +93,19 @@ const MEMBER = "999900000000001501";
 const OTHER = "999900000000001502";
 const NAMI = "999900000000001503";
 const CHESS = "999900000000001504";
+const ADMIN = "999900000000001506";
 const PREFIX = "gen-spec-";
-const IDS = [MEMBER, OTHER, NAMI, CHESS];
+const IDS = [MEMBER, OTHER, NAMI, CHESS, PEACE, ADMIN];
 
 const people: Record<string, FakeViewer> = {
   [MEMBER]: { discordUserId: MEMBER, displayName: "member", isAdmin: false, isServices: false, isSeller: false },
   [OTHER]: { discordUserId: OTHER, displayName: "other", isAdmin: false, isServices: false, isSeller: false },
   [NAMI]: { discordUserId: NAMI, displayName: "nami", isAdmin: false, isServices: true, isSeller: true },
   [CHESS]: { discordUserId: CHESS, displayName: "chess", isAdmin: false, isServices: true, isSeller: true },
+  // Not on the Services team, and no seller: Premium Bandai is all he works.
+  [PEACE]: { discordUserId: PEACE, displayName: "peacemaker", isAdmin: false, isServices: false, isSeller: false },
+  // A full admin counts as Services and as a seller (staffFlagsFor).
+  [ADMIN]: { discordUserId: ADMIN, displayName: "operator", isAdmin: true, isServices: true, isSeller: true },
 };
 const as = (id: string) => (asking.viewer = people[id]);
 
@@ -416,6 +448,8 @@ describe.skipIf(!canRun)("generation requests", () => {
       ok: true,
       hmeEmails: "x1@icloud.com\nx2@icloud.com\nx3@icloud.com",
       targetAccounts: "x1@icloud.com:NewPass1\nx2@icloud.com:Pass2\nx3@icloud.com:Pass3",
+      bandaiEmails: "",
+      bandaiLogins: "",
     });
     expect(
       await prisma.vaultReveal.count({ where: { actorDiscordId: MEMBER, entityId: id, field: "target_accounts" } }),
@@ -522,5 +556,206 @@ describe.skipIf(!canRun)("generation requests", () => {
     // Closed, it's closed to them too.
     expect(await cancelGenRequest({ id, reason: "" })).toMatchObject({ ok: true });
     expect(await ask(inbox.email)).toMatchObject({ ok: false });
+  });
+
+  // -------------------------------------------------------------------------------------------
+  // Premium Bandai accounts
+
+  /** What peacemaker needs before claiming: payment info he's saved himself. */
+  async function peaceCanClaim() {
+    await prisma.staffPayment.upsert({
+      where: { discordUserId: PEACE },
+      create: { discordUserId: PEACE, handles: [{ method: "venmo", value: "@rook.sells" }], note: null },
+      update: {},
+    });
+  }
+
+  async function bandaiRequest(count: number, note = "") {
+    const result = await submitBandaiRequest({
+      count: String(count),
+      note,
+      expectedTotalCents: count * (count >= 20 ? 85 : 100),
+    });
+    if (!result.ok) throw new Error(result.error);
+    return result.id;
+  }
+
+  it("prices a Bandai request on the server and DMs it to peacemaker, not the channel", async () => {
+    as(MEMBER);
+    const before = posts.sent.length;
+
+    // 20 is the bulk price: $17.00, not $20.00.
+    expect(await submitBandaiRequest({ count: "20", note: "", expectedTotalCents: 2_000 })).toMatchObject({
+      ok: false,
+      totalCents: 1_700,
+    });
+    expect(await submitBandaiRequest({ count: "201", note: "", expectedTotalCents: 17_085 })).toMatchObject({ ok: false });
+    expect(await submitBandaiRequest({ count: "0", note: "", expectedTotalCents: 0 })).toMatchObject({ ok: false });
+
+    const sent = await submitBandaiRequest({ count: "20", note: "  for the Gundam drop ", expectedTotalCents: 1_700 });
+    expect(sent).toMatchObject({ ok: true });
+    const id = sent.ok ? sent.id : "";
+    expect(await prisma.genRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      kind: "BANDAI",
+      emailSource: null,
+      emailCount: 20,
+      mailboxEmail: null,
+      note: "for the Gundam drop",
+      bandaiUnitCents: 85,
+      hmeUnitCents: 0,
+      subtotalCents: 1_700,
+      discountCents: 0,
+      totalCents: 1_700,
+      specialName: null,
+      status: "OPEN",
+    });
+
+    const dm = await prisma.discordDm.findFirstOrThrow({ where: { entityId: id, kind: "gen_bandai_new" } });
+    expect(dm).toMatchObject({ recipientId: PEACE, status: "SKIPPED" });
+    expect(dm.content).toContain("20 accounts · **$17**");
+    expect(dm.content).toContain(`<@${MEMBER}>`);
+    // Nothing in #aco-notifications: the Services team doesn't work these.
+    expect(posts.sent.length).toBe(before);
+
+    // Withdrawn like any other, while nobody has it.
+    expect(await cancelMyGenRequest({ id })).toMatchObject({ ok: true });
+  });
+
+  it("keeps Bandai requests to peacemaker, and him to them", async () => {
+    await peaceCanClaim();
+    await prisma.staffPayment.upsert({
+      where: { discordUserId: NAMI },
+      create: { discordUserId: NAMI, handles: [{ method: "venmo", value: "@nami" }], note: null },
+      update: {},
+    });
+    await prisma.staffPayment.upsert({
+      where: { discordUserId: ADMIN },
+      create: { discordUserId: ADMIN, handles: [{ method: "zelle", value: "ops@example.com" }], note: null },
+      update: {},
+    });
+    as(MEMBER);
+    const bandai = await bandaiRequest(3);
+    const hmes = await hmeRequest(2);
+
+    // The Services team neither sees, claims nor cancels a Bandai request.
+    as(NAMI);
+    expect(await getGenRequestFor(bandai, people[NAMI])).toBeNull();
+    expect(await claimGenRequest({ id: bandai })).toMatchObject({ ok: false });
+    expect(await cancelGenRequest({ id: bandai, reason: "" })).toMatchObject({ ok: false });
+
+    // peacemaker reaches nothing else: not the request, not its claim, not the prices.
+    as(PEACE);
+    expect(await getGenRequestFor(hmes, people[PEACE])).toBeNull();
+    expect(await claimGenRequest({ id: hmes })).toMatchObject({ ok: false });
+    expect(await cancelGenRequest({ id: hmes, reason: "" })).toMatchObject({ ok: false });
+    await expect(saveGenPricing({ hme: "0", target: "0", pkc: "0", maxEmails: "1" })).rejects.toThrow("NEXT_NOT_FOUND");
+
+    // A full admin reads it, but doesn't take it.
+    as(ADMIN);
+    expect(await getGenRequestFor(bandai, people[ADMIN])).not.toBeNull();
+    expect(await claimGenRequest({ id: bandai })).toMatchObject({ ok: false });
+
+    // peacemaker does, and the member is told it's him and how to pay.
+    as(PEACE);
+    expect(await getGenRequestFor(bandai, people[PEACE])).not.toBeNull();
+    expect(await claimGenRequest({ id: bandai })).toMatchObject({ ok: true });
+    const dm = await prisma.discordDm.findFirstOrThrow({ where: { entityId: bandai, kind: "gen_claimed" } });
+    expect(dm.recipientId).toBe(MEMBER);
+    expect(dm.content).toContain("claimed your Premium Bandai request #");
+    expect(dm.content).toContain("**$3**");
+    expect(dm.content).toContain("Venmo @rook.sells");
+
+    // Released, it goes back for him alone; the HME request is still the team's.
+    expect(await releaseGenRequest({ id: bandai })).toMatchObject({ ok: true });
+    as(NAMI);
+    expect(await claimGenRequest({ id: hmes })).toMatchObject({ ok: true });
+  });
+
+  it("hands back both lists encrypted, once paid, and the member collects both, logged", async () => {
+    await peaceCanClaim();
+    as(MEMBER);
+    const id = await bandaiRequest(2);
+    as(PEACE);
+    expect(await claimGenRequest({ id })).toMatchObject({ ok: true });
+
+    const emails = "gundam.fan01@example.com:MailPass1!\ngundam.fan02@example.com:Mail:Pass2";
+    const logins = "gundam.fan01@example.com:BandaiPass1\ngundam.fan02@example.com:BandaiPass2";
+    // Not before it's paid.
+    expect(await saveBandaiWork({ id, emails, logins, mode: "append" })).toMatchObject({ ok: false });
+    expect(await markGenPaid({ id })).toMatchObject({ ok: true });
+    expect(await completeGenRequest({ id })).toEqual({
+      ok: false,
+      error: "Save the Premium Bandai logins and the email accounts before closing it.",
+    });
+
+    // A Services worker can't save into it; nor does the Services editor's action.
+    as(NAMI);
+    expect(await saveBandaiWork({ id, emails, logins, mode: "append" })).toMatchObject({ ok: false });
+    as(PEACE);
+    expect(
+      await saveGenWork({ id, hmeEmails: "", targetAccounts: "", targetMode: "append", pkcDone: false }),
+    ).toMatchObject({ ok: false });
+
+    // A bad line is named by list and line, never echoed whole.
+    const bad = await saveBandaiWork({ id, emails: "", logins: "gundam.fan01@example.com\nnot-an-email:pw", mode: "append" });
+    expect(bad).toMatchObject({ ok: false });
+    expect(bad.ok ? "" : bad.error).toContain("In the Bandai logins, not email:password — line 1");
+
+    // The email accounts first, then the logins: an empty list leaves what's saved alone.
+    expect(await saveBandaiWork({ id, emails, logins: "", mode: "append" })).toMatchObject({ ok: true });
+    expect(await completeGenRequest({ id })).toMatchObject({ ok: false });
+    expect(await saveBandaiWork({ id, emails: "", logins, mode: "append" })).toMatchObject({ ok: true });
+
+    const row = await prisma.genRequest.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ bandaiEmailsDelivered: 2, bandaiLoginsDelivered: 2 });
+    for (const envelope of [row.bandaiEmailsEnc, row.bandaiLoginsEnc]) {
+      expect(envelope?.startsWith("v1.")).toBe(true);
+      expect(envelope).not.toContain("Pass");
+    }
+
+    // Not the member's until it's closed.
+    as(MEMBER);
+    expect(await revealGenResults({ id })).toMatchObject({ ok: false });
+
+    as(PEACE);
+    expect(await completeGenRequest({ id })).toMatchObject({ ok: true });
+    const done = await prisma.discordDm.findFirstOrThrow({ where: { entityId: id, kind: "gen_completed" } });
+    expect(done.content).toContain("**Your Premium Bandai request #");
+    expect(done.content).toContain("2 Premium Bandai accounts and 2 email accounts");
+
+    as(MEMBER);
+    expect(await revealGenResults({ id })).toEqual({
+      ok: true,
+      hmeEmails: "",
+      targetAccounts: "",
+      bandaiEmails: "gundam.fan01@example.com:MailPass1!\ngundam.fan02@example.com:Mail:Pass2",
+      bandaiLogins: "gundam.fan01@example.com:BandaiPass1\ngundam.fan02@example.com:BandaiPass2",
+    });
+    for (const field of ["bandai_emails", "bandai_logins"]) {
+      expect(
+        await prisma.vaultReveal.count({ where: { actorDiscordId: MEMBER, entityId: id, field, onBehalf: false } }),
+      ).toBe(1);
+    }
+    as(OTHER);
+    expect(await revealGenResults({ id })).toMatchObject({ ok: false });
+    as(NAMI);
+    expect(await revealGenResults({ id })).toMatchObject({ ok: false });
+  });
+
+  it("never opens a member's inboxes for a Bandai request", async () => {
+    await peaceCanClaim();
+    as(MEMBER);
+    const inbox = (await savedInbox(MEMBER)).email;
+    const id = await bandaiRequest(1);
+    as(PEACE);
+    expect(await claimGenRequest({ id })).toMatchObject({ ok: true });
+
+    const form = new FormData();
+    form.set("email", inbox);
+    expect(await revealGenMailboxPassword(id, form)).toMatchObject({ ok: false });
+    as(ADMIN);
+    expect(await revealGenMailboxPassword(id, form)).toMatchObject({ ok: false });
+    // Nothing was opened, so nothing was logged.
+    expect(await prisma.vaultReveal.count({ where: { actorDiscordId: { in: [PEACE, ADMIN] } } })).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
 /**
- * Team roles: who works the generation-services queue, and who sells on the Marketplace.
+ * Team roles: who works the generation-services queue, and who sells on the Marketplace. And
+ * peacemaker, who alone makes Premium Bandai accounts (BANDAI_GEN_ID, below).
  *
  *   SERVICES  sees every generation request, claims them, takes payment and hands the
  *             results back. Its own role, so the queue can be given to someone who sells
@@ -28,6 +29,8 @@
  * Pure, so the rules test without a database.
  */
 
+import type { GenKind } from "@/generated/prisma/enums";
+
 /** Generation services staff. Given out on Discord; Carter, 2026-12-03. */
 export const SERVICES_ROLE = "1578125714388033768";
 
@@ -53,4 +56,60 @@ export function staffFlagsFor(roles: readonly string[], isFullAdmin: boolean): S
     isServices: isFullAdmin || roles.includes(SERVICES_ROLE),
     isSeller: isFullAdmin || roles.includes(TEAM_ROLE) || roles.includes(SELLER_ROLE),
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Premium Bandai accounts
+
+/**
+ * peacemaker: the one person who makes Premium Bandai accounts for members (Carter,
+ * 2026-12-18, at peacemaker's request). He makes them on email accounts he provides and hands
+ * back both logins for each. Nobody else claims those requests, and he works no others: he
+ * isn't given the Services role, so the HME, Target and Pokémon Center requests stay closed
+ * to him.
+ *
+ * A Discord id rather than a role because it's one named person, like a payee
+ * (billing/payees.ts). Taking it out -- a deploy -- is what ends it.
+ */
+export const BANDAI_GEN_ID = "720050977444724868";
+
+/** What members are told to call him. */
+export const BANDAI_GEN_NAME = "peacemaker";
+
+/**
+ * The kinds of generation request this person works (the request's `kind`): the Services
+ * team's HMEs, Target accounts and Pokémon Center sign-ups, peacemaker's Premium Bandai
+ * accounts, or both for a full admin -- who reads every request, for support. Empty for
+ * everyone else.
+ */
+export function genKindsOf(viewer: {
+  discordUserId: string;
+  isAdmin: boolean;
+  isServices: boolean;
+}): GenKind[] {
+  const kinds: GenKind[] = [];
+  if (viewer.isServices) kinds.push("SERVICES");
+  if (viewer.isAdmin || viewer.discordUserId === BANDAI_GEN_ID) kinds.push("BANDAI");
+  return kinds;
+}
+
+/**
+ * Who may CLAIM a request of this kind. Anyone on the Services team claims its requests, a full
+ * admin included, as before. A Bandai request is peacemaker's alone: a full admin can read and
+ * cancel one, and step in on one he has claimed, but never takes one.
+ */
+export function mayClaimKind(
+  viewer: { discordUserId: string; isServices: boolean },
+  kind: GenKind,
+): boolean {
+  return kind === "BANDAI" ? viewer.discordUserId === BANDAI_GEN_ID : viewer.isServices;
+}
+
+/** The kinds this person may claim: what their "waiting to be claimed" count is of. */
+export function claimableKindsOf(viewer: {
+  discordUserId: string;
+  isAdmin: boolean;
+  isServices: boolean;
+}): GenKind[] {
+  return genKindsOf(viewer).filter((kind) => mayClaimKind(viewer, kind));
 }

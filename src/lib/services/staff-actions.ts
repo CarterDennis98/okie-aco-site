@@ -5,7 +5,8 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { getStaffPayment } from "@/db/queries/staff";
 import type { Viewer } from "@/lib/auth/guard";
-import { requireServices } from "@/lib/auth/guard";
+import { requireGenWorker, requireServices } from "@/lib/auth/guard";
+import { claimableKindsOf, genKindsOf } from "@/lib/auth/staff";
 import { outcomeSentence, sendRecordedDm } from "@/lib/discord/dm";
 import { siteUrl } from "@/lib/discord/webhook";
 import { parseCents } from "@/lib/money";
@@ -28,12 +29,14 @@ import { decrypt, encrypt } from "@/lib/vault/crypto";
 import { revealCredential, type RevealResult } from "@/lib/vault/reveal";
 
 /**
- * The Services team's side: claiming a request, confirming payment, handing the work back, and
- * setting prices and specials.
+ * The team's side: claiming a request, confirming payment, handing the work back, and setting
+ * prices and specials.
  *
- * Who may do what:
- *   - anyone with the Services role claims an OPEN request, cancels one nobody has claimed, and
- *     edits prices and specials;
+ * Who may do what, always within the kinds of request they work (auth/staff.ts):
+ *   - anyone with the Services role claims an OPEN Services request, cancels one nobody has
+ *     claimed, and edits prices and specials;
+ *   - peacemaker alone claims an OPEN Premium Bandai request, and he cancels one nobody has
+ *     claimed; a full admin can cancel one too, but never claims one;
  *   - only whoever claimed it (or a full admin) releases it, marks it paid, saves work, closes
  *     it, or cancels it once it's claimed.
  *
@@ -44,6 +47,8 @@ import { revealCredential, type RevealResult } from "@/lib/vault/reveal";
 export type StaffResult = { ok: true; message?: string } | { ok: false; error: string };
 
 const TARGET_BINDING = { entity: "gen_request", field: "target_accounts" } as const;
+const BANDAI_EMAILS_BINDING = { entity: "gen_request", field: "bandai_emails" } as const;
+const BANDAI_LOGINS_BINDING = { entity: "gen_request", field: "bandai_logins" } as const;
 
 const idInput = z.object({ id: z.uuid() }).strict();
 
@@ -53,13 +58,17 @@ function refresh(id: string) {
   revalidatePath("/dashboard/profiles");
 }
 
-/** Only whoever claimed it -- or a full admin -- works on a claimed request. */
+/**
+ * Only whoever claimed it -- or a full admin -- works on a claimed request, and only on a kind
+ * they work: a Services claim can't move a Bandai request, or the other way round.
+ */
 function workerWhere(viewer: Viewer, id: string) {
-  return viewer.isAdmin ? { id } : { id, claimedBy: viewer.discordUserId };
+  const kind = { in: genKindsOf(viewer) };
+  return viewer.isAdmin ? { id, kind } : { id, kind, claimedBy: viewer.discordUserId };
 }
 
 export async function claimGenRequest(raw: unknown): Promise<StaffResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const parsed = idInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
   const { id } = parsed.data;
@@ -74,20 +83,21 @@ export async function claimGenRequest(raw: unknown): Promise<StaffResult> {
 
   const now = new Date();
   const { count } = await prisma.genRequest.updateMany({
-    where: { id, status: "OPEN" },
+    where: { id, status: "OPEN", kind: { in: claimableKindsOf(viewer) } },
     data: { status: "CLAIMED", claimedBy: viewer.discordUserId, claimedAt: now },
   });
   if (count === 0) return { ok: false, error: "Someone else claimed it first, or it was withdrawn." };
 
   const request = await prisma.genRequest.findUniqueOrThrow({
     where: { id },
-    select: { number: true, discordUserId: true, totalCents: true },
+    select: { kind: true, number: true, discordUserId: true, totalCents: true },
   });
   const outcome = await sendRecordedDm({
     recipientId: request.discordUserId,
     kind: "gen_claimed",
     entityId: id,
     content: claimedDm({
+      kind: request.kind,
       number: request.number,
       claimerName: viewer.displayName,
       claimerId: viewer.discordUserId,
@@ -104,14 +114,14 @@ export async function claimGenRequest(raw: unknown): Promise<StaffResult> {
 
 /** Handing a claimed request back to the queue, before any money has moved. */
 export async function releaseGenRequest(raw: unknown): Promise<StaffResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const parsed = idInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
   const { id } = parsed.data;
 
   const before = await prisma.genRequest.findFirst({
     where: { ...workerWhere(viewer, id), status: "CLAIMED" },
-    select: { number: true, discordUserId: true, claimedBy: true },
+    select: { kind: true, number: true, discordUserId: true, claimedBy: true },
   });
   if (!before) {
     return { ok: false, error: "Only a claimed request that hasn't been paid can go back to the queue." };
@@ -131,6 +141,7 @@ export async function releaseGenRequest(raw: unknown): Promise<StaffResult> {
     kind: "gen_released",
     entityId: id,
     content: releasedDm({
+      kind: before.kind,
       number: before.number,
       claimerName: claimer ? (claimer.globalName ?? claimer.username) : viewer.displayName,
       url: siteUrl(`/dashboard/services/${id}`),
@@ -143,7 +154,7 @@ export async function releaseGenRequest(raw: unknown): Promise<StaffResult> {
 
 /** "The money arrived" -- the member sees it on their request, and work can start. */
 export async function markGenPaid(raw: unknown): Promise<StaffResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const parsed = idInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
   const { id } = parsed.data;
@@ -174,13 +185,13 @@ const workInput = z
  * needed before it's closed.
  */
 export async function saveGenWork(raw: unknown): Promise<StaffResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const parsed = workInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page and try again." };
   const { id, targetMode, pkcDone } = parsed.data;
 
   const request = await prisma.genRequest.findFirst({
-    where: { ...workerWhere(viewer, id), status: "PAID" },
+    where: { ...workerWhere(viewer, id), status: "PAID", AND: [{ kind: "SERVICES" }] },
     select: {
       emailSource: true,
       wantsTarget: true,
@@ -247,9 +258,100 @@ export async function saveGenWork(raw: unknown): Promise<StaffResult> {
   return { ok: true, message: `Saved${counts.length ? ` — ${counts.join(", ")}` : ""}.` };
 }
 
+const bandaiWorkInput = z
+  .object({
+    id: z.uuid(),
+    // 200 accounts at well under 400 characters a line each.
+    emails: z.string().max(100_000).default(""),
+    logins: z.string().max(100_000).default(""),
+    /** append: add these to what's saved. replace: these are each list in full. */
+    mode: z.enum(["append", "replace"]),
+  })
+  .strict();
+
+/**
+ * Saving a Premium Bandai request's work: the email accounts the accounts are on, and the
+ * Premium Bandai logins, each `email:password` per line and each encrypted as its own envelope.
+ * Like the Target logins: added to what's saved by default, or -- once the saved lists have
+ * been loaded, which is logged -- replaced whole. Only once paid, and as often as needed.
+ */
+export async function saveBandaiWork(raw: unknown): Promise<StaffResult> {
+  const viewer = await requireGenWorker();
+  const parsed = bandaiWorkInput.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: "That didn't save. Reload the page and try again." };
+  const { id, mode } = parsed.data;
+
+  const request = await prisma.genRequest.findFirst({
+    where: { ...workerWhere(viewer, id), status: "PAID", AND: [{ kind: "BANDAI" }] },
+    select: { bandaiEmailsEnc: true, bandaiLoginsEnc: true },
+  });
+  if (!request) {
+    return { ok: false, error: "Work is saved on a request you claimed, once it's marked paid." };
+  }
+
+  const lists = [
+    {
+      added: parseAccountLines(parsed.data.emails),
+      saved: request.bandaiEmailsEnc,
+      binding: BANDAI_EMAILS_BINDING,
+      what: "email accounts",
+    },
+    {
+      added: parseAccountLines(parsed.data.logins),
+      saved: request.bandaiLoginsEnc,
+      binding: BANDAI_LOGINS_BINDING,
+      what: "Bandai logins",
+    },
+  ];
+  for (const { added, what } of lists) {
+    if (added.invalid.length > 0) {
+      const lines = added.invalid.slice(0, 5).map((bad) => `line ${bad.line} (${bad.text})`);
+      return { ok: false, error: `In the ${what}, not email:password — ${lines.join(", ")}` };
+    }
+  }
+
+  const data: {
+    bandaiEmailsEnc?: string | null;
+    bandaiEmailsDelivered?: number;
+    bandaiLoginsEnc?: string | null;
+    bandaiLoginsDelivered?: number;
+  } = {};
+  const said: string[] = [];
+  for (const [index, { added, saved, binding, what }] of lists.entries()) {
+    // Adding nothing to a list leaves it as it is.
+    if (mode === "append" && added.accounts.length === 0) {
+      said.push(`${what} unchanged`);
+      continue;
+    }
+    let accounts = added.accounts;
+    if (mode === "append" && saved) {
+      let text: string;
+      try {
+        text = decrypt(saved, binding);
+      } catch {
+        return { ok: false, error: `The saved ${what} couldn't be decrypted. Load them, or paste them all again.` };
+      }
+      accounts = mergeAccounts(parseAccountLines(text).accounts, added.accounts);
+    }
+    const envelope = accounts.length ? encrypt(accountsText(accounts), binding) : null;
+    if (index === 0) {
+      data.bandaiEmailsEnc = envelope;
+      data.bandaiEmailsDelivered = accounts.length;
+    } else {
+      data.bandaiLoginsEnc = envelope;
+      data.bandaiLoginsDelivered = accounts.length;
+    }
+    said.push(`${accounts.length} ${what}`);
+  }
+
+  await prisma.genRequest.update({ where: { id }, data });
+  refresh(id);
+  return { ok: true, message: `Saved — ${said.join(", ")}.` };
+}
+
 /** Closing a request: everything asked for is in, and the member is told to come and get it. */
 export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const parsed = idInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
   const { id } = parsed.data;
@@ -257,6 +359,7 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
   const request = await prisma.genRequest.findFirst({
     where: { ...workerWhere(viewer, id), status: "PAID" },
     select: {
+      kind: true,
       number: true,
       discordUserId: true,
       claimedBy: true,
@@ -267,14 +370,19 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
       hmeDelivered: true,
       targetDelivered: true,
       pkcDoneAt: true,
+      bandaiEmailsDelivered: true,
+      bandaiLoginsDelivered: true,
     },
   });
   if (!request) return { ok: false, error: "Only a paid request you claimed can be closed." };
 
+  const bandai = request.kind === "BANDAI";
   const missing: string[] = [];
   if (request.emailSource === "HME" && request.hmeDelivered === 0) missing.push("the HMEs");
   if (request.wantsTarget && request.targetDelivered === 0) missing.push("the Target logins");
   if (request.wantsPkc && !request.pkcDoneAt) missing.push("the Pokémon Center sign-ups ticked off");
+  if (bandai && request.bandaiLoginsDelivered === 0) missing.push("the Premium Bandai logins");
+  if (bandai && request.bandaiEmailsDelivered === 0) missing.push("the email accounts");
   if (missing.length > 0) {
     return { ok: false, error: `Save ${missing.join(" and ")} before closing it.` };
   }
@@ -290,12 +398,15 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
     kind: "gen_completed",
     entityId: id,
     content: completedDm({
+      kind: request.kind,
       number: request.number,
       delivered: deliveredSummary({
         hmeDelivered: request.emailSource === "HME" ? request.hmeDelivered : 0,
         targetDelivered: request.wantsTarget ? request.targetDelivered : 0,
         pkcDone: request.wantsPkc,
         emailCount: request.emailCount,
+        bandaiLogins: bandai ? request.bandaiLoginsDelivered : 0,
+        bandaiEmails: bandai ? request.bandaiEmailsDelivered : 0,
       }),
       claimerId: request.claimedBy ?? viewer.discordUserId,
       url: siteUrl(`/dashboard/services/${id}`),
@@ -309,11 +420,12 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
 const cancelInput = z.object({ id: z.uuid(), reason: z.string().max(300).default("") }).strict();
 
 /**
- * Cancelling. Anyone on the team can cancel a request nobody has claimed (a duplicate, a test);
- * once claimed, only whoever has it -- money may have changed hands, and they're the one to say.
+ * Cancelling. Anyone who works its kind can cancel a request nobody has claimed (a duplicate, a
+ * test); once claimed, only whoever has it -- money may have changed hands, and they're the one
+ * to say.
  */
 export async function cancelGenRequest(raw: unknown): Promise<StaffResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const parsed = cancelInput.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "Reload the page and try again." };
   const { id } = parsed.data;
@@ -322,7 +434,7 @@ export async function cancelGenRequest(raw: unknown): Promise<StaffResult> {
   const { count } = await prisma.genRequest.updateMany({
     where: {
       OR: [
-        { id, status: "OPEN" },
+        { id, kind: { in: genKindsOf(viewer) }, status: "OPEN" },
         { ...workerWhere(viewer, id), status: { in: ["CLAIMED", "PAID"] } },
       ],
     },
@@ -339,13 +451,14 @@ export async function cancelGenRequest(raw: unknown): Promise<StaffResult> {
 
   const request = await prisma.genRequest.findUniqueOrThrow({
     where: { id },
-    select: { number: true, discordUserId: true },
+    select: { kind: true, number: true, discordUserId: true },
   });
   const outcome = await sendRecordedDm({
     recipientId: request.discordUserId,
     kind: "gen_cancelled",
     entityId: id,
     content: cancelledDm({
+      kind: request.kind,
       number: request.number,
       byName: viewer.displayName,
       byId: viewer.discordUserId,
@@ -537,18 +650,24 @@ export async function deleteGenSpecial(raw: unknown): Promise<StaffResult> {
  * accounts being made land in that inbox. Only the claimer (or a full admin), only while it's
  * claimed or paid, and only the requester's own mailboxes -- just the one they picked for this
  * request, where it has one (requests from before the form asked have none, and keep every
- * inbox). `requestId` is bound by the page; the address arrives from the reveal control. Logged
- * in vault_reveals before it's decrypted.
+ * inbox). Never on a Premium Bandai request: peacemaker brings his own email accounts, the member
+ * picks no inbox, and a missing one must not read as "any of them". `requestId` is bound by the
+ * page; the address arrives from the reveal control. Logged in vault_reveals before it's
+ * decrypted.
  */
 export async function revealGenMailboxPassword(requestId: string, form: FormData): Promise<RevealResult> {
-  const viewer = await requireServices();
+  const viewer = await requireGenWorker();
   const email = String(form.get("email") ?? "")
     .trim()
     .toLowerCase();
   if (!z.uuid().safeParse(requestId).success || !email) return { ok: false, error: "Missing address." };
 
   const request = await prisma.genRequest.findFirst({
-    where: { ...workerWhere(viewer, requestId), status: { in: ["CLAIMED", "PAID"] } },
+    where: {
+      ...workerWhere(viewer, requestId),
+      status: { in: ["CLAIMED", "PAID"] },
+      AND: [{ kind: "SERVICES" }],
+    },
     select: { discordUserId: true, mailboxEmail: true },
   });
   if (!request) return { ok: false, error: "Only whoever is working this request can see its passwords." };

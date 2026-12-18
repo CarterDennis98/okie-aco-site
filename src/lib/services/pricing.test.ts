@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BANDAI_PRICES,
+  bandaiQuote,
   DEFAULT_PRICES,
   describeSpecial,
   quote,
@@ -125,5 +127,29 @@ describe("describeSpecial", () => {
     expect(
       describeSpecial(special({ requiresHme: false, requiresPkc: false, minEmails: 1, kind: "PERCENT_OFF", value: 20 })),
     ).toBe("Target accounts, 1+ email: 20% off");
+  });
+});
+
+describe("bandaiQuote", () => {
+  it("charges $1 an account under 20", () => {
+    expect(bandaiQuote(1)).toEqual({ count: 1, unitCents: 100, totalCents: 100, bulk: false });
+    expect(bandaiQuote(19)).toEqual({ count: 19, unitCents: 100, totalCents: 1_900, bulk: false });
+  });
+
+  it("charges 85¢ for every account from 20 up, so 20 cost less than 19", () => {
+    expect(bandaiQuote(20)).toEqual({ count: 20, unitCents: 85, totalCents: 1_700, bulk: true });
+    expect(bandaiQuote(200)).toEqual({ count: 200, unitCents: 85, totalCents: 17_000, bulk: true });
+    expect(bandaiQuote(20).totalCents).toBeLessThan(bandaiQuote(19).totalCents);
+  });
+
+  it("reads nothing sensible as none", () => {
+    expect(bandaiQuote(0).totalCents).toBe(0);
+    expect(bandaiQuote(-4).totalCents).toBe(0);
+    expect(bandaiQuote(Number.NaN).totalCents).toBe(0);
+    expect(bandaiQuote(2.9)).toMatchObject({ count: 2, totalCents: 200 });
+  });
+
+  it("keeps the numbers Carter gave", () => {
+    expect(BANDAI_PRICES).toEqual({ unitCents: 100, bulkUnitCents: 85, bulkFrom: 20, maxAccounts: 200 });
   });
 });

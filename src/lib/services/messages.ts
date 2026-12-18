@@ -1,3 +1,4 @@
+import type { GenKind } from "@/generated/prisma/enums";
 import { money } from "@/lib/money";
 import type { GenSource } from "@/lib/services/pricing";
 
@@ -8,10 +9,27 @@ import type { GenSource } from "@/lib/services/pricing";
  * same reason the bot keeps its bill DM in render.js.
  */
 
-type Asked = { emailSource: GenSource; emailCount: number; wantsTarget: boolean; wantsPkc: boolean };
+type Asked = {
+  kind: GenKind;
+  emailSource: GenSource | null;
+  emailCount: number;
+  wantsTarget: boolean;
+  wantsPkc: boolean;
+};
 
-/** "750 iCloud HMEs + Target accounts + PKC sign-ups", "120 of their own emails → Target accounts" */
+/** What a request is called in a DM, a list or a fee: "generation request #12". */
+export function requestName(kind: GenKind): string {
+  return kind === "BANDAI" ? "Premium Bandai request" : "generation request";
+}
+
+/**
+ * "750 iCloud HMEs + Target accounts + PKC sign-ups", "120 of their own emails → Target
+ * accounts", "25 Premium Bandai accounts"
+ */
 export function requestSummary(asked: Asked, whose: "their" | "your" = "their"): string {
+  if (asked.kind === "BANDAI") {
+    return `${asked.emailCount} Premium Bandai account${asked.emailCount === 1 ? "" : "s"}`;
+  }
   const extras: string[] = [];
   if (asked.wantsTarget) extras.push("Target accounts");
   if (asked.wantsPkc) extras.push("PKC sign-ups");
@@ -48,8 +66,31 @@ export function newRequestPost(request: {
   );
 }
 
+/**
+ * To peacemaker, when a member asks for Premium Bandai accounts. These have no channel post:
+ * he's the only one who makes them, so the news goes to him alone. The mention links the
+ * member's profile; it can't ping (allowed_mentions is empty on every send).
+ */
+export function bandaiRequestDm(dm: {
+  number: number;
+  memberName: string;
+  memberId: string;
+  count: number;
+  totalCents: number;
+  note: string | null;
+  url: string;
+}): string {
+  const note = dm.note ? `\n-# Their note: ${plain(dm.note.slice(0, 300))}` : "";
+  return [
+    `🧾 **New Premium Bandai request #${dm.number}** from **${plain(dm.memberName)}** (<@${dm.memberId}>) — ` +
+      `${dm.count} account${dm.count === 1 ? "" : "s"} · **${money(dm.totalCents)}**${note}`,
+    `Claim it on the site: <${dm.url}>`,
+  ].join("\n");
+}
+
 /** To the member, when someone claims their request: who, how much, how to pay. */
 export function claimedDm(dm: {
+  kind: GenKind;
   number: number;
   claimerName: string;
   claimerId: string;
@@ -60,7 +101,7 @@ export function claimedDm(dm: {
 }): string {
   const note = dm.paymentNote ? `\n-# ${plain(dm.paymentNote)}` : "";
   return [
-    `**${plain(dm.claimerName)} claimed your generation request #${dm.number}.**`,
+    `**${plain(dm.claimerName)} claimed your ${requestName(dm.kind)} #${dm.number}.**`,
     `Payment is needed before they start working on it: **${money(dm.totalCents)}**`,
     `Pay ${plain(dm.claimerName)}: ${dm.paymentLine}${note}`,
     "",
@@ -70,23 +111,29 @@ export function claimedDm(dm: {
 }
 
 /** To the member, when whoever claimed it hands it back to the queue. */
-export function releasedDm(dm: { number: number; claimerName: string; url: string }): string {
+export function releasedDm(dm: { kind: GenKind; number: number; claimerName: string; url: string }): string {
+  // Nobody else makes Bandai accounts, so nobody else will be claiming it.
+  const next =
+    dm.kind === "BANDAI"
+      ? "You'll get another DM when it's claimed again."
+      : "You'll get another DM when someone else claims it.";
   return [
-    `**${plain(dm.claimerName)} can't take your generation request #${dm.number} after all,** so it's back in the queue.`,
-    `Don't send them payment for it. You'll get another DM when someone else claims it.`,
+    `**${plain(dm.claimerName)} can't take your ${requestName(dm.kind)} #${dm.number} after all,** so it's back in the queue.`,
+    `Don't send them payment for it. ${next}`,
     `Your request: <${dm.url}>`,
   ].join("\n");
 }
 
 /** To the member, when it's done. */
 export function completedDm(dm: {
+  kind: GenKind;
   number: number;
   delivered: string;
   claimerId: string;
   url: string;
 }): string {
   return [
-    `**Your generation request #${dm.number} is done** — ${dm.delivered}.`,
+    `**Your ${requestName(dm.kind)} #${dm.number} is done** — ${dm.delivered}.`,
     `Get your credentials here: <${dm.url}>`,
     `Questions? DM <@${dm.claimerId}>.`,
   ].join("\n");
@@ -94,6 +141,7 @@ export function completedDm(dm: {
 
 /** To the member, when the team cancels it. */
 export function cancelledDm(dm: {
+  kind: GenKind;
   number: number;
   byName: string;
   byId: string;
@@ -102,20 +150,31 @@ export function cancelledDm(dm: {
 }): string {
   const reason = dm.reason ? `: ${plain(dm.reason)}` : ".";
   return [
-    `**Your generation request #${dm.number} was cancelled** by ${plain(dm.byName)}${reason}`,
+    `**Your ${requestName(dm.kind)} #${dm.number} was cancelled** by ${plain(dm.byName)}${reason}`,
     `Questions? DM <@${dm.byId}>.`,
     `Your request: <${dm.url}>`,
   ].join("\n");
 }
 
-/** "750 iCloud HMEs, 750 Target accounts and Pokémon Center sign-ups" -- what was handed back. */
+/**
+ * "750 iCloud HMEs, 750 Target accounts and Pokémon Center sign-ups", "25 Premium Bandai
+ * accounts and 25 email accounts" -- what was handed back.
+ */
 export function deliveredSummary(work: {
   hmeDelivered: number;
   targetDelivered: number;
   pkcDone: boolean;
   emailCount: number;
+  bandaiLogins: number;
+  bandaiEmails: number;
 }): string {
   const parts: string[] = [];
+  if (work.bandaiLogins > 0) {
+    parts.push(`${work.bandaiLogins} Premium Bandai account${work.bandaiLogins === 1 ? "" : "s"}`);
+  }
+  if (work.bandaiEmails > 0) {
+    parts.push(`${work.bandaiEmails} email account${work.bandaiEmails === 1 ? "" : "s"}`);
+  }
   if (work.hmeDelivered > 0) parts.push(`${work.hmeDelivered} iCloud HME${work.hmeDelivered === 1 ? "" : "s"}`);
   if (work.targetDelivered > 0) {
     parts.push(`${work.targetDelivered} Target account${work.targetDelivered === 1 ? "" : "s"}`);
