@@ -202,7 +202,6 @@ export async function requireServices(): Promise<Viewer> {
   return viewer;
 }
 
-/** Marketplace sellers only: the Team or Marketplace Seller role, or a full admin. 404 otherwise. */
 /**
  * Anyone who works generation requests of some kind: the Services team, peacemaker for the
  * Premium Bandai ones (auth/staff.ts genKindsOf), or a full admin. What each of them may touch
@@ -214,6 +213,7 @@ export async function requireGenWorker(): Promise<Viewer> {
   return viewer;
 }
 
+/** Marketplace sellers only: the Team or Marketplace Seller role, or a full admin. 404 otherwise. */
 export async function requireSeller(): Promise<Viewer> {
   const viewer = await currentViewer();
   if (!viewer?.isSeller) notFound();
