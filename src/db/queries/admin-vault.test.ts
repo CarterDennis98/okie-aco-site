@@ -283,10 +283,16 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
     expect((await getMemberVaultForAdmin(SITE, MEMBER, undefined, covering)).total).toBe(8);
     expect((await getMemberVaultForAdmin(SITE, OTHER, undefined, covering)).total).toBe(1);
 
-    // The tab counts the whole retailer, exactly as a full admin's everyone-view does.
+    // The tab counts the whole retailer, exactly as a full admin's everyone-view does. That
+    // count can't be filtered to this test's rows, and other test files add and remove Target
+    // rows while this one runs: one landing between the two reads throws them out by one. So
+    // the pair is read again until it agrees -- a scope that left anyone's rows out never would.
     const count = async (scope: VaultScope) =>
-      (await getVaultSites(scope)).find((s) => s.siteKey === SITE)?.count;
-    expect(await count(covering)).toBe(await count({}));
+      (await getVaultSites(scope)).find((s) => s.siteKey === SITE)?.count ?? 0;
+    const gap = async () => (await count({})) - (await count(covering));
+    await expect
+      .poll(gap, { timeout: 3000, message: "everyone's Target count minus the covering runner's" })
+      .toBe(0);
 
     // Both runners' changes here; not bob's on Walmart, and never the mailbox one.
     const queue = (await getPendingChanges(undefined, covering)).rows
