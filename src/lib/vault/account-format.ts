@@ -11,8 +11,9 @@
  * export format.
  *
  * Shared by the export route, which writes these lines (toAccountList), the logins import,
- * which reads all of them back (parseAccountList), and the profiles page, which offers the
- * choice. Pure, so a client component can import it.
+ * which reads all of them back (parseAccountList), the raffle-only paste box, which reads them
+ * from what a member pastes (addRaffleLogins), and the profiles page, which offers the choice and
+ * the box. Pure, so a client component can import it.
  */
 export const ACCOUNT_FORMATS = {
   colon: ":",
@@ -36,3 +37,35 @@ export function isAccountFormat(value: unknown): value is AccountFormat {
 export function accountFormatLabel(format: AccountFormat): string {
   return `email${ACCOUNT_FORMATS[format]}password`;
 }
+
+/**
+ * One line of an accounts list split into its email and password, whichever shape above it is
+ * in; null when it has no separator, or nothing before one.
+ *
+ * The email ends at the FIRST ":" or ";", neither of which a real address holds, and the
+ * password is everything after that separator: passwords containing colons and semicolons are
+ * common, and splitting on every one would silently truncate them. ":::" there is one separator
+ * -- reading it as ":" would give every password of an `email:::password` file "::" stuck to the
+ * front. That leaves one line ambiguous, an `email:password` whose password itself starts with
+ * "::", and it is read as the `email:::password` a bot's file actually holds.
+ *
+ * The email comes back lowercased. Whether it is a real address, and whether there is a
+ * password, is the caller's to judge: the logins import drops such a line, the paste box says
+ * what's wrong with it.
+ */
+export function splitAccountLine(line: string): { email: string; password: string } | null {
+  const trimmed = line.trim();
+  const split = trimmed.search(/[:;]/);
+  if (split <= 0) return null;
+  const separator = trimmed.startsWith(":::", split) ? ":::" : trimmed[split];
+  return {
+    email: trimmed.slice(0, split).trim().toLowerCase(),
+    password: trimmed.slice(split + separator.length),
+  };
+}
+
+/**
+ * The most lines the raffle-only paste box takes in one go. A member's own list of accounts,
+ * not a file of everyone's: more is pasted again.
+ */
+export const PASTE_LIMIT = 100;

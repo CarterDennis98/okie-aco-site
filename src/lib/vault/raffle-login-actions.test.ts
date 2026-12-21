@@ -1,5 +1,5 @@
 /**
- * Adding a raffle-only Target profile, end to end.
+ * Adding raffle-only Target profiles, end to end: one at a time, and pasted as a list.
  *
  * A raffle-only profile is a login and nothing else, so when one wins, the operator checks it
  * out with the address and card from one of the member's FULL Target profiles. What the save
@@ -8,20 +8,29 @@
  * since it's the saved details that get used; and one already added stays editable after the
  * member's last full profile is gone.
  *
+ * The paste box is held to the same rules line by line: the good lines are added, each of the
+ * rest comes back by its number and email -- never a password, nor what a line held where its
+ * email should have been -- and a paste refused whole adds nothing. One operator notice per
+ * paste, a trail row per account.
+ *
  * Faked: who is signed in, Next's cache revalidation, and the change log's operator notice.
- * The password is a real ciphertext, under a throwaway key.
+ * The passwords are real ciphertexts, under a throwaway key.
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
-import { saveLogin } from "@/lib/vault/actions";
+import { addRaffleLogins, saveLogin } from "@/lib/vault/actions";
 import { decrypt, encrypt, resetKeyringCache } from "@/lib/vault/crypto";
 
 const MEMBER = "999900000000002401";
 /** Whose bot their logins run on. */
 const RUNNER = "999900000000002402";
+/** Another member, with a login of their own. */
+const OTHER = "999900000000002403";
 const SITE = "target";
 const DOMAIN = "raffle-login-spec.example.com";
+const NEEDS_FULL =
+  "Add a full Target profile first: a raffle-only profile's win is checked out with the address and card from one of your full Target profiles.";
 
 vi.mock("@/lib/auth/guard", () => ({
   requireMember: async () => ({
@@ -36,12 +45,17 @@ vi.mock("@/lib/auth/guard", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
-const recorded = vi.hoisted(() => ({ labels: [] as string[] }));
+const recorded = vi.hoisted(() => ({
+  labels: [] as string[],
+  bulk: [] as { labels: string[]; summary: string }[],
+}));
 vi.mock("@/lib/vault/audit", () => ({
   recordChange: async (change: { label: string }) => {
     recorded.labels.push(change.label);
   },
-  recordBulkChange: async () => {},
+  recordBulkChange: async (changes: { label: string }[], _actor: string, summary: string) => {
+    recorded.bulk.push({ labels: changes.map((change) => change.label).sort(), summary });
+  },
   changedFields: () => [],
 }));
 
@@ -54,6 +68,14 @@ function form(fields: Record<string, string>) {
   for (const [key, value] of Object.entries({ siteKey: SITE, raffleOnly: "true", ...fields })) {
     data.set(key, value);
   }
+  return data;
+}
+
+/** The paste box as the profiles page submits it: the lines exactly as typed. */
+function paste(lines: string[], newline = "\n") {
+  const data = new FormData();
+  data.set("siteKey", SITE);
+  data.set("accounts", lines.join(newline));
   return data;
 }
 
@@ -92,16 +114,21 @@ async function fullProfile(active: boolean) {
 const raffleLogins = () =>
   prisma.vaultAccount.findMany({
     where: { discordUserId: MEMBER, raffleOnly: true },
-    select: { id: true, email: true, passwordEnc: true },
+    select: { id: true, email: true, passwordEnc: true, assigneeId: true },
+    orderBy: { email: "asc" },
   });
 
+const passwordOf = (enc: string | null) =>
+  enc ? decrypt(enc, { entity: "vault_account", field: "password" }) : null;
+
 async function cleanup() {
-  await prisma.vaultProfile.deleteMany({ where: { discordUserId: MEMBER } });
-  await prisma.vaultAccount.deleteMany({ where: { discordUserId: MEMBER } });
-  await prisma.discordMember.deleteMany({ where: { discordUserId: MEMBER } });
+  const owners = { in: [MEMBER, OTHER] };
+  await prisma.vaultProfile.deleteMany({ where: { discordUserId: owners } });
+  await prisma.vaultAccount.deleteMany({ where: { discordUserId: owners } });
+  await prisma.discordMember.deleteMany({ where: { discordUserId: owners } });
 }
 
-describe.skipIf(!canRun)("adding a raffle-only Target profile", () => {
+describe.skipIf(!canRun)("adding raffle-only Target profiles", () => {
   beforeAll(() => {
     saved = { ...process.env };
     for (const name of Object.keys(process.env)) {
@@ -115,8 +142,13 @@ describe.skipIf(!canRun)("adding a raffle-only Target profile", () => {
   beforeEach(async () => {
     await cleanup();
     recorded.labels = [];
-    await prisma.discordMember.create({
-      data: { discordUserId: MEMBER, username: "rafflespec", roles: [] },
+    recorded.bulk = [];
+    await prisma.discordMember.createMany({
+      data: [MEMBER, OTHER].map((discordUserId) => ({
+        discordUserId,
+        username: `rafflespec-${discordUserId.slice(-1)}`,
+        roles: [],
+      })),
     });
   });
 
@@ -127,51 +159,189 @@ describe.skipIf(!canRun)("adding a raffle-only Target profile", () => {
     await prisma.$disconnect();
   });
 
-  it("is refused until the member has a full Target profile, and writes nothing", async () => {
-    const result = await saveLogin(
-      form({ email: `entry1@${DOMAIN}`, accountPassword: "raffle-pass" }),
-    );
-    expect(result).toEqual({
-      ok: false,
-      error:
-        "Add a full Target profile first: a raffle-only profile's win is checked out with the address and card from one of your full Target profiles.",
+  describe("one at a time", () => {
+    it("is refused until the member has a full Target profile, and writes nothing", async () => {
+      const result = await saveLogin(
+        form({ email: `entry1@${DOMAIN}`, accountPassword: "raffle-pass" }),
+      );
+      expect(result).toEqual({ ok: false, error: NEEDS_FULL });
+      expect(await raffleLogins()).toEqual([]);
+      expect(recorded.labels).toEqual([]);
     });
-    expect(await raffleLogins()).toEqual([]);
-    expect(recorded.labels).toEqual([]);
+
+    it("is taken once they have one, even switched off: its saved details are what get used", async () => {
+      await fullProfile(false);
+      const result = await saveLogin(
+        form({ email: `Entry1@${DOMAIN}`, accountPassword: "raffle-pass" }),
+      );
+      expect(result).toEqual({ ok: true });
+      const [login] = await raffleLogins();
+      expect(login.email).toBe(`entry1@${DOMAIN}`);
+      expect(passwordOf(login.passwordEnc)).toBe("raffle-pass");
+      expect(recorded.labels).toEqual([`entry1@${DOMAIN} (raffle only)`]);
+    });
+
+    it("stays editable after their last full profile is gone", async () => {
+      const login = await prisma.vaultAccount.create({
+        data: {
+          siteKey: SITE,
+          email: `entry1@${DOMAIN}`,
+          discordUserId: MEMBER,
+          assigneeId: RUNNER,
+          raffleOnly: true,
+          passwordEnc: encrypt("old-pass", { entity: "vault_account", field: "password" }),
+        },
+      });
+      const result = await saveLogin(
+        form({ loginId: login.id, email: `entry1@${DOMAIN}`, accountPassword: "new-pass" }),
+      );
+      expect(result).toEqual({ ok: true });
+      const [after] = await raffleLogins();
+      expect(passwordOf(after.passwordEnc)).toBe("new-pass");
+    });
   });
 
-  it("is taken once they have one, even switched off: its saved details are what get used", async () => {
-    await fullProfile(false);
-    const result = await saveLogin(
-      form({ email: `Entry1@${DOMAIN}`, accountPassword: "raffle-pass" }),
-    );
-    expect(result).toEqual({ ok: true });
-    const [login] = await raffleLogins();
-    expect(login.email).toBe(`entry1@${DOMAIN}`);
-    expect(decrypt(login.passwordEnc!, { entity: "vault_account", field: "password" })).toBe(
-      "raffle-pass",
-    );
-    expect(recorded.labels).toEqual([`entry1@${DOMAIN} (raffle only)`]);
-  });
-
-  it("stays editable after their last full profile is gone", async () => {
-    const login = await prisma.vaultAccount.create({
-      data: {
-        siteKey: SITE,
-        email: `entry1@${DOMAIN}`,
-        discordUserId: MEMBER,
-        assigneeId: RUNNER,
-        raffleOnly: true,
-        passwordEnc: encrypt("old-pass", { entity: "vault_account", field: "password" }),
-      },
+  describe("pasted, several at once", () => {
+    it("is refused whole without a full Target profile, and writes nothing", async () => {
+      const result = await addRaffleLogins(paste([`one@${DOMAIN}:pass-one`]));
+      expect(result).toEqual({ ok: false, error: NEEDS_FULL });
+      expect(await raffleLogins()).toEqual([]);
+      expect(recorded.bulk).toEqual([]);
     });
-    const result = await saveLogin(
-      form({ loginId: login.id, email: `entry1@${DOMAIN}`, accountPassword: "new-pass" }),
-    );
-    expect(result).toEqual({ ok: true });
-    const [after] = await raffleLogins();
-    expect(decrypt(after.passwordEnc!, { entity: "vault_account", field: "password" })).toBe(
-      "new-pass",
-    );
+
+    it("adds every good line, in any of the three shapes, and names the rest by line and email", async () => {
+      await fullProfile(true);
+      await prisma.vaultAccount.create({
+        data: {
+          siteKey: SITE,
+          email: `kept@${DOMAIN}`,
+          discordUserId: MEMBER,
+          assigneeId: RUNNER,
+          raffleOnly: true,
+          passwordEnc: encrypt("kept-pass", { entity: "vault_account", field: "password" }),
+        },
+      });
+      await prisma.vaultAccount.create({
+        data: {
+          siteKey: SITE,
+          email: `theirs@${DOMAIN}`,
+          discordUserId: OTHER,
+          assigneeId: RUNNER,
+          raffleOnly: true,
+        },
+      });
+
+      const result = await addRaffleLogins(
+        paste([
+          "",
+          "# my Target accounts",
+          `One@${DOMAIN}:pass:with:colons`,
+          `two@${DOMAIN}:::secret-two`,
+          `three@${DOMAIN};secret;three`,
+          "just some text",
+          `hunter2:me@${DOMAIN}`,
+          `nopass@${DOMAIN}:`,
+          `one@${DOMAIN}:different`,
+          `full@${DOMAIN}:x`,
+          `kept@${DOMAIN}:x`,
+          `theirs@${DOMAIN}:x`,
+        ]),
+      );
+
+      // Numbered as the box numbers them: the blank line and the note at the top count.
+      expect(result).toEqual({
+        ok: true,
+        added: 3,
+        skipped: [
+          { line: 6, email: null, problem: "Not an email:password line." },
+          { line: 7, email: null, problem: "No valid email before the separator." },
+          { line: 8, email: `nopass@${DOMAIN}`, problem: "No password after the email." },
+          { line: 9, email: `one@${DOMAIN}`, problem: "Already further up the list." },
+          {
+            line: 10,
+            email: `full@${DOMAIN}`,
+            problem:
+              "That email is already on one of your Target profiles, which is entered in raffles as it is.",
+          },
+          {
+            line: 11,
+            email: `kept@${DOMAIN}`,
+            problem: "You already have that email as a raffle-only profile.",
+          },
+          { line: 12, email: `theirs@${DOMAIN}`, problem: "That account email is already in use." },
+        ],
+      });
+      // Nothing pasted comes back but the addresses: not a password, and not the password-first
+      // line's "email".
+      const answer = JSON.stringify(result);
+      for (const secret of [
+        "pass:with:colons",
+        "secret-two",
+        "secret;three",
+        "hunter2",
+        "different",
+      ]) {
+        expect(answer).not.toContain(secret);
+      }
+
+      const logins = await raffleLogins();
+      expect(logins.map((login) => [login.email, passwordOf(login.passwordEnc)])).toEqual([
+        [`kept@${DOMAIN}`, "kept-pass"],
+        [`one@${DOMAIN}`, "pass:with:colons"],
+        [`three@${DOMAIN}`, "secret;three"],
+        [`two@${DOMAIN}`, "secret-two"],
+      ]);
+      expect(logins.every((login) => login.assigneeId)).toBe(true);
+      expect(recorded.bulk).toEqual([
+        {
+          labels: [
+            `one@${DOMAIN} (raffle only)`,
+            `three@${DOMAIN} (raffle only)`,
+            `two@${DOMAIN} (raffle only)`,
+          ],
+          summary: "added 3 target raffle-only accounts",
+        },
+      ]);
+      expect(recorded.labels).toEqual([]);
+    });
+
+    it("reads a paste with Windows line endings the same way", async () => {
+      await fullProfile(true);
+      const result = await addRaffleLogins(
+        paste(["", `crlf@${DOMAIN}:pass`, "no separator"], "\r\n"),
+      );
+      expect(result).toEqual({
+        ok: true,
+        added: 1,
+        skipped: [{ line: 3, email: null, problem: "Not an email:password line." }],
+      });
+      const [login] = await raffleLogins();
+      expect(passwordOf(login.passwordEnc)).toBe("pass");
+    });
+
+    it("refuses an empty paste and one past 100 lines, and takes 100", async () => {
+      await fullProfile(true);
+      expect(await addRaffleLogins(paste(["", "  ", "# only a note"]))).toEqual({
+        ok: false,
+        error: "Paste at least one account: one email:password per line.",
+      });
+      const lines = Array.from({ length: 101 }, (_, i) => `bulk${i}@${DOMAIN}:pass-${i}`);
+      expect(await addRaffleLogins(paste(lines))).toEqual({
+        ok: false,
+        error: "That's 101 lines. Paste up to 100 at a time.",
+      });
+      expect(await raffleLogins()).toEqual([]);
+      expect(recorded.bulk).toEqual([]);
+
+      expect(await addRaffleLogins(paste(lines.slice(0, 100)))).toEqual({
+        ok: true,
+        added: 100,
+        skipped: [],
+      });
+      expect(await raffleLogins()).toHaveLength(100);
+      expect(recorded.bulk.map((change) => change.summary)).toEqual([
+        "added 100 target raffle-only accounts",
+      ]);
+    });
   });
 });

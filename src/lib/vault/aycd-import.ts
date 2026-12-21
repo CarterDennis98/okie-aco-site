@@ -1,3 +1,4 @@
+import { splitAccountLine } from "@/lib/vault/account-format";
 import { countryCode, stateCode } from "@/lib/vault/aycd";
 import { isValidPostalCode, nextProfileName, profileBaseFor } from "@/lib/vault/profile-input";
 import {
@@ -430,28 +431,20 @@ export function checkProfiles(
  * AYCD's profile export carries no account password -- it holds cards and addresses, not
  * logins -- so a member importing profiles for accounts we've never seen has to supply
  * them separately. This reads every shape the admin accounts export can write --
- * `email:password`, `email:::password` and `email;password`, see account-format.ts -- so a
- * round trip works without conversion whichever one a bot wanted.
- *
- * The email ends at the FIRST ":" or ";", neither of which a real address holds, and the
- * password is everything after that separator: passwords containing colons and semicolons
- * are common, and splitting on every one would silently truncate them. ":::" there is one
- * separator -- reading it as ":" would import every password of an `email:::password` file
- * with "::" stuck to the front. That leaves one line ambiguous, an `email:password` whose
- * password itself starts with "::", and it is read as the `email:::password` a bot's file
- * actually holds.
+ * `email:password`, `email:::password` and `email;password`, split by splitAccountLine in
+ * account-format.ts, which says how -- so a round trip works without conversion whichever one a
+ * bot wanted. A line with no real email or no password is dropped, and a repeated email takes the
+ * last line's password.
  */
 export function parseAccountList(text: string): Map<string, string> {
   const accounts = new Map<string, string>();
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const split = trimmed.search(/[:;]/);
-    if (split <= 0) continue;
-    const separator = trimmed.startsWith(":::", split) ? ":::" : trimmed[split];
-    const email = trimmed.slice(0, split).trim().toLowerCase();
-    const password = trimmed.slice(split + separator.length);
-    if (EMAIL_RE.test(email) && password) accounts.set(email, password);
+    const account = splitAccountLine(trimmed);
+    if (account && EMAIL_RE.test(account.email) && account.password) {
+      accounts.set(account.email, account.password);
+    }
   }
   return accounts;
 }

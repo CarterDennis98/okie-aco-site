@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import type { VaultLoginSummary } from "@/db/queries/vault";
 import { siteStyle } from "@/lib/sites";
+import { PASTE_LIMIT } from "@/lib/vault/account-format";
+import { addRaffleLogins, type RaffleLoginPasteResult } from "@/lib/vault/actions";
+import { keepFields } from "@/components/ui/keep-fields";
 import { LoginForm, LoginRow } from "@/components/vault/login-manager";
-import { BUTTON_OUTLINE, PANEL } from "@/components/ui/styles";
+import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD, LABEL, PANEL } from "@/components/ui/styles";
 
 /**
  * A retailer's RAFFLE-ONLY profiles, under its full ones: logins entered in its raffles and
@@ -22,9 +25,12 @@ import { BUTTON_OUTLINE, PANEL } from "@/components/ui/styles";
  *
  * And only beside them: a raffle-only profile's win is checked out with the address and card
  * from one of the member's full profiles, so adding one takes a full profile on file (saveLogin
- * refuses it otherwise). Without one the add button is off and says why; a member who removed
+ * refuses it otherwise). Without one the add buttons are off and say why; a member who removed
  * their last full profile keeps the raffle-only ones, and is told a win on them couldn't be
  * checked out.
+ *
+ * Several can be added at once, too: "Add several" takes a pasted list, one `email:password` per
+ * line, for a member whose accounts are already written down that way (RaffleLoginPaste).
  */
 export function RaffleLogins({
   siteKey,
@@ -39,11 +45,22 @@ export function RaffleLogins({
   /** Whether they have a full profile here, switched on or not. */
   hasFullProfile: boolean;
 }) {
-  const [adding, setAdding] = useState(false);
+  // Which add form is open, if either: the one-profile form or the paste box.
+  const [adding, setAdding] = useState<"one" | "several" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // How many the last paste added, once its box has closed: the new rows arrive in the list
+  // with nothing to say so.
+  const [notice, setNotice] = useState<string | null>(null);
   const style = siteStyle(siteKey);
   const activeCount = logins.filter((l) => l.active).length;
   const needsId = `raffle-only-needs-${siteKey}`;
+  const addButton = `${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`;
+
+  const toggle = (form: "one" | "several") => {
+    setAdding((open) => (open === form ? null : form));
+    setEditing(null);
+    setNotice(null);
+  };
 
   return (
     <section aria-labelledby={`raffle-only-${siteKey}`} className="mt-8">
@@ -59,18 +76,26 @@ export function RaffleLogins({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          disabled={!hasFullProfile}
-          aria-describedby={hasFullProfile ? undefined : needsId}
-          onClick={() => {
-            setAdding((v) => !v);
-            setEditing(null);
-          }}
-          className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
-        >
-          {adding ? "Cancel" : "Add raffle-only profile"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!hasFullProfile}
+            aria-describedby={hasFullProfile ? undefined : needsId}
+            onClick={() => toggle("several")}
+            className={addButton}
+          >
+            {adding === "several" ? "Cancel" : "Add several"}
+          </button>
+          <button
+            type="button"
+            disabled={!hasFullProfile}
+            aria-describedby={hasFullProfile ? undefined : needsId}
+            onClick={() => toggle("one")}
+            className={addButton}
+          >
+            {adding === "one" ? "Cancel" : "Add raffle-only profile"}
+          </button>
+        </div>
       </header>
 
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
@@ -92,9 +117,28 @@ export function RaffleLogins({
         </p>
       )}
 
-      {adding && (
+      {notice && (
+        <p role="status" className="mb-4 text-sm text-[var(--color-good)]">
+          {notice}
+        </p>
+      )}
+
+      {adding === "one" && (
         <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
-          <LoginForm siteKey={siteKey} raffleOnly onDone={() => setAdding(false)} />
+          <LoginForm siteKey={siteKey} raffleOnly onDone={() => setAdding(null)} />
+        </div>
+      )}
+
+      {adding === "several" && (
+        <div className={`${PANEL} mb-4 max-w-4xl p-5 motion-safe:animate-reveal`}>
+          <RaffleLoginPaste
+            siteKey={siteKey}
+            onAdded={(count) => {
+              setAdding(null);
+              setNotice(`Added ${count} raffle-only profile${count === 1 ? "" : "s"}.`);
+            }}
+            onCancel={() => setAdding(null)}
+          />
         </div>
       )}
 
@@ -119,7 +163,8 @@ export function RaffleLogins({
                 onBackup={backupIds.has(login.id)}
                 onEdit={() => {
                   setEditing(login.id);
-                  setAdding(false);
+                  setAdding(null);
+                  setNotice(null);
                 }}
               />
             ),
@@ -127,5 +172,148 @@ export function RaffleLogins({
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * Several raffle-only profiles at once: a list pasted one `email:password` per line, the way a
+ * member's accounts are usually written down already (addRaffleLogins).
+ *
+ * When some lines aren't added, those alone stay in the box, renumbered to where they now sit,
+ * with why beside each: a partial paste is put right by fixing a line and pressing Add again, and
+ * nothing already added is sent twice. The lines kept are the browser's own copy of what it sent
+ * -- the server answers with line numbers and emails, never a password. With every line added,
+ * the box closes and the section says how many.
+ *
+ * Spellcheck is off, with the browser's other help: enhanced spellcheck sends what is typed to
+ * the browser maker's servers, and half of every line here is a password.
+ */
+function RaffleLoginPaste({
+  siteKey,
+  onAdded,
+  onCancel,
+}: {
+  siteKey: string;
+  /** Every line was added: how many there were. */
+  onAdded: (count: number) => void;
+  onCancel: () => void;
+}) {
+  const style = siteStyle(siteKey);
+  const [accounts, setAccounts] = useState("");
+  const [state, formAction, pending] = useActionState(
+    async (_previous: RaffleLoginPasteResult | null, formData: FormData) => {
+      const result = await addRaffleLogins(formData);
+      if (!result.ok) return result;
+      if (result.skipped.length === 0) {
+        onAdded(result.added);
+        return result;
+      }
+      const sent = String(formData.get("accounts") ?? "").split(/\r?\n/);
+      setAccounts(result.skipped.map((skip) => sent[skip.line - 1] ?? "").join("\n"));
+      return { ...result, skipped: result.skipped.map((skip, i) => ({ ...skip, line: i + 1 })) };
+    },
+    null,
+  );
+  const boxId = `raffle-paste-${siteKey}`;
+
+  return (
+    <form
+      action={formAction}
+      onSubmit={keepFields(formAction)}
+      className="flex max-w-4xl flex-col gap-4"
+    >
+      <input type="hidden" name="siteKey" value={siteKey} />
+
+      {state && <RaffleLoginPasteReport result={state} />}
+
+      <div>
+        <label htmlFor={boxId} className={LABEL}>
+          {style.label} accounts<span className="ml-0.5 text-[var(--color-brand)]">*</span>
+        </label>
+        <textarea
+          id={boxId}
+          name="accounts"
+          value={accounts}
+          onChange={(event) => setAccounts(event.target.value)}
+          required
+          rows={8}
+          placeholder={"first@example.com:password\nsecond@example.com:password"}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-describedby={`${boxId}-hint`}
+          className={`${FIELD} w-full font-mono`}
+        />
+        <p id={`${boxId}-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
+          One <code>email:password</code> per line (<code>email:::password</code> and{" "}
+          <code>email;password</code> work too), up to {PASTE_LIMIT} at a time. Each account is one
+          entry. Passwords are encrypted on save and never shown back to you.
+        </p>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="submit"
+          disabled={pending}
+          className={`${BUTTON_PRIMARY} inline-flex min-h-11 items-center sm:min-h-0`}
+        >
+          {pending ? "Adding…" : "Add raffle-only profiles"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * What a paste did: refused whole, or how many it added and, line by line, which it didn't and
+ * why -- numbered as the box now holds them. Nothing once every line went in: the box has closed
+ * by then, and the section says how many.
+ */
+export function RaffleLoginPasteReport({ result }: { result: RaffleLoginPasteResult }) {
+  if (!result.ok) {
+    return (
+      <p
+        role="alert"
+        className="rounded-panel border border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 px-3 py-2 text-sm text-[var(--color-fg)]"
+      >
+        {result.error}
+      </p>
+    );
+  }
+
+  const { added, skipped } = result;
+  if (skipped.length === 0) return null;
+  const one = skipped.length === 1;
+
+  return (
+    <div
+      role="status"
+      className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-sm text-[var(--color-fg)]"
+    >
+      <p className="font-semibold text-white">
+        {added} added · {skipped.length} not added
+      </p>
+      <p className="mt-1 text-xs text-[var(--color-muted)]">
+        {one ? "That line is" : "Those lines are"} left in the box below: fix {one ? "it" : "them"}{" "}
+        and add again, or remove {one ? "it" : "them"}.
+      </p>
+      <ul className="mt-2 space-y-1 text-xs">
+        {skipped.map((skip) => (
+          <li key={skip.line}>
+            <span className="font-medium text-[var(--color-warn)]">Line {skip.line}</span>
+            {skip.email && <span className="break-all text-white"> · {skip.email}</span>}
+            <span className="text-[var(--color-muted)]"> — {skip.problem}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

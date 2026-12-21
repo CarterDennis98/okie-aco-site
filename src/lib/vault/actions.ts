@@ -19,6 +19,7 @@ import {
   siteTakesRaffleLogins,
   siteUsesProfiles,
 } from "@/lib/sites";
+import { PASTE_LIMIT, splitAccountLine } from "@/lib/vault/account-format";
 import {
   changedFields,
   recordBulkChange,
@@ -1095,6 +1096,29 @@ const needsFullProfile = (siteKey: string) => {
 };
 
 /**
+ * Why an email can't be saved as a login here, in the words the member is told: it is somebody
+ * else's, which tells them nothing about whose, or it is one of their own -- a login, a
+ * raffle-only profile, or a full profile's login. Shared by saveLogin and addRaffleLogins, so a
+ * pasted line is refused just as a typed one is.
+ */
+const emailTaken = (
+  taken: { discordUserId: string; raffleOnly: boolean; profiles: unknown[] },
+  viewerId: string,
+  raffleOnly: boolean,
+  siteKey: string,
+) => {
+  const label = siteStyle(siteKey).label;
+  if (taken.discordUserId !== viewerId) return "That account email is already in use.";
+  // One Target account is one entry: a profile on it is entered in raffles already.
+  if (raffleOnly && taken.profiles.length > 0) {
+    return `That email is already on one of your ${label} profiles, which is entered in raffles as it is.`;
+  }
+  return taken.raffleOnly
+    ? "You already have that email as a raffle-only profile."
+    : `You already have a ${label} login for that email.`;
+};
+
+/**
  * Add or update one retailer login.
  *
  * The whole record on a login-only retailer: an email, a password, and on a retailer that
@@ -1171,19 +1195,7 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
       },
     });
     if (taken && taken.id !== login?.id) {
-      const label = siteStyle(siteKey).label;
-      return {
-        ok: false,
-        error:
-          taken.discordUserId !== viewer.discordUserId
-            ? "That account email is already in use."
-            : // One Target account is one entry: a profile on it is entered in raffles already.
-              raffleOnly && taken.profiles.length > 0
-              ? `That email is already on one of your ${label} profiles, which is entered in raffles as it is.`
-              : taken.raffleOnly
-                ? "You already have that email as a raffle-only profile."
-                : `You already have a ${label} login for that email.`,
-      };
+      return { ok: false, error: emailTaken(taken, viewer.discordUserId, raffleOnly, siteKey) };
     }
 
     if (!login) {
@@ -1264,6 +1276,171 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
 
   revalidatePath("/dashboard/profiles");
   return { ok: true };
+}
+
+/** A pasted line that wasn't added, and why: by its number and email, never its password. */
+export type PastedLineSkip = {
+  /** Counted from 1, blank lines included, as the member's box numbers them. */
+  line: number;
+  /** The address read from the line; null when it held none, rather than echo what it did. */
+  email: string | null;
+  problem: string;
+};
+
+export type RaffleLoginPasteResult =
+  { ok: true; added: number; skipped: PastedLineSkip[] } | { ok: false; error: string };
+
+/**
+ * Add several raffle-only profiles at once, pasted one `email:password` per line --
+ * `email:::password` and `email;password` too, split as the logins import splits them
+ * (splitAccountLine).
+ *
+ * Each line is held to what adding one by hand is (saveLogin): a retailer that takes them, a full
+ * profile on file before any, a real address, a password, and an email not already saved here --
+ * the member's own full and raffle-only profiles included -- refused in the same words. A line
+ * that fails is skipped and reported by its number and email; the rest are added. A repeat of an
+ * earlier line is skipped too, so the password kept is the first one given. A refusal of the
+ * whole paste -- no full profile, nothing in it, more than PASTE_LIMIT lines -- adds none.
+ *
+ * Nothing pasted is sent back. A line holding no real address reports its email as null rather
+ * than as what it did hold, which on a line pasted the wrong way round is the password.
+ *
+ * One notice for the paste and a row per account in the trail, as the profile import does: a ping
+ * per account would bury the channel for one gesture.
+ *
+ * The box is read as sent, not trimmed like a field: a blank line at the top still counts, or
+ * every number reported back would be off by it.
+ */
+export async function addRaffleLogins(form: FormData): Promise<RaffleLoginPasteResult> {
+  const viewer = await requireMember();
+
+  const siteKey = text(form, "siteKey");
+  if (!isKnownSite(siteKey)) return { ok: false, error: "Unknown retailer." };
+  const label = siteStyle(siteKey).label;
+  if (!siteTakesRaffleLogins(siteKey)) {
+    return { ok: false, error: `${label} has no raffles to enter.` };
+  }
+  // A pasted line has nowhere to put the card security code saveLogin wants for a new login where
+  // the retailer asks for one. No retailer that takes raffle-only logins does.
+  if (siteStoresCardCvv(siteKey)) {
+    return {
+      ok: false,
+      error: `${label} asks for a security code with each login, so add them one at a time.`,
+    };
+  }
+
+  const full = await prisma.vaultProfile.count({
+    where: { discordUserId: viewer.discordUserId, siteKey },
+  });
+  if (full === 0) return { ok: false, error: needsFullProfile(siteKey) };
+
+  const lines = String(form.get("accounts") ?? "").split(/\r?\n/);
+  const isEntry = (line: string) => {
+    const trimmed = line.trim();
+    return trimmed !== "" && !trimmed.startsWith("#");
+  };
+  const entries = lines.filter(isEntry).length;
+  if (entries === 0) {
+    return { ok: false, error: "Paste at least one account: one email:password per line." };
+  }
+  if (entries > PASTE_LIMIT) {
+    return { ok: false, error: `That's ${entries} lines. Paste up to ${PASTE_LIMIT} at a time.` };
+  }
+
+  const skipped: PastedLineSkip[] = [];
+  const wanted = new Map<string, { line: number; password: string }>();
+  lines.forEach((raw, index) => {
+    if (!isEntry(raw)) return;
+    const line = index + 1;
+    const account = splitAccountLine(raw);
+    if (!account) {
+      skipped.push({ line, email: null, problem: "Not an email:password line." });
+    } else if (!EMAIL_RE.test(account.email)) {
+      skipped.push({ line, email: null, problem: "No valid email before the separator." });
+    } else if (!account.password) {
+      skipped.push({ line, email: account.email, problem: "No password after the email." });
+    } else if (wanted.has(account.email)) {
+      skipped.push({ line, email: account.email, problem: "Already further up the list." });
+    } else {
+      wanted.set(account.email, { line, password: account.password });
+    }
+  });
+
+  // Saved here already, by anyone: one query for the lot, then each refused in saveLogin's words.
+  if (wanted.size > 0) {
+    const taken = await prisma.vaultAccount.findMany({
+      where: { siteKey, email: { in: [...wanted.keys()] } },
+      select: {
+        email: true,
+        discordUserId: true,
+        raffleOnly: true,
+        profiles: { select: { id: true }, take: 1 },
+      },
+    });
+    for (const row of taken) {
+      const entry = wanted.get(row.email);
+      if (!entry) continue;
+      skipped.push({
+        line: entry.line,
+        email: row.email,
+        problem: emailTaken(row, viewer.discordUserId, true, siteKey),
+      });
+      wanted.delete(row.email);
+    }
+  }
+
+  let added: { id: string; email: string; assigneeId: string }[] = [];
+  if (wanted.size > 0) {
+    try {
+      const assigneeId = await defaultAssignee(siteKey, viewer.discordUserId);
+      added = await prisma.vaultAccount.createManyAndReturn({
+        data: [...wanted].map(([email, { password }]) => ({
+          siteKey,
+          email,
+          discordUserId: viewer.discordUserId,
+          passwordEnc: encrypt(password, { entity: "vault_account", field: "password" }),
+          raffleOnly: true,
+          assigneeId,
+        })),
+        // One saved since the check above -- in another tab, by anyone -- is left out rather
+        // than failing the rest, and reported below.
+        skipDuplicates: true,
+        select: { id: true, email: true, assigneeId: true },
+      });
+    } catch (error) {
+      // Not even the message: a failed write's can quote the rows it was handed. One statement,
+      // so nothing was written.
+      const code = error instanceof Error ? ((error as { code?: string }).code ?? error.name) : "";
+      console.error("vault: addRaffleLogins failed", code || "unknown");
+      return { ok: false, error: "Couldn't add those, and nothing was saved. Try again." };
+    }
+    const made = new Set(added.map((row) => row.email));
+    for (const [email, { line }] of wanted) {
+      if (!made.has(email)) {
+        skipped.push({ line, email, problem: "That account email is already in use." });
+      }
+    }
+  }
+
+  if (added.length > 0) {
+    await recordBulkChange(
+      added.map((row) => ({
+        actorDiscordId: viewer.discordUserId,
+        ownerDiscordId: viewer.discordUserId,
+        entity: VaultEntity.VAULT_ACCOUNT,
+        entityId: row.id,
+        action: VaultAction.CREATE,
+        siteKey,
+        assigneeId: row.assigneeId,
+        label: loginLabel(row.email, true),
+      })),
+      viewer.displayName,
+      `added ${added.length} ${siteKey} raffle-only account${added.length === 1 ? "" : "s"}`,
+    );
+    revalidatePath("/dashboard/profiles");
+  }
+
+  return { ok: true, added: added.length, skipped: skipped.sort((a, b) => a.line - b.line) };
 }
 
 /** Park a login without deleting it, so the credentials survive a break from a retailer. */
