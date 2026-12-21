@@ -10,7 +10,10 @@
  * instance here would run, but who isn't ticked on it, is named rather than silently left out
  * -- while nobody is named for a profile on a bot the export has no instance for. The
  * Miscellaneous line goes only to an instance whose box is ticked, with its tasks section on,
- * and every instance says how many of its profiles picked from it.
+ * and every instance says how many of its profiles picked from it. A member's raffle-only
+ * logins go out with their passwords, switched-on and the operator's only, on the main bot's
+ * slots their profiles leave and then the backup -- counted in the audit, refused on two
+ * instances at once, and named when they fall between the instances.
  *
  * Real database, real vault crypto under a throwaway key. Nothing here is logged.
  */
@@ -20,6 +23,7 @@ import { prisma } from "@/db/client";
 import { MISC_LINE } from "@/lib/products/misc-line";
 import { defaultInstanceConfig, type ShikariInstanceConfig } from "@/lib/shikari/config";
 import { buildShikariPayload } from "@/lib/shikari/payload";
+import { getShikariMembers } from "@/db/queries/shikari";
 import { encrypt, resetKeyringCache } from "@/lib/vault/crypto";
 
 const canRun = Boolean(process.env.DATABASE_URL);
@@ -31,6 +35,10 @@ const OPERATOR = "999900000000001111";
 const OTHER = "999900000000001112";
 /** A member with six profiles, entered in nothing: made by the test that needs one. */
 const THIRD = "999900000000001113";
+/** A member with three profiles and raffle-only logins, entered with all of them. */
+const FOURTH = "999900000000001114";
+/** A member with raffle-only logins and no profile at all. */
+const FIFTH = "999900000000001115";
 const PREFIX = "raffle-pay-spec-";
 const SKU = "99800001";
 const CLOSED_SKU = "99800002";
@@ -247,6 +255,134 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     }
   });
 
+  describe("and raffle-only logins", () => {
+    /** A raffle-only login, its password "<name>-pass", on the operator's bot unless said. */
+    const raffleLogin = (
+      owner: string,
+      name: string,
+      over: { active?: boolean; runner?: string } = {},
+    ) =>
+      prisma.vaultAccount.create({
+        data: {
+          siteKey: SITE,
+          email: `${PREFIX}${name}@example.com`,
+          discordUserId: owner,
+          assigneeId: over.runner ?? OPERATOR,
+          active: over.active ?? true,
+          raffleOnly: true,
+          passwordEnc: encrypt(`${name}-pass`, { entity: "vault_account", field: "password" }),
+        },
+      });
+
+    beforeAll(async () => {
+      await prisma.discordMember.createMany({
+        data: [FOURTH, FIFTH].map((discordUserId) => ({
+          discordUserId,
+          username: `${PREFIX}${discordUserId.slice(-3)}`,
+          roles: [],
+        })),
+      });
+      for (let i = 1; i <= 3; i++) await profile(FOURTH, `${PREFIX}fourth - ${i}`);
+      for (const name of ["l1", "l2", "l3", "l4"]) await raffleLogin(FOURTH, `fourth-${name}`);
+      // Switched off, and another runner's: never sent, only known.
+      await raffleLogin(FOURTH, "fourth-off", { active: false });
+      await raffleLogin(FOURTH, "fourth-theirs", { runner: OTHER });
+      for (const name of ["l1", "l2"]) await raffleLogin(FIFTH, `fifth-${name}`);
+      const raffle = await prisma.raffle.findFirstOrThrow({ where: { sku: SKU } });
+      for (const discordUserId of [FOURTH, FIFTH]) {
+        await prisma.raffleEntry.create({
+          data: { raffleId: raffle.id, discordUserId, allProfiles: true },
+        });
+      }
+    });
+
+    const emails = (list: { email: string }[]) =>
+      list.map((l) => l.email.replace(`${PREFIX}`, "").replace("@example.com", ""));
+
+    it("go on the main bot's slots a member's profiles leave, then the backup", async () => {
+      const result = await buildShikariPayload(OPERATOR, {
+        instances: [instance(1, "main", [FOURTH]), instance(2, "backup", [FOURTH])],
+      });
+      if (!result.ok) throw new Error(result.error);
+      const [main, backup] = result.instances;
+
+      // Three profiles leave the main bot two of its five.
+      expect(main.profiles).toHaveLength(3);
+      expect(emails(main.raffleLogins)).toEqual(["fourth-l1", "fourth-l2"]);
+      expect(emails(backup.raffleLogins)).toEqual(["fourth-l3", "fourth-l4"]);
+      // Each with its password, entered by "all profiles" like the member's profiles are.
+      expect(main.raffleLogins[0]).toMatchObject({
+        ownerId: FOURTH,
+        password: "fourth-l1-pass",
+        mailbox: null,
+        raffles: [SKU],
+      });
+      // The rest are known, so the builder can say why one came off.
+      const known = (email: string) =>
+        main.knownLogins.find((k) => k.email === `${PREFIX}${email}@example.com`);
+      expect(known("fourth-l1")).toEqual({ email: `${PREFIX}fourth-l1@example.com`, why: null });
+      expect(known("fourth-l3")).toMatchObject({ why: "backup", instance: 2 });
+      expect(known("fourth-off")).toMatchObject({ why: "inactive" });
+      expect(known("fourth-theirs")).toMatchObject({ why: "runner" });
+      expect(known("fifth-l1")).toMatchObject({ why: "member" });
+
+      // Counted as accounts going out, per member per instance.
+      const audit = await prisma.vaultExport.findMany({
+        where: { targetDiscordId: FOURTH, format: "shikari" },
+        orderBy: { scope: "asc" },
+        select: { scope: true, profileCount: true, accountCount: true },
+      });
+      expect(audit.slice(-2)).toEqual([
+        { scope: "instance-1", profileCount: 3, accountCount: 2 },
+        { scope: "instance-2", profileCount: 0, accountCount: 2 },
+      ]);
+    });
+
+    it("go out for a member with no profile at all, and never on two instances", async () => {
+      const alone = await buildShikariPayload(OPERATOR, {
+        instances: [instance(1, "main", [FIFTH])],
+      });
+      if (!alone.ok) throw new Error(alone.error);
+      expect(alone.instances[0].profiles).toEqual([]);
+      expect(emails(alone.instances[0].raffleLogins)).toEqual(["fifth-l1", "fifth-l2"]);
+
+      const twice = await buildShikariPayload(OPERATOR, {
+        instances: [instance(1, "main", [FIFTH]), instance(2, "all", [FIFTH])],
+      });
+      expect(twice).toEqual({
+        ok: false,
+        error: expect.stringContaining(
+          `${PREFIX}fifth-l1@example.com, raffle only (Instances 1 and 2)`,
+        ),
+      });
+    });
+
+    it("are named when they fall between the instances", async () => {
+      // FOURTH is ticked on the main instance, not the backup that runs their last two logins.
+      const result = await buildShikariPayload(OPERATOR, {
+        instances: [instance(1, "main", [FOURTH]), instance(2, "backup", [THIRD])],
+      });
+      if (!result.ok) throw new Error(result.error);
+      expect(result.raffleGaps).toEqual(
+        expect.arrayContaining([{ member: `${PREFIX}114`, profiles: 2, raffles: 1 }]),
+      );
+    });
+
+    it("put their member on the export page's list, with how they split", async () => {
+      const members = await getShikariMembers(OPERATOR);
+      expect(members.find((m) => m.discordUserId === FOURTH)).toMatchObject({
+        active: 3,
+        main: 3,
+        backup: 0,
+        raffleOnly: { active: 4, main: 2, backup: 2 },
+      });
+      expect(members.find((m) => m.discordUserId === FIFTH)).toMatchObject({
+        active: 0,
+        raffleOnly: { active: 2, main: 2, backup: 0 },
+      });
+    });
+  });
+
   describe("and the Miscellaneous line", () => {
     /** The line, when this test had to make it: the local database may already have one. */
     let madeLine: string | null = null;
@@ -343,7 +479,7 @@ async function cleanupProducts() {
 async function cleanup() {
   await cleanupProducts();
   await prisma.raffle.deleteMany({ where: { sku: { in: [SKU, CLOSED_SKU] } } });
-  const members = [OPERATOR, OTHER, THIRD];
+  const members = [OPERATOR, OTHER, THIRD, FOURTH, FIFTH];
   await prisma.vaultExport.deleteMany({ where: { targetDiscordId: { in: members } } });
   await prisma.vaultProfile.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.vaultAccount.deleteMany({ where: { email: { startsWith: PREFIX } } });

@@ -29,6 +29,7 @@ import { cardSignature } from "@/lib/vault/card";
 import { encrypt } from "@/lib/vault/crypto";
 import { hasRoom, holdLogins, loginChanged } from "@/lib/vault/login-store";
 import { profileIdentity } from "@/lib/vault/profile-input";
+import { promoteRaffleLogin } from "@/lib/vault/raffle-logins";
 import { loginFull } from "@/lib/vault/shared-login";
 import { isValorExport, parseValorExport } from "@/lib/vault/valor-import";
 
@@ -280,7 +281,7 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
             select: { id: true },
           })
         ).id;
-      return tx.vaultProfile.create({
+      const profile = await tx.vaultProfile.create({
         data: {
           siteKey,
           discordUserId: viewer.discordUserId,
@@ -294,6 +295,10 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
         },
         select: { id: true, accountId: true },
       });
+      // A raffle-only login the file has a profile for stops being raffle-only, as it does when
+      // its email is typed into "Add profile". See raffle-logins.ts.
+      if (onFile) await promoteRaffleLogin(tx, onFile, profile.id);
+      return profile;
     });
     if (!row) {
       plan.issues.push({

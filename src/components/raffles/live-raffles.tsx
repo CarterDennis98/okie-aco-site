@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import {
   ProductImage,
@@ -42,6 +43,10 @@ import {
  * admin deletes it, which also takes its group out of the Shikari exports (see Raffle in
  * schema.prisma).
  *
+ * The profiles offered are both kinds a member can enter with: their full Target profiles and
+ * their raffle-only ones (VaultAccount.raffleOnly), which no product's list ever offers. "All
+ * profiles" covers both.
+ *
  * Full admins also list, edit and delete raffles here, and see how many members and profiles
  * each one enters.
  */
@@ -58,6 +63,7 @@ export function LiveRaffles({
 }: {
   /** Every raffle listed: the open ones, then the closed ones ("Past raffles"). */
   raffles: RaffleView[];
+  /** Their full profiles, then their raffle-only ones (`raffleOnly`). */
   profiles: PickProfile[];
   initialEntries: Record<string, EntryChoice>;
   admin: boolean;
@@ -111,6 +117,9 @@ export function LiveRaffles({
   }
 
   const entered = open.filter((r) => entries[r.id]).length;
+  const raffleOnly = profiles.some((p) => p.raffleOnly);
+  // A full profile on file, switched on or not: what it takes to add a raffle-only one.
+  const hasFull = profiles.some((p) => !p.raffleOnly);
 
   return (
     <section aria-labelledby="live-raffles" className="mt-8">
@@ -124,8 +133,21 @@ export function LiveRaffles({
       <p className="mb-3 max-w-2xl text-sm text-[var(--color-muted)]">
         {open.length === 0
           ? "No raffles are taking entries right now."
-          : `Target draws the winners. Switch one on to be entered with your Target profiles, all of them or only some — you can change it until entries are due, and withdraw at any time. You're entered in ${entered} of ${open.length}.`}
+          : `Target draws the winners. Switch one on to be entered with your Target profiles${raffleOnly ? ", raffle-only ones included," : ","} all of them or only some — you can change it until entries are due, and withdraw at any time. You're entered in ${entered} of ${open.length}.`}
       </p>
+      {/* How to enter more accounts than they have profiles for, said where it's wanted -- and
+          only until they have one, after which the line above says they're included. Only to a
+          member with a full profile: a raffle-only one's win is checked out with one, so it
+          takes one to add. */}
+      {open.length > 0 && !raffleOnly && hasFull && (
+        <p className="-mt-1 mb-3 max-w-2xl text-xs text-[var(--color-muted)]">
+          Got Target accounts with no address or card on file? Add them as{" "}
+          <Link href="/dashboard/profiles" className="underline underline-offset-2">
+            raffle-only profiles
+          </Link>{" "}
+          to enter them too. If one wins, we check out with one of your full profiles.
+        </p>
+      )}
 
       {open.length > 0 && (
         <ul className={`${PANEL} ${ROWS_TWO_UP} overflow-hidden`}>
@@ -520,7 +542,8 @@ function Counted({ count }: { count: RaffleCount }) {
   return (
     <p>
       {count.members} member{count.members === 1 ? "" : "s"}, {count.profiles} profile
-      {count.profiles === 1 ? "" : "s"} entered
+      {count.profiles === 1 ? "" : "s"}
+      {count.logins > 0 && ` + ${count.logins} raffle-only`} entered
     </p>
   );
 }

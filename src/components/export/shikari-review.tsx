@@ -44,6 +44,8 @@ export type BuiltInstance = {
   fileName: string;
   /** Profiles the vault says this instance runs. */
   profiles: number;
+  /** Raffle-only logins it enters in raffles: Target logins with no profile. */
+  raffleLogins: number;
   productNames: Record<string, string>;
   /** Whether it runs the Miscellaneous line, and how many of its profiles picked from it. */
   misc: { runs: boolean; picked: number };
@@ -351,9 +353,20 @@ function RaffleBlock({ raffles }: { raffles: RaffleReport }) {
         items={raffles.missingProfile}
         tone="warn"
       />
+      <Names
+        label="Raffle-only logins entered, but given no entry"
+        items={raffles.missingLogin}
+        tone="warn"
+      />
       {raffles.template === "built-in" && (
         <p className="text-[var(--color-muted)]">
           No Draw task in this backup to copy, so new entries use Shikari&rsquo;s standard one.
+        </p>
+      )}
+      {raffles.loginTemplate === "profile" && (
+        <p className="text-[var(--color-muted)]">
+          No account-only Draw task in this backup to copy, so new raffle-only entries are made like
+          a profile&rsquo;s, signing in with the login instead.
         </p>
       )}
     </Block>
@@ -462,7 +475,11 @@ function InstanceReview({
         <div>
           <h3 className="text-base font-semibold text-white">Instance {built.position}</h3>
           <p className="text-xs text-[var(--color-muted)]">
-            From {built.sourceName} · {n(built.profiles, "profile")} from the vault
+            From {built.sourceName} · {n(built.profiles, "profile")}
+            {built.raffleLogins > 0
+              ? ` and ${n(built.raffleLogins, "raffle-only login")}`
+              : ""}{" "}
+            from the vault
             {r?.version ? ` · Shikari ${r.version}` : ""}
           </p>
           {r?.taskGroup?.renamedFrom && (

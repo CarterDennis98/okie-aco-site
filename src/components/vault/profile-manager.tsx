@@ -7,7 +7,13 @@ import type {
   VaultProfileSummary,
 } from "@/db/queries/vault";
 import { listNames, plural, relativeTime } from "@/lib/format";
-import { siteMembership, siteProfilesPerAccount, siteStyle } from "@/lib/sites";
+import {
+  siteMembership,
+  siteProfilesPerAccount,
+  siteStyle,
+  siteTakesRaffleLogins,
+} from "@/lib/sites";
+import { raffleLoginsForBot } from "@/lib/vault/bot-split";
 import { EMPTY_ADDRESS_BOOK, type AddressBook } from "@/lib/vault/address-book";
 import { errorDetail } from "@/lib/vault/profile-errors";
 import {
@@ -41,6 +47,7 @@ import { FAILURE_ROW_ACCENT } from "@/components/vault/failure-styles";
 import { RemoveLogin } from "@/components/vault/login-manager";
 import { ProfileArranger } from "@/components/vault/profile-arranger";
 import { ProfileForm } from "@/components/vault/profile-form";
+import { RaffleLogins } from "@/components/vault/raffle-logins";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 
 /**
@@ -53,6 +60,9 @@ import { RevealAppPassword } from "@/components/vault/reveal-app-password";
  *
  * Where several profiles can share an account (Topps), a row also offers "Add another card":
  * the same form, filled in from that profile but for the card. See lib/vault/shared-login.ts.
+ *
+ * Where the retailer has raffles (Target), its raffle-only profiles follow the full ones: logins
+ * entered in raffles and nothing else. See RaffleLogins.
  *
  * The edit form fetches the full profile on demand rather than the page shipping every
  * field for every profile up front -- a member with 90 profiles would otherwise send a
@@ -614,6 +624,7 @@ export function ProfileManager({
   siteLogo,
   profiles,
   unfinished = [],
+  raffleLogins = [],
   nextName,
   renumbered,
   addressBook = EMPTY_ADDRESS_BOOK,
@@ -623,6 +634,8 @@ export function ProfileManager({
   profiles: VaultProfileSummary[];
   /** Their logins here with no profile behind them. See UnfinishedLogins. */
   unfinished?: VaultLoginSummary[];
+  /** Their raffle-only logins here, where the retailer has raffles. See RaffleLogins. */
+  raffleLogins?: VaultLoginSummary[];
   nextName: string;
   /** The name each position takes when the member reorders. See ProfileArranger. */
   renumbered: string[];
@@ -671,6 +684,16 @@ export function ProfileManager({
   }
   const runningCount = profiles.filter((p) => p.active && !p.error).length;
   const onMain = cap === undefined ? runningCount : Math.min(runningCount, cap);
+  // Raffle-only logins take the main bot's slots the running profiles leave, as the export
+  // enters them (raffleLoginsForBot).
+  const raffleBackupIds = new Set(
+    raffleLoginsForBot(
+      raffleLogins.filter((l) => l.active),
+      runningCount,
+      cap,
+      "backup",
+    ).map((l) => l.id),
+  );
 
   // How many profiles each account has on it, where one can have several.
   const perLogin = siteProfilesPerAccount(siteKey);
@@ -1013,6 +1036,15 @@ export function ProfileManager({
             ))}
           </ul>
         </>
+      )}
+
+      {siteTakesRaffleLogins(siteKey) && (
+        <RaffleLogins
+          siteKey={siteKey}
+          logins={raffleLogins}
+          backupIds={raffleBackupIds}
+          hasFullProfile={profiles.length > 0}
+        />
       )}
     </section>
   );

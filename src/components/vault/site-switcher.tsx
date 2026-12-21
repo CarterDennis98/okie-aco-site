@@ -33,7 +33,8 @@ const FLAGGED = "_flagged";
  * Everywhere else a login with no profile behind it is one WAITING TO BE FINISHED -- every
  * Costco login saved before Costco took full profiles -- and ProfileManager lists those
  * above the profiles. The chip counts both: a member whose only Costco row is a login to
- * finish should land on Costco, not on an empty Target tab.
+ * finish should land on Costco, not on an empty Target tab. Unless it is RAFFLE-ONLY, on
+ * Target: ProfileManager lists those below the profiles, and the chip counts them too.
  *
  * FLAGGED, first in the row whenever anything is: every profile with failed checkouts
  * counting against it, across retailers (FlaggedProfiles). Its dot is orange, or red when any
@@ -167,7 +168,8 @@ export function SiteSwitcher({
           siteKey={active}
           siteLogo={logos[active] ?? null}
           profiles={profilesBySite[active] ?? []}
-          unfinished={loginsBySite[active] ?? []}
+          unfinished={(loginsBySite[active] ?? []).filter((l) => !l.raffleOnly)}
+          raffleLogins={(loginsBySite[active] ?? []).filter((l) => l.raffleOnly)}
           nextName={nextNames[active] ?? ""}
           renumbered={renumbered[active] ?? []}
           addressBook={addressBook}

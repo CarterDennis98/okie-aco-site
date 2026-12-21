@@ -170,6 +170,7 @@ export function ShikariExport({
         sourceName: d.backup!.name,
         fileName: `okie-shikari-instance-${position}-${new Date().toISOString().slice(0, 10)}.bak`,
         profiles: desired.profiles.length,
+        raffleLogins: desired.raffleLogins.length,
         productNames: Object.fromEntries(desired.products.map((p) => [p.sku, p.name])),
         misc: desired.misc,
       };

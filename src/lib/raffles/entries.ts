@@ -5,18 +5,29 @@ import { raffleTimeLabel, toZonedInput } from "@/lib/raffles/time";
  * Who is entered in what: the rule from a member's raffle entries to the raffles each of their
  * profiles is entered in, and where a raffle stands.
  *
+ * A "profile" here is either kind a member can enter with: a full profile, or on Target a
+ * RAFFLE-ONLY one -- a login with no address or card (VaultAccount.raffleOnly), which Shikari
+ * enters with an account-only task. An entry of every profile covers both kinds.
+ *
  * Pure, so it can be tested without a database, and shared: the products page counts by it
  * and the Shikari export builds every raffle task from it.
  */
 
-/** One member's entry in one raffle: every profile they hold there, or the ones listed. */
+/**
+ * One member's entry in one raffle, as the page holds it: every profile they hold there, or the
+ * ones listed -- full profiles' ids and raffle-only logins' ids side by side, since the member
+ * picks from one list of both. saveRaffleEntry sorts them back out.
+ */
 export type EntryChoice = { all: boolean; profileIds: string[] };
 
 export type EntryRow = {
   raffleId: string;
   discordUserId: string;
   allProfiles: boolean;
+  /** The full profiles it lists. */
   profileIds: string[];
+  /** The raffle-only logins it lists. */
+  accountIds: string[];
 };
 
 /**
@@ -38,6 +49,25 @@ export function rafflesByProfile(
     profileIds: e.profileIds,
   }));
   return skusByProfile(profiles, rows, raffles);
+}
+
+/**
+ * The raffles each RAFFLE-ONLY login is entered in, as SKUs in `raffles` order: rafflesByProfile's
+ * rule over the logins an entry lists. An entry of every profile takes in every raffle-only
+ * login the member holds there too, ones added since included, as it does their full profiles.
+ */
+export function rafflesByLogin(
+  logins: { id: string; discordUserId: string }[],
+  entries: EntryRow[],
+  raffles: { id: string; sku: string }[],
+): Map<string, string[]> {
+  const rows: SelectionRow[] = entries.map((e) => ({
+    productId: e.raffleId,
+    discordUserId: e.discordUserId,
+    allProfiles: e.allProfiles,
+    profileIds: e.accountIds,
+  }));
+  return skusByProfile(logins, rows, raffles);
 }
 
 /**

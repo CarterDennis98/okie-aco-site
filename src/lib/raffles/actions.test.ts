@@ -2,8 +2,9 @@
  * Raffles listed, entered and deleted, and read back the way the page and the export read them.
  *
  * The properties with something behind them: a member can only narrow an entry to their OWN
- * profiles, and once entries are due nothing can be added to one, though all or part of it can
- * still be withdrawn; a raffle can't be listed twice for one product, or listed already due;
+ * profiles -- full ones, or raffle-only logins, and no other login -- and once entries are due
+ * nothing can be added to one, though all or part of it can still be withdrawn; a raffle-only
+ * login's entries pass to the profile it becomes; a raffle can't be listed twice for one product, or listed already due;
  * what the export enters each profile in is exactly what its member chose -- all profiles,
  * some, or none; and deleting a raffle takes its entries with it, but never ones made since
  * the page was loaded.
@@ -21,8 +22,9 @@ import {
 } from "@/db/queries/raffles";
 import { saveRaffleEntry } from "@/lib/raffles/actions";
 import { createRaffle, deleteRaffle, updateRaffle } from "@/lib/raffles/admin-actions";
-import { rafflesByProfile } from "@/lib/raffles/entries";
+import { rafflesByLogin, rafflesByProfile } from "@/lib/raffles/entries";
 import { toZonedInput } from "@/lib/raffles/time";
+import { promoteRaffleLogin } from "@/lib/vault/raffle-logins";
 
 const asking = vi.hoisted(() => ({ viewer: { discordUserId: "" } }));
 vi.mock("@/lib/auth/guard", () => ({
@@ -42,16 +44,35 @@ const SKU = "99700001";
 const SKU_2 = "99700002";
 
 const profileIds: Record<string, string> = {};
+const loginIds: Record<string, string> = {};
 
-async function profile(owner: string, name: string) {
+/** A raffle-only login: an account and nothing on it. */
+async function raffleLogin(owner: string, name: string) {
   const account = await prisma.vaultAccount.create({
     data: {
       siteKey: SITE,
       email: `${PREFIX}${name}@example.com`,
       discordUserId: owner,
       assigneeId: owner,
+      raffleOnly: true,
     },
   });
+  loginIds[name] = account.id;
+}
+
+/** A full profile, on a new account -- or on `accountId`, the way a login is finished. */
+async function profile(owner: string, name: string, accountId?: string) {
+  const account =
+    accountId === undefined
+      ? await prisma.vaultAccount.create({
+          data: {
+            siteKey: SITE,
+            email: `${PREFIX}${name}@example.com`,
+            discordUserId: owner,
+            assigneeId: owner,
+          },
+        })
+      : { id: accountId };
   const row = await prisma.vaultProfile.create({
     data: {
       siteKey: SITE,
@@ -108,6 +129,9 @@ describe.skipIf(!canRun)("raffles", () => {
     await profile(ALICE, "a1");
     await profile(ALICE, "a2");
     await profile(BOB, "b1");
+    await raffleLogin(ALICE, "l1");
+    await raffleLogin(ALICE, "l2");
+    await raffleLogin(BOB, "l3");
   });
 
   afterAll(async () => {
@@ -161,9 +185,11 @@ describe.skipIf(!canRun)("raffles", () => {
     expect(entered.get(profileIds.a1)).toEqual([SKU]);
     expect(entered.get(profileIds.a2)).toEqual([SKU]);
     expect(entered.get(profileIds.b1)).toEqual([SKU]);
+    // Alice's "all" takes in her two raffle-only logins; Bob listed his profile alone.
     expect((await getRaffleCounts(SITE))[raffleId]).toEqual({
       members: 2,
       profiles: 3,
+      logins: 2,
       entries: 2,
     });
   });
@@ -205,6 +231,83 @@ describe.skipIf(!canRun)("raffles", () => {
     });
   });
 
+  it("enters raffle-only logins beside profiles: the member's own, and only raffle-only", async () => {
+    as(ALICE);
+    // A profile and a raffle-only login, in one list as the page sends them.
+    expect(
+      await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.a1, loginIds.l1] }),
+    ).toEqual({ ok: true });
+    expect((await getMemberRaffleEntries(ALICE, SITE))[raffleId]).toEqual({
+      all: false,
+      profileIds: [profileIds.a1, loginIds.l1],
+    });
+    expect((await getRaffleEntries(SITE, [ALICE])).find((e) => e.raffleId === raffleId)).toEqual(
+      expect.objectContaining({ profileIds: [profileIds.a1], accountIds: [loginIds.l1] }),
+    );
+    expect((await getRaffleCounts(SITE))[raffleId]).toMatchObject({ profiles: 2, logins: 1 });
+
+    // A login with a profile on it is entered as that profile, never as a bare login.
+    const a2 = await prisma.vaultProfile.findUniqueOrThrow({
+      where: { id: profileIds.a2 },
+      select: { accountId: true },
+    });
+    // And nobody else's raffle-only login.
+    for (const picked of [[a2.accountId], [loginIds.l1, loginIds.l3]]) {
+      expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: picked })).toEqual({
+        ok: false,
+        error: "Those aren't your profiles.",
+      });
+    }
+
+    // Every profile: both of her raffle-only logins, by the rule the export enters them with.
+    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({ ok: true });
+    const entered = rafflesByLogin(
+      [
+        { id: loginIds.l1, discordUserId: ALICE },
+        { id: loginIds.l2, discordUserId: ALICE },
+        { id: loginIds.l3, discordUserId: BOB },
+      ],
+      await getRaffleEntries(SITE, [ALICE, BOB]),
+      await getRaffles(SITE, { includeClosed: true }),
+    );
+    expect(entered.get(loginIds.l1)).toEqual([SKU]);
+    expect(entered.get(loginIds.l2)).toEqual([SKU]);
+    expect(entered.get(loginIds.l3)).toEqual([]);
+
+    // Switched off, a raffle-only login is counted out, as a switched-off profile is.
+    await prisma.vaultAccount.update({ where: { id: loginIds.l2 }, data: { active: false } });
+    expect((await getRaffleCounts(SITE))[raffleId]).toMatchObject({ logins: 1 });
+    await prisma.vaultAccount.update({ where: { id: loginIds.l2 }, data: { active: true } });
+  });
+
+  it("passes a raffle-only login's entries to the profile it becomes", async () => {
+    as(ALICE);
+    expect(
+      await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.a1, loginIds.l2] }),
+    ).toEqual({ ok: true });
+    await profile(ALICE, "l2-finished", loginIds.l2);
+    await promoteRaffleLogin(prisma, loginIds.l2, profileIds["l2-finished"]);
+
+    expect(
+      await prisma.vaultAccount.findUniqueOrThrow({
+        where: { id: loginIds.l2 },
+        select: { raffleOnly: true },
+      }),
+    ).toEqual({ raffleOnly: false });
+    // Entered as the profile now, in the same raffle, and as a login no more.
+    const entry = (await getRaffleEntries(SITE, [ALICE])).find((e) => e.raffleId === raffleId);
+    expect(entry?.profileIds.sort()).toEqual([profileIds.a1, profileIds["l2-finished"]].sort());
+    expect(entry?.accountIds).toEqual([]);
+    // A profile's login is no raffle-only login: it can't be listed as one any more.
+    expect(
+      await saveRaffleEntry({ raffleId, mode: "some", profileIds: [loginIds.l2] }),
+    ).toMatchObject({ ok: false });
+    // Promoting again, or a login that never was raffle-only, changes nothing.
+    await promoteRaffleLogin(prisma, loginIds.l2, profileIds["l2-finished"]);
+    expect(await prisma.raffleEntryProfile.count({ where: { profileId: profileIds.a1 } })).toBe(1);
+    await saveRaffleEntry({ raffleId, mode: "all" });
+  });
+
   it("adds nothing once entries are due, still withdraws, and lists the raffle as past", async () => {
     as(ALICE);
     const now = Date.now();
@@ -244,6 +347,8 @@ describe.skipIf(!canRun)("raffles", () => {
     for (const attempt of [
       { mode: "some", profileIds: [profileIds.a1] },
       { mode: "some", profileIds: [profileIds.a1, profileIds.a2] },
+      // A raffle-only login no more than a profile.
+      { mode: "some", profileIds: [profileIds.a2, loginIds.l1] },
       { mode: "all" },
     ]) {
       expect(await saveRaffleEntry({ raffleId, ...attempt })).toMatchObject(added);

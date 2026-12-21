@@ -59,14 +59,21 @@ function confirmedLabel(confirmedAt: Date | null): string {
  *
  * The password is write-only: on an existing login it renders empty with a "leave blank
  * to keep" hint, because nothing can read the stored value back to prefill it.
+ *
+ * Also a raffle-only profile's form (RaffleLogins): the same two fields, for a login entered in
+ * raffles and nothing else. It says so to the save action (`raffleOnly`), which is what lets a
+ * login be saved on a retailer that otherwise takes only full profiles.
  */
-function LoginForm({
+export function LoginForm({
   siteKey,
   login,
+  raffleOnly = login?.raffleOnly ?? false,
   onDone,
 }: {
   siteKey: string;
   login?: VaultLoginSummary;
+  /** A raffle-only login: a new one when there is no `login`. */
+  raffleOnly?: boolean;
   onDone: () => void;
 }) {
   const isEdit = Boolean(login);
@@ -93,6 +100,7 @@ function LoginForm({
     >
       <input type="hidden" name="siteKey" value={siteKey} />
       {login && <input type="hidden" name="loginId" value={login.id} />}
+      {raffleOnly && <input type="hidden" name="raffleOnly" value="true" />}
 
       {state && !state.ok && (
         <p
@@ -118,7 +126,9 @@ function LoginForm({
             className={field}
           />
           <p className="mt-1 text-xs text-[var(--color-muted)]">
-            The address you sign in to {style.label} with.
+            {raffleOnly
+              ? `The address you sign in to ${style.label} with. Each account is one entry.`
+              : `The address you sign in to ${style.label} with.`}
           </p>
         </div>
         <div>
@@ -196,7 +206,13 @@ function LoginForm({
           disabled={pending}
           className={`${BUTTON_PRIMARY} inline-flex min-h-11 items-center sm:min-h-0`}
         >
-          {pending ? "Saving…" : isEdit ? "Save changes" : "Add login"}
+          {pending
+            ? "Saving…"
+            : isEdit
+              ? "Save changes"
+              : raffleOnly
+                ? "Add raffle-only profile"
+                : "Add login"}
         </button>
         <button
           type="button"
@@ -221,6 +237,7 @@ function Toggle({ login }: { login: VaultLoginSummary }) {
     <form action={formAction} title={state && !state.ok ? state.error : undefined}>
       <input type="hidden" name="siteKey" value={login.siteKey} />
       <input type="hidden" name="loginId" value={login.id} />
+      {login.raffleOnly && <input type="hidden" name="raffleOnly" value="true" />}
       <input type="hidden" name="active" value={login.active ? "false" : "true"} />
       <button
         type="submit"
@@ -283,6 +300,7 @@ export function RemoveLogin({ login }: { login: VaultLoginSummary }) {
     <form action={formAction} className="flex shrink-0 items-center gap-2 self-center">
       <input type="hidden" name="siteKey" value={login.siteKey} />
       <input type="hidden" name="loginId" value={login.id} />
+      {login.raffleOnly && <input type="hidden" name="raffleOnly" value="true" />}
       <span className="text-xs text-[var(--color-muted)]">
         {state && !state.ok ? state.error : "Remove it?"}
       </span>
@@ -304,7 +322,20 @@ export function RemoveLogin({ login }: { login: VaultLoginSummary }) {
   );
 }
 
-function LoginRow({ login, onEdit }: { login: VaultLoginSummary; onEdit: () => void }) {
+/**
+ * One login's row. Also a raffle-only profile's (RaffleLogins), which may run on the backup bot
+ * -- see raffleLoginsForBot -- and says so as a profile does.
+ */
+export function LoginRow({
+  login,
+  onEdit,
+  onBackup = false,
+}: {
+  login: VaultLoginSummary;
+  onEdit: () => void;
+  /** Past the main bot's share for its member: a raffle-only login entered from the backup. */
+  onBackup?: boolean;
+}) {
   const style = siteStyle(login.siteKey);
   // Where nothing loads these anywhere -- Costco's logins, before it took profiles -- a saved
   // login is in use and there is no confirmation step to wait on. See
@@ -340,7 +371,11 @@ function LoginRow({ login, onEdit }: { login: VaultLoginSummary; onEdit: () => v
           {status === null ? (
             <Status
               tone="warn"
-              title={`Edited ${relativeTime(login.pendingSince!)}. Until it's confirmed, we still hold the previous password.`}
+              title={
+                login.raffleOnly
+                  ? `Changed ${relativeTime(login.pendingSince!)}. Until it's confirmed, our raffle tasks may not have it yet.`
+                  : `Edited ${relativeTime(login.pendingSince!)}. Until it's confirmed, we still hold the previous password.`
+              }
             >
               Pending confirmation
             </Status>
@@ -363,6 +398,14 @@ function LoginRow({ login, onEdit }: { login: VaultLoginSummary; onEdit: () => v
               title={`${style.label} asks for the card's security code at checkout. Add yours with Edit so an order never stalls.`}
             >
               No security code
+            </Status>
+          )}
+          {onBackup && (
+            <Status
+              tone="neutral"
+              title="Past the main bot's share of your profiles for this retailer — still entered, just from the backup."
+            >
+              Backup bot
             </Status>
           )}
         </p>

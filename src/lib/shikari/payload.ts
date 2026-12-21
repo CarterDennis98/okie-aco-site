@@ -7,13 +7,15 @@ import { getRaffleEntries, getRaffles } from "@/db/queries/raffles";
 import { SHIKARI_SITE } from "@/db/queries/shikari";
 import { VaultAction, VaultEntity } from "@/generated/prisma/enums";
 import { MISC_LINE } from "@/lib/products/misc-line";
-import { rafflesByProfile } from "@/lib/raffles/entries";
+import { rafflesByLogin, rafflesByProfile } from "@/lib/raffles/entries";
 import { runsMiscLine, type ExportRequest } from "@/lib/shikari/config";
 import type {
   AbsentReason,
   CatalogProduct,
   DesiredInstance,
   DesiredProfile,
+  DesiredRaffleLogin,
+  KnownLogin,
   KnownProfile,
   RaffleGap,
   ShikariAddress,
@@ -21,7 +23,7 @@ import type {
 } from "@/lib/shikari/types";
 import { siteStyle } from "@/lib/sites";
 import { exportPhone } from "@/lib/vault/aycd";
-import { profilesForBot } from "@/lib/vault/bot-split";
+import { profilesForBot, raffleLoginsForBot } from "@/lib/vault/bot-split";
 import { normalizeExpiry } from "@/lib/vault/card";
 import { decrypt } from "@/lib/vault/crypto";
 import { providerForEmail } from "@/lib/vault/email-providers";
@@ -53,6 +55,12 @@ import { normalizePhone } from "@/lib/vault/profile-input";
  * builder's raffle groups. And since a raffle has a deadline, the members whose entries fall
  * between the instances of this export -- profiles one of them would run, whose member isn't
  * ticked on it -- come back too, for the review to name (RaffleGap).
+ *
+ * So do the members' RAFFLE-ONLY logins (VaultAccount.raffleOnly) -- the operator's, switched
+ * on -- each with its password, mailbox and the raffles it's entered in, for the builder's
+ * account-only entries. They go where raffleLoginsForBot puts them: the main instance's slots a
+ * member's profiles leave, then a backup. Counted in `vault_exports` with the rest, and checked
+ * against going out twice the same way.
  */
 
 export type PayloadResult =
@@ -85,6 +93,29 @@ export async function buildShikariPayload(
     },
   });
   type Row = (typeof rows)[number];
+  const loginRows = await prisma.vaultAccount.findMany({
+    where: {
+      siteKey: SHIKARI_SITE,
+      raffleOnly: true,
+      active: true,
+      discordUserId: { in: memberIds },
+      assigneeId: operatorId,
+    },
+    select: {
+      id: true,
+      email: true,
+      passwordEnc: true,
+      discordUserId: true,
+      member: { select: { username: true, globalName: true } },
+    },
+  });
+  type LoginRow = (typeof loginRows)[number];
+  const loginsByMember = new Map<string, LoginRow[]>();
+  for (const login of loginRows)
+    loginsByMember.set(login.discordUserId, [
+      ...(loginsByMember.get(login.discordUserId) ?? []),
+      login,
+    ]);
 
   const byMember = new Map<string, Row[]>();
   for (const row of rows)
@@ -97,9 +128,19 @@ export async function buildShikariPayload(
     rows: [...new Set(config.memberIds)].flatMap((id) =>
       profilesForBot(byMember.get(id) ?? [], cap, config.bot),
     ),
+    logins: [...new Set(config.memberIds)].flatMap((id) =>
+      raffleLoginsForBot(
+        loginsByMember.get(id) ?? [],
+        (byMember.get(id) ?? []).length,
+        cap,
+        config.bot,
+      ),
+    ),
   }));
 
-  const empty = chosen.filter((c) => c.rows.length === 0).map((c) => `Instance ${c.position}`);
+  const empty = chosen
+    .filter((c) => c.rows.length === 0 && c.logins.length === 0)
+    .map((c) => `Instance ${c.position}`);
   if (empty.length > 0) {
     return {
       ok: false,
@@ -108,13 +149,20 @@ export async function buildShikariPayload(
   }
 
   const placed = new Map<string, number>();
+  const placedLogins = new Map<string, number>();
   const twice: string[] = [];
-  for (const { position, rows: list } of chosen) {
+  for (const { position, rows: list, logins } of chosen) {
     for (const row of list) {
       const other = placed.get(row.id);
       if (other !== undefined && other !== position)
         twice.push(`${row.name} (Instances ${other} and ${position})`);
       placed.set(row.id, position);
+    }
+    for (const login of logins) {
+      const other = placedLogins.get(login.id);
+      if (other !== undefined && other !== position)
+        twice.push(`${login.email}, raffle only (Instances ${other} and ${position})`);
+      placedLogins.set(login.id, position);
     }
   }
   if (twice.length > 0) {
@@ -130,67 +178,90 @@ export async function buildShikariPayload(
   // Audited BEFORE anything is decrypted, one row per member per instance -- the same shape
   // the AYCD route writes for a multi-member export, so the table answers "whose
   // credentials left, when, and in what" for this door too.
+  // A member's raffle-only logins are accounts going out with no profile, counted with the rest.
   await prisma.vaultExport.createMany({
-    data: chosen.flatMap(({ position, rows: list }) => {
-      const perMember = new Map<string, Row[]>();
-      for (const row of list)
-        perMember.set(row.discordUserId, [...(perMember.get(row.discordUserId) ?? []), row]);
+    data: chosen.flatMap(({ position, rows: list, logins }) => {
+      const perMember = new Map<string, { profiles: Row[]; logins: LoginRow[] }>();
+      const of = (id: string) => {
+        const mine = perMember.get(id) ?? { profiles: [], logins: [] };
+        perMember.set(id, mine);
+        return mine;
+      };
+      for (const row of list) of(row.discordUserId).profiles.push(row);
+      for (const login of logins) of(login.discordUserId).logins.push(login);
       return [...perMember].map(([discordUserId, mine]) => ({
         actorDiscordId: operatorId,
         siteKey: SHIKARI_SITE,
         format: "shikari",
         scope: `instance-${position}`,
         targetDiscordId: discordUserId,
-        profileCount: mine.length,
-        accountCount: mine.filter((r) => r.account.passwordEnc).length,
+        profileCount: mine.profiles.length,
+        accountCount:
+          mine.profiles.filter((r) => r.account.passwordEnc).length +
+          mine.logins.filter((l) => l.passwordEnc).length,
       }));
     }),
   });
 
   const all = chosen.flatMap((c) => c.rows);
+  const allLogins = chosen.flatMap((c) => c.logins);
   const accountToProfile = new Map(all.map((r) => [r.account.id, r.id]));
-  const [coverage, { skus, qty, catalog }, pending, knownRead, miscSets, raffles, entries] =
-    await Promise.all([
-      // Unscoped, like every other coverage read: an alias row is unique globally.
-      loadMailboxCoverage(),
-      getSkusForProfiles(
-        SHIKARI_SITE,
-        all.map((r) => ({ id: r.id, discordUserId: r.discordUserId })),
-      ),
-      prisma.vaultChange.findMany({
-        where: {
-          appliedAt: null,
-          siteKey: SHIKARI_SITE,
-          action: { in: WIPE_ACTIONS },
-          OR: [
-            { entity: VaultEntity.VAULT_PROFILE, entityId: { in: all.map((r) => r.id) } },
-            { entity: VaultEntity.VAULT_ACCOUNT, entityId: { in: [...accountToProfile.keys()] } },
-          ],
-        },
-        orderBy: { at: "asc" },
-        select: { entity: true, entityId: true, action: true, fields: true },
-      }),
-      // Every Target profile on file, any runner's: what says why a profile in the backup isn't
-      // this instance's -- or that the site has never heard of it.
-      prisma.vaultProfile.findMany({
-        where: { siteKey: SHIKARI_SITE },
-        select: {
-          id: true,
-          name: true,
-          active: true,
-          discordUserId: true,
-          account: { select: { email: true, assigneeId: true } },
-          // Whether it has an open error: one more reason it isn't on an instance.
-          errors: { where: { clearedAt: null }, select: { id: true }, take: 1 },
-        },
-      }),
-      // The Miscellaneous line's sets: their products go only where the line runs.
-      getSetsInLine(SHIKARI_SITE, MISC_LINE),
-      // Every raffle, open or closed: a raffle's group stays in the backups until it's deleted.
-      getRaffles(SHIKARI_SITE, { includeClosed: true }),
-      // Every member's entries, not only the picked members': what the gaps are found from.
-      getRaffleEntries(SHIKARI_SITE),
-    ]);
+  const [
+    coverage,
+    { skus, qty, catalog },
+    pending,
+    knownRead,
+    miscSets,
+    raffles,
+    entries,
+    knownLoginRows,
+  ] = await Promise.all([
+    // Unscoped, like every other coverage read: an alias row is unique globally.
+    loadMailboxCoverage(),
+    getSkusForProfiles(
+      SHIKARI_SITE,
+      all.map((r) => ({ id: r.id, discordUserId: r.discordUserId })),
+    ),
+    prisma.vaultChange.findMany({
+      where: {
+        appliedAt: null,
+        siteKey: SHIKARI_SITE,
+        action: { in: WIPE_ACTIONS },
+        OR: [
+          { entity: VaultEntity.VAULT_PROFILE, entityId: { in: all.map((r) => r.id) } },
+          { entity: VaultEntity.VAULT_ACCOUNT, entityId: { in: [...accountToProfile.keys()] } },
+        ],
+      },
+      orderBy: { at: "asc" },
+      select: { entity: true, entityId: true, action: true, fields: true },
+    }),
+    // Every Target profile on file, any runner's: what says why a profile in the backup isn't
+    // this instance's -- or that the site has never heard of it.
+    prisma.vaultProfile.findMany({
+      where: { siteKey: SHIKARI_SITE },
+      select: {
+        id: true,
+        name: true,
+        active: true,
+        discordUserId: true,
+        account: { select: { email: true, assigneeId: true } },
+        // Whether it has an open error: one more reason it isn't on an instance.
+        errors: { where: { clearedAt: null }, select: { id: true }, take: 1 },
+      },
+    }),
+    // The Miscellaneous line's sets: their products go only where the line runs.
+    getSetsInLine(SHIKARI_SITE, MISC_LINE),
+    // Every raffle, open or closed: a raffle's group stays in the backups until it's deleted.
+    getRaffles(SHIKARI_SITE, { includeClosed: true }),
+    // Every member's entries, not only the picked members': what the gaps are found from.
+    getRaffleEntries(SHIKARI_SITE),
+    // Every raffle-only login on file, any runner's: what tells an account-only entry of ours
+    // in the backup from one the export never made.
+    prisma.vaultAccount.findMany({
+      where: { siteKey: SHIKARI_SITE, raffleOnly: true },
+      select: { id: true, email: true, active: true, discordUserId: true, assigneeId: true },
+    }),
+  ]);
   // Prisma reads these profiles and their accounts in TWO queries, so a profile deleted in
   // between -- its account goes with it, by cascade -- comes back with `account: null`, though
   // the schema says it can't. It no longer exists, so it isn't known: skip it rather than crash
@@ -229,37 +300,83 @@ export async function buildShikariPayload(
           },
         });
   const entered = rafflesByProfile(entrantProfiles, entries, raffleOrder);
+  // And their raffle-only logins, by the same rule.
+  const entrantLogins =
+    entrants.length === 0
+      ? []
+      : await prisma.vaultAccount.findMany({
+          where: {
+            siteKey: SHIKARI_SITE,
+            raffleOnly: true,
+            active: true,
+            discordUserId: { in: entrants },
+            assigneeId: operatorId,
+          },
+          select: {
+            id: true,
+            email: true,
+            discordUserId: true,
+            member: { select: { username: true, globalName: true } },
+          },
+        });
+  const enteredLogins = rafflesByLogin(entrantLogins, entries, raffleOrder);
 
   // The gaps: a member's entered profiles that an instance here would run -- they're on its
   // side of the split -- but that none does, because the member isn't ticked on it. A profile
   // on a side this export has no instance for isn't one: the main instance exported alone
   // says nothing about anyone's sixth profile, which the backup's export answers for.
+  // A raffle-only login missed is counted with the profiles: to a member, it is one.
   const sides = [...new Set(request.instances.map((i) => i.config.bot))];
-  const byEntrant = new Map<string, typeof entrantProfiles>();
-  for (const profile of entrantProfiles) {
-    byEntrant.set(profile.discordUserId, [
-      ...(byEntrant.get(profile.discordUserId) ?? []),
-      profile,
-    ]);
-  }
+  const byEntrant = new Map<
+    string,
+    { profiles: typeof entrantProfiles; logins: typeof entrantLogins; name: string }
+  >();
+  const entrant = (id: string, member: { username: string; globalName: string | null }) => {
+    const mine = byEntrant.get(id) ?? {
+      profiles: [],
+      logins: [],
+      name: member.globalName ?? member.username,
+    };
+    byEntrant.set(id, mine);
+    return mine;
+  };
+  for (const profile of entrantProfiles)
+    entrant(profile.discordUserId, profile.member).profiles.push(profile);
+  for (const login of entrantLogins) entrant(login.discordUserId, login.member).logins.push(login);
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
   const raffleGaps: RaffleGap[] = [...byEntrant.values()]
     .flatMap((mine) => {
       const here = new Set(
-        sides.flatMap((bot) => profilesForBot(mine, cap, bot)).map((profile) => profile.id),
+        sides
+          .flatMap((bot) => profilesForBot(mine.profiles, cap, bot))
+          .map((profile) => profile.id),
       );
-      const missed = mine.filter(
+      const hereLogins = new Set(
+        sides
+          .flatMap((bot) => raffleLoginsForBot(mine.logins, mine.profiles.length, cap, bot))
+          .map((login) => login.id),
+      );
+      const missed = mine.profiles.filter(
         (profile) =>
           here.has(profile.id) &&
           !placed.has(profile.id) &&
           (entered.get(profile.id) ?? []).length > 0,
       );
-      if (missed.length === 0) return [];
+      const missedLogins = mine.logins.filter(
+        (login) =>
+          hereLogins.has(login.id) &&
+          !placedLogins.has(login.id) &&
+          (enteredLogins.get(login.id) ?? []).length > 0,
+      );
+      if (missed.length + missedLogins.length === 0) return [];
       return [
         {
-          member: mine[0].member.globalName ?? mine[0].member.username,
-          profiles: missed.length,
-          raffles: new Set(missed.flatMap((profile) => entered.get(profile.id) ?? [])).size,
+          member: mine.name,
+          profiles: missed.length + missedLogins.length,
+          raffles: new Set([
+            ...missed.flatMap((profile) => entered.get(profile.id) ?? []),
+            ...missedLogins.flatMap((login) => enteredLogins.get(login.id) ?? []),
+          ]).size,
         },
       ];
     })
@@ -279,10 +396,12 @@ export async function buildShikariPayload(
     pendingFields.set(profileId, fields);
   }
 
-  // The mailboxes behind these profiles, decrypted once each.
+  // The mailboxes behind these profiles and raffle-only logins, decrypted once each.
   const boxes = [
     ...new Set(
-      all.map((r) => mailboxFor(coverage, r.account.email)).filter((b): b is string => Boolean(b)),
+      [...all.map((r) => r.account.email), ...allLogins.map((l) => l.email)]
+        .map((email) => mailboxFor(coverage, email))
+        .filter((b): b is string => Boolean(b)),
     ),
   ];
   const credentials = await prisma.emailCredential.findMany({
@@ -368,6 +487,23 @@ export async function buildShikariPayload(
     };
   };
 
+  // Each raffle-only login's raffles, by the rule the products page counts with.
+  const loginRaffles = rafflesByLogin(allLogins, entries, raffleOrder);
+  const toDesiredLogin = (login: LoginRow): DesiredRaffleLogin => {
+    const box = mailboxFor(coverage, login.email);
+    return {
+      key: login.id,
+      ownerId: login.discordUserId,
+      ownerName: login.member.globalName ?? login.member.username,
+      email: login.email,
+      password: login.passwordEnc
+        ? decrypt(login.passwordEnc, { entity: "vault_account", field: "password" })
+        : null,
+      mailbox: box ? (mailboxByEmail.get(box.toLowerCase()) ?? null) : null,
+      raffles: loginRaffles.get(login.id) ?? [],
+    };
+  };
+
   const productsFor = (runsLine: boolean): CatalogProduct[] =>
     catalog
       .filter((p) => runsLine || !inLine.has(p.sku))
@@ -403,6 +539,25 @@ export async function buildShikariPayload(
         ...(on !== undefined && on !== position ? { instance: on } : {}),
       };
     });
+  // The same for raffle-only logins, by the same reasons: none can be flagged.
+  const knownLoginsFor = ({ position, config }: (typeof chosen)[number]): KnownLogin[] =>
+    knownLoginRows.map((login) => {
+      const on = placedLogins.get(login.id);
+      const why: AbsentReason = !login.active
+        ? "inactive"
+        : login.assigneeId !== operatorId
+          ? "runner"
+          : !config.memberIds.includes(login.discordUserId)
+            ? "member"
+            : config.bot === "backup"
+              ? "main"
+              : "backup";
+      return {
+        email: login.email,
+        why: on === position ? null : why,
+        ...(on !== undefined && on !== position ? { instance: on } : {}),
+      };
+    });
 
   return {
     ok: true,
@@ -414,6 +569,8 @@ export async function buildShikariPayload(
         known: knownFor(instance),
         products: productsFor(runsLine),
         raffles: raffleOrder.map((r) => ({ sku: r.sku, name: r.name })),
+        raffleLogins: instance.logins.map(toDesiredLogin),
+        knownLogins: knownLoginsFor(instance),
         misc: {
           runs: runsLine,
           picked: instance.rows.filter((row) =>

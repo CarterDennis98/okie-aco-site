@@ -22,8 +22,10 @@ import {
   getMemberVaultForAdmin,
   getMembersForSite,
   getPendingChanges,
+  getRaffleLoginsForAdmin,
   getUnfinishedLoginsForAdmin,
   getVaultSites,
+  type AdminUnfinishedLoginRow,
 } from "@/db/queries/admin-vault";
 import { getSignups } from "@/db/queries/products";
 import { getAssigneesInUse, getRunnerNames, getRunnersForSite } from "@/db/queries/runners";
@@ -39,7 +41,7 @@ import {
   ProfileErrorsEditor,
   type SavedError,
 } from "@/components/vault/profile-error-editor";
-import { MoveAll, RunnerSelect } from "@/components/vault/runner-select";
+import { MoveAll, RunnerSelect, type RunnerOption } from "@/components/vault/runner-select";
 import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
 import { EVERYONE, coverOf, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { chargeScopeOf, requireAnyAdmin } from "@/lib/auth/guard";
@@ -231,12 +233,14 @@ export default async function AdminProfilesPage({
   const storesCardCvv = siteStoresCardCvv(siteKey);
   // The FULL roster in scope, filter or no filter: `?member=` is validated against it, so a
   // search that happens to exclude whoever is open must not close them out from under you.
-  const [members, runners, unfinished, signups] = await Promise.all([
+  const [members, runners, unfinished, raffleLogins, signups] = await Promise.all([
     getMembersForSite(siteKey, filter, scope),
     // Who a full admin can move this retailer's profiles to. Nobody else can move anything.
     viewer.isAdmin ? getRunnersForSite(siteKey) : Promise.resolve([]),
     // Logins here with no profile behind them yet -- in no export, and on no roster.
     getUnfinishedLoginsForAdmin(siteKey, scope),
+    // Raffle-only logins (Target's): no profile either, on no roster, entered in raffles only.
+    getRaffleLoginsForAdmin(siteKey, scope),
     skuList?.filesBySignup ? getSignups(siteKey, scope) : Promise.resolve(null),
   ]);
   // Whose sign-ups the export row is narrowed to, or null where nothing is posted to go by:
@@ -282,6 +286,7 @@ export default async function AdminProfilesPage({
     ...members.flatMap((m) => m.runners),
     ...held.rows.map((row) => row.assigneeId),
     ...unfinished.map((row) => row.assigneeId),
+    ...raffleLogins.map((row) => row.assigneeId),
     ...changes.rows.flatMap((row) => (row.assigneeId ? [row.assigneeId] : [])),
     ...coveringWith,
     // Whoever flagged an open profile error, named under its note.
@@ -610,47 +615,52 @@ export default async function AdminProfilesPage({
             )}
             {/* Scrolls rather than pushing the roster off the page: on the day Costco took
                 profiles, this was every Costco signup there was. */}
-            <div className={`${PANEL} mt-3 max-h-72 overflow-auto`}>
-              <table className="w-full min-w-[28rem] text-sm">
-                <thead>
-                  <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
-                    <th className={cell}>Member</th>
-                    <th className={cell}>Login</th>
-                    {viewer.isAdmin && <th className={cell}>Runner</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-edge)]">
-                  {unfinished.map((u) => (
-                    <tr key={u.id} className={u.active ? "" : "opacity-50"}>
-                      <td className={cell}>
-                        <span className="font-medium text-white">{u.member}</span>
-                      </td>
-                      <td className={cell}>
-                        <span className="break-all text-[var(--color-fg)]">{u.email}</span>
-                        {!u.active && (
-                          <span className="mt-1 flex">
-                            <Status tone="neutral">Disabled</Status>
-                          </span>
-                        )}
-                      </td>
-                      {viewer.isAdmin && (
-                        <td className={cell}>
-                          <RunnerSelect
-                            key={u.assigneeId}
-                            siteKey={siteKey}
-                            accountId={u.id}
-                            current={u.assigneeId}
-                            runners={runnerOptions}
-                            names={names}
-                          />
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <LoginTable
+              siteKey={siteKey}
+              rows={unfinished}
+              runners={viewer.isAdmin ? runnerOptions : null}
+              names={names}
+            />
           </section>
+        )}
+
+        {/* --- raffle-only logins --- */}
+        {/* Under the logins still to be finished, and quieter: none of these is waiting on
+            anyone. A raffle-only login is an email and a password a member added just to be
+            entered in raffles, which the Shikari export enters as account-only Draw tasks.
+            Like the unfinished ones it is on no roster, both being built from profiles, so
+            this is where to see whose they are -- and, for a full admin, to move them.
+            Folded: it is reference, not a to-do. */}
+        {raffleLogins.length > 0 && (
+          <details className={`${PANEL} mt-4 p-4`}>
+            <summary className="cursor-pointer text-sm text-[var(--color-fg)]">
+              <strong className="font-semibold">
+                {count(raffleLogins.length)} {style.label} raffle-only{" "}
+                {plural(raffleLogins.length, "login")}.
+              </strong>{" "}
+              <span className="text-[var(--color-muted)]">
+                Entered in the raffles their owners pick, as account-only tasks in the Shikari
+                export, and never run for products. With no profile, they aren&rsquo;t on the
+                roster.
+              </span>
+            </summary>
+            {viewer.isAdmin && raffleLogins.length > 1 && (
+              <div className="mt-3">
+                <MoveAll
+                  siteKey={siteKey}
+                  accountIds={raffleLogins.map((u) => u.id)}
+                  runners={runnerOptions}
+                  noun="raffle-only logins"
+                />
+              </div>
+            )}
+            <LoginTable
+              siteKey={siteKey}
+              rows={raffleLogins}
+              runners={viewer.isAdmin ? runnerOptions : null}
+              names={names}
+            />
+          </details>
         )}
 
         {/* --- search and active/inactive filter --- */}
@@ -1050,6 +1060,67 @@ export default async function AdminProfilesPage({
  * Switching keeps the retailer and the search and drops the open member: someone in one
  * runner's share need not be in the next one's.
  */
+/**
+ * Logins with no profile behind them -- still to be finished, or raffle-only -- a row each:
+ * whose, which address, whether it's switched on, and for a full admin, which runner holds it.
+ * Scrolls past a dozen or so rather than pushing the roster off the page.
+ */
+function LoginTable({
+  siteKey,
+  rows,
+  runners,
+  names,
+}: {
+  siteKey: string;
+  rows: AdminUnfinishedLoginRow[];
+  /** Who a full admin can move them to, or null for anyone else: no Runner column. */
+  runners: RunnerOption[] | null;
+  names: Record<string, string>;
+}) {
+  return (
+    <div className={`${PANEL} mt-3 max-h-72 overflow-auto`}>
+      <table className="w-full min-w-[28rem] text-sm">
+        <thead>
+          <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)]`}>
+            <th className={cell}>Member</th>
+            <th className={cell}>Login</th>
+            {runners && <th className={cell}>Runner</th>}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--color-edge)]">
+          {rows.map((u) => (
+            <tr key={u.id} className={u.active ? "" : "opacity-50"}>
+              <td className={cell}>
+                <span className="font-medium text-white">{u.member}</span>
+              </td>
+              <td className={cell}>
+                <span className="break-all text-[var(--color-fg)]">{u.email}</span>
+                {!u.active && (
+                  <span className="mt-1 flex">
+                    <Status tone="neutral">Disabled</Status>
+                  </span>
+                )}
+              </td>
+              {runners && (
+                <td className={cell}>
+                  <RunnerSelect
+                    key={u.assigneeId}
+                    siteKey={siteKey}
+                    accountId={u.id}
+                    current={u.assigneeId}
+                    runners={runners}
+                    names={names}
+                  />
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function RunnerTabs({
   tabs,
   active,

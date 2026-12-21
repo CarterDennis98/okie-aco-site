@@ -213,7 +213,9 @@ describe("raffle groups", () => {
       ],
       removed: [],
       missingProfile: [],
+      missingLogin: [],
       template: "built-in",
+      loginTemplate: null,
     });
     // Nothing else moved: the checkout tasks and watchdogs are as they were.
     expect(report.checkout.unchanged).toBe(3);
@@ -447,7 +449,9 @@ describe("raffle groups", () => {
       groups: [],
       removed: [],
       missingProfile: [],
+      missingLogin: [],
       template: null,
+      loginTemplate: null,
     });
   });
 

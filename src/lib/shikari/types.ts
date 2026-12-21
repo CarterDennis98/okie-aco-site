@@ -80,6 +80,37 @@ export type DesiredProfile = {
 };
 
 /**
+ * A RAFFLE-ONLY login (VaultAccount.raffleOnly), as an instance should enter it: a Target
+ * account a member added to be entered in raffles and nothing else -- no address, no card, never
+ * a checkout. Shikari enters it with an account-only Draw task: the login, its mailbox and the
+ * raffle's TCIN, and no profile. Carries secrets -- never logged.
+ */
+export type DesiredRaffleLogin = {
+  /** The vault account's id. */
+  key: string;
+  ownerId: string;
+  ownerName: string;
+  /** The Target login -- and all there is to name it by in the review. */
+  email: string;
+  /** The Target password. Null when none is on file: a login already in the backup keeps its own. */
+  password: string | null;
+  mailbox: ShikariMailbox | null;
+  /** The raffles it's entered in, by TCIN, in DesiredInstance.raffles order. */
+  raffles: string[];
+};
+
+/**
+ * One raffle-only login the site holds, on any runner, and why it isn't here (null: it is) --
+ * KnownProfile's counterpart. What tells an account-only entry of ours from one the export
+ * never made, like the TEST group's, which sign in with full profiles' logins.
+ */
+export type KnownLogin = {
+  email: string;
+  why: AbsentReason | null;
+  instance?: number;
+};
+
+/**
  * A raffle on Target Products: a drawing Target runs for one product, which Shikari enters
  * with a Draw task per profile. Every raffle the site lists, open or closed -- a raffle's group
  * stays in the backups until it's deleted from the site (see Raffle in schema.prisma).
@@ -163,6 +194,10 @@ export type DesiredInstance = {
   products: CatalogProduct[];
   /** Every raffle on the site, oldest first. */
   raffles: DesiredRaffle[];
+  /** This instance's raffle-only logins, each with the raffles it's entered in. */
+  raffleLogins: DesiredRaffleLogin[];
+  /** Every raffle-only login the site holds, on any runner. See KnownLogin. */
+  knownLogins: KnownLogin[];
   /**
    * The Miscellaneous line here: whether this instance runs it -- its products then come in
    * `products`, flagged, and its picks in each profile's `skus` -- and how many of the
@@ -189,7 +224,10 @@ export type Sections = {
    * or changes the card, an address or the login of, or with an unconfirmed change.
    */
   wipes: boolean;
-  /** A "Target Raffle <SKU>" task group per raffle: a Draw task per profile entered. */
+  /**
+   * A "Target Raffle <SKU>" task group per raffle: a Draw task per profile entered, and an
+   * account-only one per raffle-only login entered.
+   */
   raffles: boolean;
 };
 
@@ -273,7 +311,10 @@ export type RaffleGroupReport = {
   created: boolean;
   /** The name it had, when it was found under another -- "Target - Raffle", set up by hand. */
   renamedFrom: string | null;
-  /** Profiles given an entry task -- always one set to enter the drawing. */
+  /**
+   * Profiles given an entry task -- always one set to enter the drawing. A raffle-only login's
+   * is named by its email, "(raffle only)" after it, here and in every list below.
+   */
   added: string[];
   /** Profiles whose entry task came out: no longer entered, gone, or a second copy. */
   removed: string[];
@@ -311,8 +352,15 @@ export type RaffleReport = {
   removed: { name: string; why: string; tasks: number }[];
   /** Profiles entered in a raffle with no Shikari profile to attach an entry to. */
   missingProfile: string[];
+  /** Raffle-only logins entered in a raffle that got no entry, each with why. */
+  missingLogin: string[];
   /** Where the new entry tasks' shape came from: a Draw task in the backup, or built in. */
   template: "copied" | "built-in" | null;
+  /**
+   * Where new account-only entries' shape came from: an account-only Draw task in the backup,
+   * or -- with none to copy -- a profile's entry, less its profile.
+   */
+  loginTemplate: "copied" | "profile" | null;
 };
 
 /** The watchdogs of one task group the export builds. */
@@ -347,11 +395,12 @@ export type BuildReport = {
     kept: { group: string; count: number; why: string }[];
   };
   accounts: {
+    /** By email, as the vault has it; a raffle-only login's with "(raffle only)" after it. */
     added: string[];
     updated: string[];
     unchanged: number;
     noPassword: string[];
-    /** Target logins taken out: no profile left in the backup to use them. */
+    /** Target logins taken out: no profile or task left in the backup to use them. */
     removed: number;
   };
   imap: {

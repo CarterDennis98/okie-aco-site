@@ -11,7 +11,13 @@ import { isExpired, maskedLabel } from "@/lib/vault/card";
 import { providerForEmail } from "@/lib/vault/email-providers";
 import { OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { normalizePhone } from "@/lib/vault/profile-input";
-import { siteRequiresPhone, siteStoresCardCvv, siteStyle, siteUsesProfiles } from "@/lib/sites";
+import {
+  siteRequiresPhone,
+  siteStoresCardCvv,
+  siteStyle,
+  siteTakesRaffleLogins,
+  siteUsesProfiles,
+} from "@/lib/sites";
 import { EMAIL_BUCKET } from "@/lib/vault/pending-filter";
 import {
   isProfileFilterActive,
@@ -630,6 +636,9 @@ export type AdminUnfinishedLoginRow = {
  * this is the one place a runner can see who still has to finish, and where a full admin
  * can move one to another runner before it is finished.
  *
+ * Not a RAFFLE-ONLY login (Target's), which has no profile behind it either but is finished
+ * as it is: those are getRaffleLoginsForAdmin's.
+ *
  * Always empty on a login-only retailer, where every row is a login and its own table
  * already lists them. Within `scope`, like every read on the profiles page.
  */
@@ -637,10 +646,36 @@ export async function getUnfinishedLoginsForAdmin(
   siteKey: string,
   scope?: VaultScope,
 ): Promise<AdminUnfinishedLoginRow[]> {
+  return profileLessLogins(siteKey, scope, false);
+}
+
+/**
+ * A retailer's RAFFLE-ONLY logins (VaultAccount.raffleOnly): an email and a password a member
+ * added to be entered in its raffles, and nothing else. Target's, which the Shikari export
+ * enters as account-only Draw tasks.
+ *
+ * Like the logins still to be finished, on no roster and in no profile table, both being built
+ * from profiles, so this is where a runner sees whose they are and a full admin moves one to
+ * another runner. Same row shape. Empty on any retailer without raffles, and within `scope`.
+ */
+export async function getRaffleLoginsForAdmin(
+  siteKey: string,
+  scope?: VaultScope,
+): Promise<AdminUnfinishedLoginRow[]> {
+  if (!siteTakesRaffleLogins(siteKey)) return [];
+  return profileLessLogins(siteKey, scope, true);
+}
+
+/** Logins with no profile behind them on a retailer that takes profiles, of one kind or the other. */
+async function profileLessLogins(
+  siteKey: string,
+  scope: VaultScope | undefined,
+  raffleOnly: boolean,
+): Promise<AdminUnfinishedLoginRow[]> {
   if (!siteUsesProfiles(siteKey)) return [];
 
   const accounts = await prisma.vaultAccount.findMany({
-    where: { AND: [accountsIn(scope), { siteKey, profiles: { none: {} } }] },
+    where: { AND: [accountsIn(scope), { siteKey, raffleOnly, profiles: { none: {} } }] },
     select: {
       id: true,
       discordUserId: true,
@@ -1186,7 +1221,8 @@ export async function getPendingChanges(
  * Sites that actually hold something, so the picker only offers real choices.
  *
  * Counts PROFILES, plus every LOGIN with no profile behind it: on a login-only retailer
- * that is all of its rows, and on any other it is a login waiting to be finished. Reading
+ * that is all of its rows, and on any other it is a login waiting to be finished, or a
+ * raffle-only one (Target's), which the page lists under the export row too. Reading
  * profiles alone would leave a retailer holding only logins out of the picker entirely --
  * Costco, the day it took full profiles, when every row it had was a login -- and a
  * retailer with no picker entry has no export button and no list of who still has to

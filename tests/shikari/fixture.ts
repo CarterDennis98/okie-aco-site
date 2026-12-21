@@ -171,6 +171,8 @@ export function desiredInstance(
         : []),
     ],
     raffles: [],
+    raffleLogins: [],
+    knownLogins: [],
     misc: { runs: runsLine, picked: profiles.filter((p) => p.skus.includes(SKU_M)).length },
   };
 }
@@ -829,6 +831,85 @@ export function withRaffleGroup(
 }
 
 /** The vault's view of "alice - 6", parked in "Target - Secondary" in the main instance. */
+/**
+ * A fixture on Shikari 5eb2eec8afde, whose Draw tasks can enter with a login alone
+ * (task.account_id, never beside a profile -- Shikari's CHECK, copied), holding the operator's
+ * own test of it as the 2026-12-20 backup has it: "TEST - Account Only Raffle", with an
+ * account-only entry of Product R signing in with alice - 1's login -- a full profile's -- with
+ * `"send_entry_webhook": false`, the mailbox alice reads and a Resi browser.
+ *
+ * And for each address in `logins`, an account-only entry of `sku` in `group` -- the raffle's
+ * own group by default, as an earlier export leaves a raffle-only login's -- signing in with
+ * that address's login, which is made (password "old-pass") unless the fixture has it. `state`
+ * is theirs: "{}" for entries Shikari has never run.
+ */
+export function withAccountEntries(
+  fixture: () => Promise<{ db: ShikariDb }>,
+  {
+    logins = [],
+    group = `Target Raffle ${SKU_R}`,
+    sku = SKU_R,
+    state = "{}",
+    test = true,
+  }: {
+    logins?: string[];
+    group?: string;
+    sku?: string;
+    state?: string;
+    /** Whether to add the TEST group too. */
+    test?: boolean;
+  } = {},
+): () => Promise<{ db: ShikariDb; bytes: Uint8Array }> {
+  return async () => {
+    const { db } = await fixture();
+    db.run(
+      `ALTER TABLE task ADD COLUMN account_id INTEGER REFERENCES account (id) ON DELETE SET NULL
+         CHECK (profile_id IS NULL OR account_id IS NULL)`,
+    );
+    db.run("UPDATE alembic_version SET version_num = '5eb2eec8afde'");
+    const groupId = (name: string) =>
+      db.get<{ id: number }>("SELECT id FROM task_group WHERE name = ?", [name])?.id ??
+      db.insert(
+        `INSERT INTO task_group (created_at, name, color, order_index)
+         VALUES (?, ?, '#F09300', (SELECT MAX(order_index) + 1 FROM task_group))`,
+        [T0, name],
+      );
+    const accountFor = (email: string) =>
+      db.get<{ id: number }>("SELECT id FROM account WHERE username = ? AND website_id = 5", [
+        email,
+      ])?.id ??
+      db.insert(
+        "INSERT INTO account (created_at, username, password, website_id, generic_data, session_data) VALUES (?, ?, 'old-pass', 5, '{}', '{}')",
+        [T0, email],
+      );
+    let place = 0;
+    const entry = (groupId: number, accountId: number, taskState: string) => {
+      const jar = db.insert("INSERT INTO cookie_jar (created_at, cookies) VALUES (?, '[]')", [T0]);
+      const browser = db.insert(
+        "INSERT INTO browser (created_at, proxy_group_id, proxy_id, fingerprint_name, cookie_jar_id) VALUES (?, 1, 5, 'macOS-Chrome-d1.json', ?)",
+        [T0, jar],
+      );
+      const task = db.insert(
+        `INSERT INTO task (created_at, task_group_id, running, preloaded, type, website_id, profile_id,
+                           account_id, generic_data, browser_id, imap_account_id, flow_key, options,
+                           state, target_kind, order_index)
+         VALUES (?, ?, 0, 0, 'Draw', 5, NULL, ?, '{}', ?, 1, 'draw',
+                 '{"login_method": "password", "send_entry_webhook": false}', ?, 'drawing_entry', ?)`,
+        [T0, groupId, accountId, browser, taskState, place],
+      );
+      db.run(
+        "INSERT INTO target_product (created_at, task_id, target_method, target_data, qty, miscellaneous_data) VALUES (?, ?, 'drawing_entry', ?, NULL, '{}')",
+        [T0, task, sku],
+      );
+      place += 1;
+      return task;
+    };
+    if (test) entry(groupId("TEST - Account Only Raffle"), accountFor("alice1@example.com"), "{}");
+    for (const email of logins) entry(groupId(group), accountFor(email), state);
+    return { db, bytes: db.bytes() };
+  };
+}
+
 export function aliceSix(): DesiredProfile {
   return {
     ...vaultProfiles()[0],

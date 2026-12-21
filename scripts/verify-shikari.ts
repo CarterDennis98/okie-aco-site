@@ -67,6 +67,7 @@ import {
   findGroup,
   groupsToClear,
   isCheckout,
+  isRaffleGroupName,
   isTargetGroupName,
   isWatchdog,
   raffleGroupName,
@@ -82,6 +83,7 @@ import type {
   BuildReport,
   DesiredInstance,
   DesiredProfile,
+  DesiredRaffleLogin,
   ShikariAddress,
   TaskSettings,
 } from "../src/lib/shikari/types";
@@ -119,12 +121,14 @@ const CHECKING = "drawing_status";
  * from the columns themselves, not with the builder's own test. An ENTRY enters a drawing or
  * checks on one, by its task and by every product row it has, outside the wins group; anything
  * else is a WIN's checkout, the operator's, which no export may change. `fresh` is one Shikari
- * hasn't started: nothing in its state yet.
+ * hasn't started: nothing in its state yet. An ACCOUNT-ONLY one (Shikari 5eb2eec8afde) has no
+ * profile: `login` is the address it signs in with, "" on a profile's.
  */
 function drawTasks(db: ShikariDb) {
   const s = readSnapshot(db);
   const wins = findGroup(s.taskGroups, WINS_GROUP)?.id ?? null;
   const email = new Map(s.profiles.map((p) => [p.id, lower(p.email)]));
+  const username = new Map(s.accounts.map((a) => [a.id, lower(a.username)]));
   const group = new Map(s.taskGroups.map((g) => [g.id, g.name]));
   return s.tasks
     .filter(
@@ -139,6 +143,9 @@ function drawTasks(db: ShikariDb) {
         id: t.id,
         profileId: t.profileId,
         email: email.get(t.profileId ?? -1) ?? "",
+        accountId: t.profileId === null ? t.accountId : null,
+        login: t.profileId === null ? (username.get(t.accountId ?? -1) ?? "") : "",
+        imapId: t.imapId,
         group: t.groupId === null ? null : (group.get(t.groupId) ?? null),
         kind: lower(t.targetKind),
         products,
@@ -157,6 +164,67 @@ function winRows(db: ShikariDb, ids: number[]): string {
     rows(db, `SELECT * FROM task WHERE id IN (${list}) ORDER BY id`),
     rows(db, `SELECT * FROM target_product WHERE task_id IN (${list}) ORDER BY id`),
   ].join("\n");
+}
+
+/**
+ * The raffle-only logins an earlier export entered, read back: each account-only entry in a
+ * raffle's own group (never the wins group) signing in with a login no Target-group profile
+ * has. Those signing in with a profile's login -- the operator's own tests, like "TEST -
+ * Account Only Raffle"'s -- are theirs, and not read back. Whose a login is the backup doesn't
+ * say: it's taken for the member whose entry comes just before it in its group, as the export
+ * puts each member's logins after their profiles, or just after it, for one at the top.
+ */
+function raffleLoginsFromBackup(
+  db: ShikariDb,
+  s: ShikariSnapshot,
+  profiles: DesiredProfile[],
+): DesiredRaffleLogin[] {
+  if (!s.taskAccounts) return [];
+  const profileEmails = new Set(
+    s.profiles
+      .filter((p) => isTargetGroupName(s.profileGroups.find((g) => g.id === p.groupId)?.name))
+      .map((p) => lower(p.email)),
+  );
+  const ownerOf = new Map(profiles.map((d) => [lower(d.email), d]));
+  const imap = new Map(s.imap.map((m) => [m.id, m]));
+  const accounts = new Map(s.accounts.map((a) => [a.id, a]));
+  const draws = new Map(drawTasks(db).map((t) => [t.id, t]));
+  const found = new Map<string, DesiredRaffleLogin>();
+  for (const g of s.taskGroups) {
+    if (!isRaffleGroupName(g.name) || findGroup([g], WINS_GROUP)) continue;
+    const listed = db
+      .values(
+        `SELECT id FROM task WHERE task_group_id = ? ORDER BY ${s.taskOrder ? "order_index, " : ""}id`,
+        [g.id],
+      )
+      .map(([id]) => draws.get(Number(id)))
+      .filter((t) => t !== undefined && t.entry);
+    listed.forEach((t, i) => {
+      if (!t?.login || profileEmails.has(t.login)) return;
+      const near = [...listed.slice(0, i).reverse(), ...listed.slice(i + 1)];
+      const owner = near.map((n) => ownerOf.get(n?.email ?? "")).find(Boolean);
+      const box = t.imapId === null ? undefined : imap.get(t.imapId);
+      const login = found.get(t.login) ?? {
+        key: `backup-login-${t.accountId}`,
+        ownerId: owner?.ownerId ?? `login ${t.login}`,
+        ownerName: owner?.ownerName ?? t.login,
+        email: accounts.get(t.accountId ?? -1)?.username ?? t.login,
+        password: accounts.get(t.accountId ?? -1)?.password ?? null,
+        mailbox: box
+          ? {
+              server: box.server,
+              port: box.port ?? 993,
+              username: box.username,
+              password: box.password,
+            }
+          : null,
+        raffles: [],
+      };
+      login.raffles = [...new Set([...login.raffles, ...t.products.map((x) => x.data)])];
+      found.set(t.login, login);
+    });
+  }
+  return [...found.values()];
 }
 
 /**
@@ -269,8 +337,11 @@ function desiredFromBackup(
       pending: null,
     });
   }
+  const raffleLogins = raffleLoginsFromBackup(db, s, profiles);
   const skus = [...new Set(profiles.flatMap((p) => p.skus))];
-  const raffles = [...new Set(profiles.flatMap((p) => p.raffles))];
+  const raffles = [
+    ...new Set([...profiles.flatMap((p) => p.raffles), ...raffleLogins.flatMap((l) => l.raffles)]),
+  ];
   const wanted = new Set(profiles.map((p) => p.key));
   return {
     position: 1,
@@ -292,6 +363,8 @@ function desiredFromBackup(
       maxQty: null,
     })),
     raffles: raffles.map((sku) => ({ sku, name: `raffle ${sku}` })),
+    raffleLogins,
+    knownLogins: raffleLogins.map((l) => ({ email: l.email, why: null })),
     misc: {
       runs: runsLine,
       picked: profiles.filter((d) => {
@@ -418,6 +491,10 @@ function describe(report: BuildReport) {
   }
   if (report.raffles.template)
     console.log(`  raffle entries' template: ${report.raffles.template}`);
+  if (report.raffles.loginTemplate)
+    console.log(`  raffle-only entries' template: ${report.raffles.loginTemplate}`);
+  if (report.raffles.missingLogin.length > 0)
+    console.log(`  raffle-only logins given no entry: ${report.raffles.missingLogin.length}`);
   for (const warning of report.warnings) console.log(`  warning: ${warning}`);
 }
 
@@ -494,10 +571,18 @@ function checkFile(
       })
       .map((p) => lower(p.email)),
   );
+  // A raffle-only login has no profile: what uses it is the account-only entry signing in.
+  const signedInWith = new Set(s.tasks.map((t) => t.accountId).filter((id) => id !== null));
   const strayLogins = s.accounts.filter(
-    (a) => a.websiteId === s.targetWebsiteId && !remaining.has(lower(a.username)),
+    (a) =>
+      a.websiteId === s.targetWebsiteId &&
+      !remaining.has(lower(a.username)) &&
+      !signedInWith.has(a.id),
   );
-  check(strayLogins.length === 0, "no Target login without a Target profile to use it");
+  check(
+    strayLogins.length === 0,
+    "no Target login without a Target profile or an account-only entry to use it",
+  );
   const twins = inTarget.filter(
     (p) =>
       s.accounts.filter(
@@ -587,7 +672,10 @@ function checkFile(
 
   // In order, as Shikari lists the group -- by each task's place, or by id before tasks had
   // one: the watchdogs at the top, then each member's checkout tasks together.
-  const ownerOf = new Map(desired.profiles.map((d) => [lower(d.email), d.ownerId]));
+  const ownerOf = new Map([
+    ...desired.profiles.map((d) => [lower(d.email), d.ownerId] as const),
+    ...desired.raffleLogins.map((l) => [lower(l.email), l.ownerId] as const),
+  ]);
   const emailOf = new Map(s.profiles.map((p) => [p.id, lower(p.email)]));
   for (const [name, taskGroup] of [
     [TARGET_GROUP, findGroup(s.taskGroups, TARGET_GROUP)],
@@ -658,6 +746,21 @@ function checkFile(
     JSON.stringify([...want].sort()) === JSON.stringify([...have].sort()),
     `one entry per desired profile per raffle, in its group, on its TCIN (${want.length}; ${won.size} more won, and are checkouts)`,
   );
+  // And one account-only entry per raffle-only login per raffle, the same way -- on a Shikari
+  // that can enter with a login alone. (Every login here has a password to sign in with.)
+  const loginEmails = new Set(desired.raffleLogins.map((l) => lower(l.email)));
+  const loginEntries = drawTasks(db).filter((t) => t.entry && loginEmails.has(t.login));
+  const wantLogins = (s.taskAccounts ? desired.raffleLogins : []).flatMap((l) =>
+    l.raffles.map((sku) => `${lower(l.email)}|${raffleGroupName(sku)}|${sku}:null`),
+  );
+  const haveLogins = loginEntries.map(
+    (t) => `${t.login}|${t.group}|${t.products.map((x) => `${x.data}:${x.qty}`).join(",")}`,
+  );
+  check(
+    JSON.stringify([...wantLogins].sort()) === JSON.stringify([...haveLogins].sort()),
+    `one account-only entry per raffle-only login per raffle, in its group, on its TCIN (${wantLogins.length})`,
+  );
+  entries.push(...loginEntries);
   const fresh = entries.filter((t) => t.fresh).length;
   check(
     entries.every((t) => {
@@ -670,10 +773,15 @@ function checkFile(
     const name = raffleGroupName(raffle.sku);
     const group = findGroup(s.taskGroups, name);
     if (!group) continue;
+    // Who each entry is: its profile's address, or the login an account-only one signs in with.
+    const who = s.taskAccounts
+      ? "COALESCE(p.email, (SELECT a.username FROM account a WHERE a.id = t.account_id))"
+      : "p.email";
     const listed = db
       .values(
-        `SELECT p.email FROM task t JOIN profile p ON p.id = t.profile_id
-          WHERE t.task_group_id = ? ORDER BY ${s.taskOrder ? "t.order_index, " : ""}t.id`,
+        `SELECT ${who} FROM task t LEFT JOIN profile p ON p.id = t.profile_id
+          WHERE t.task_group_id = ? AND ${who} IS NOT NULL
+          ORDER BY ${s.taskOrder ? "t.order_index, " : ""}t.id`,
         [group.id],
       )
       .map(([email]) => ownerOf.get(lower(String(email))) ?? "?");
@@ -773,7 +881,8 @@ async function main() {
   );
   // The entries the backup has, by task id: what the round trip must keep, task for task. What
   // each one does -- enter, or check -- is the export's to set, and checked on every file.
-  const ENTRY_ROWS = `SELECT t.id, t.profile_id, t.browser_id, t.state, t.generic_data, t.options
+  const ENTRY_ROWS = `SELECT t.id, t.profile_id, ${snapshot.taskAccounts ? "t.account_id, " : ""}t.browser_id,
+            t.state, t.generic_data, t.options
        FROM task t WHERE (lower(t.type) = 'draw' OR lower(t.flow_key) = 'draw') AND t.website_id = ?
       ORDER BY t.id`;
   const entriesBefore = rows(original.db, ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]);
@@ -891,7 +1000,7 @@ async function main() {
   );
   check(
     rows(trip.open.db, ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]) === entriesBefore,
-    "every raffle entry kept: same task, profile, browser, state and options",
+    "every raffle entry kept: same task, profile or login, browser, state and options",
   );
   // An entry Shikari has run and that still says "enter", in either place, is switched over --
   // and only those are: one already checking, task and product row, isn't touched.
@@ -965,6 +1074,26 @@ async function main() {
   // Where it has an entry to take out: a win's checkout stays where the operator put it.
   const withdrewFrom = withdrawn ? entersIn(withdrawn) : [];
   if (withdrawn) withdrawn.raffles = [];
+  // A raffle-only login of the first member's, entered in a raffle the backup already has.
+  const RAFFLE_LOGIN = "verify-raffle-only@example.invalid";
+  const loginRaffle = edited.raffles[0];
+  if (first && loginRaffle) {
+    edited.raffleLogins.push({
+      key: "verify-raffle-only",
+      ownerId: first.ownerId,
+      ownerName: first.ownerName,
+      email: RAFFLE_LOGIN,
+      password: "x",
+      mailbox: {
+        server: "imap.example.invalid",
+        port: 993,
+        username: "verify-raffle@example.invalid",
+        password: "x",
+      },
+      raffles: [loginRaffle.sku],
+    });
+    edited.knownLogins.push({ email: RAFFLE_LOGIN, why: null });
+  }
   const NEW_RAFFLE = "96100000";
   edited.raffles.push({ sku: NEW_RAFFLE, name: "Synthetic raffle" });
   const newEntrants = edited.profiles.slice(5, 10);
@@ -1051,6 +1180,35 @@ async function main() {
     !first || first.raffles.every((sku) => raffleLine(sku)?.added.includes("verify-new - 1")),
     "the new member entered where the profile it copies is",
   );
+  if (first && loginRaffle) {
+    const label = `${RAFFLE_LOGIN} (raffle only)`;
+    if (snapshot.taskAccounts) {
+      const task = drop.open.db.get<{ profile_id: number | null; box: string | null }>(
+        `SELECT t.profile_id, m.username AS box FROM task t JOIN account a ON a.id = t.account_id
+           LEFT JOIN imap_account m ON m.id = t.imap_account_id
+          WHERE a.username = ? AND a.website_id = ?`,
+        [RAFFLE_LOGIN, snapshot.targetWebsiteId],
+      );
+      check(
+        raffleLine(loginRaffle.sku)?.added.includes(label) === true &&
+          task?.profile_id === null &&
+          task.box === "verify-raffle@example.invalid",
+        "a raffle-only login entered with an account-only entry, reading its mailbox",
+      );
+      check(drop.report.accounts.added.includes(label), "and a login made for it to sign in with");
+      // Shaped like the backup's own account-only entries, where it has any to copy.
+      const shape = drawsBefore.some((t) => t.login !== "") ? "copied" : "profile";
+      check(
+        drop.report.raffles.loginTemplate === shape,
+        `its entry shaped ${shape === "copied" ? "like the backup's own account-only entries" : "like a profile's"} (${drop.report.raffles.loginTemplate})`,
+      );
+    } else {
+      check(
+        drop.report.raffles.missingLogin.some((l) => l.startsWith(`${RAFFLE_LOGIN} (this Shikari`)),
+        "a raffle-only login given no entry: this Shikari can't enter with a login alone",
+      );
+    }
+  }
   check(
     !moved ||
       !drop.open.db.get("SELECT 1 FROM account WHERE website_id = ? AND lower(username) = ?", [
@@ -1148,11 +1306,12 @@ async function main() {
       a.groupsRemoved.profile.length + a.groupsRemoved.task.length === 0,
     "nothing left to clean up",
   );
+  // Kept: the drop's new wipes, and any the backup held that Shikari hadn't run yet either.
   check(
     a.wipes.added.length === 0 &&
       a.wipes.removed === 0 &&
       a.wipes.kept.map((line) => line.name).join("|") ===
-        drop.report.wipes.added.map((line) => line.name).join("|"),
+        [...drop.report.wipes.kept, ...drop.report.wipes.added].map((line) => line.name).join("|"),
     `the drop's wipes, not run yet, kept as they were (${a.wipes.kept.length})`,
   );
   const aMisc = a.misc

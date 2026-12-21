@@ -321,6 +321,23 @@ export type SiteStyle = {
   accountAdvice?: string;
 
   /**
+   * Whether a member can add RAFFLE-ONLY logins here: an email and a password, entered in this
+   * retailer's raffles and nothing else -- no address, no card, never run for a product.
+   *
+   * Target, since Shikari learned to enter a drawing with an account alone (2026-12-20). Its
+   * members still enter their full profiles as before; a raffle-only login is one more entry
+   * beside them that didn't cost a card and an address to set up. Stored as a login with no
+   * profile (VaultAccount.raffleOnly), offered on the raffle sign-up next to the profiles, and
+   * entered by the Shikari export with an account-only Draw task.
+   *
+   * Only on a retailer with raffles, profiles and passwords: a raffle is entered by signing in,
+   * and on a login-only retailer every login is already "only" a login. A test pins it.
+   *
+   * Unset: no raffle-only logins.
+   */
+  raffleOnlyLogins?: boolean;
+
+  /**
    * Which of this retailer's CANCELLATIONS flag a profile, by the policy it gave -- set where
    * only some should. Lowercase.
    *
@@ -355,6 +372,9 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
     // Only these of its after-checkout cancels flag a profile; a Quantity Limit one just means
     // the member hit their own checkout limit. See flaggedCancellations.
     flaggedCancellations: ["item demand", "reseller"],
+    // Its raffles take a login alone too: an email and a password, entered and never run for a
+    // product. See raffleOnlyLogins.
+    raffleOnlyLogins: true,
   },
   walmart: {
     label: "Walmart",
@@ -708,6 +728,15 @@ export function siteHiddenGroup(
  */
 export function siteUsesMakebot(site: string | null | undefined): boolean {
   return siteStyle(site).makebot === true;
+}
+
+/**
+ * Whether members can add raffle-only logins here. Read by the profiles page, which offers them,
+ * by the login actions, which a crafted POST has to get past, and by the raffle sign-up. See
+ * `raffleOnlyLogins`.
+ */
+export function siteTakesRaffleLogins(site: string | null | undefined): boolean {
+  return siteStyle(site).raffleOnlyLogins === true;
 }
 
 /** How many profiles may share one login here: one, unless the retailer says more. See `profilesPerAccount`. */

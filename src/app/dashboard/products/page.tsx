@@ -15,7 +15,12 @@ import {
   getSetDetails,
   getSetOrder,
 } from "@/db/queries/products";
-import { getMemberRaffleEntries, getRaffleCounts, getRaffles } from "@/db/queries/raffles";
+import {
+  getMemberRaffleEntries,
+  getMemberRaffleLogins,
+  getRaffleCounts,
+  getRaffles,
+} from "@/db/queries/raffles";
 import { requireMember } from "@/lib/auth/guard";
 import { MAX_QTY, STANDARD_QTY } from "@/lib/products/qty";
 import { toRaffleView } from "@/lib/raffles/entries";
@@ -34,7 +39,8 @@ import { toRaffleView } from "@/lib/raffles/entries";
  * profiles each product would run on.
  *
  * Above the products, Live Raffles: Target's drawings, which members enter the same way they
- * switch a product on, and which full admins list there (see LiveRaffles).
+ * switch a product on, and which full admins list there (see LiveRaffles). Only there are a
+ * member's raffle-only profiles offered: the product list is their full profiles alone.
  *
  * Pokémon Center's SKUs have a page of their own beside it (./pokemon-center), one link away
  * in the row at the top.
@@ -61,6 +67,7 @@ export default async function ProductsPage() {
     raffles,
     entries,
     raffleCounts,
+    raffleLogins,
   ] = await Promise.all([
     getCatalog(SITE, { includeRetired: viewer.isAdmin }),
     getMemberChoices(viewer.discordUserId, SITE),
@@ -75,11 +82,23 @@ export default async function ProductsPage() {
     getRaffles(SITE, { includeClosed: true, now }),
     getMemberRaffleEntries(viewer.discordUserId, SITE),
     viewer.isAdmin ? getRaffleCounts(SITE) : Promise.resolve(null),
+    getMemberRaffleLogins(viewer.discordUserId, SITE),
   ]);
   const products = catalog.filter((p) => p.active);
   const retired = catalog.filter((p) => !p.active);
   const sets = [...new Set(catalog.map((p) => p.setName))].sort();
   const running = profiles.filter((p) => p.active).length;
+  // What a raffle entry picks from: the full profiles, then the raffle-only ones by email.
+  const raffleProfiles = [
+    ...profiles,
+    ...raffleLogins.map((login) => ({
+      id: login.id,
+      name: login.email,
+      active: login.active,
+      raffleOnly: true,
+    })),
+  ];
+  const rafflesOnly = running === 0 && raffleLogins.some((login) => login.active);
   // Where Target posts a limit, the product shows it and runs at it when that's below the
   // standard (defaultQtyFor); picking past it is warned about there, beside the qty.
   const qtyNote =
@@ -102,9 +121,18 @@ export default async function ProductsPage() {
 
         {running === 0 ? (
           <p className="mt-4 max-w-2xl rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm text-[var(--color-fg)]">
-            You don&rsquo;t have an active Target profile, so nothing here can run yet.{" "}
+            {/* Raffle-only profiles are entered with a full one switched off -- a win is checked
+                out with the saved details, on or off -- but with none at all, there's nothing
+                to check one out with: only a member who removed their last can be here. */}
+            {!rafflesOnly
+              ? "You don’t have an active Target profile, so nothing here can run yet. "
+              : profiles.length > 0
+                ? "Your raffle-only profiles can be entered in raffles, but a product needs an active full Target profile, so nothing here can run yet. "
+                : "Your raffle-only profiles can be entered in raffles, but without a full Target profile no product here can run, and a win on one couldn’t be checked out. "}
             <Link href="/dashboard/profiles" className="underline underline-offset-2">
-              Add one on your profiles page
+              {rafflesOnly && profiles.length > 0
+                ? "Switch one on, or add one, on your profiles page"
+                : "Add one on your profiles page"}
             </Link>
             .
           </p>
@@ -125,7 +153,7 @@ export default async function ProductsPage() {
 
         <LiveRaffles
           raffles={raffles.map((raffle) => toRaffleView(raffle, now))}
-          profiles={profiles}
+          profiles={raffleProfiles}
           initialEntries={entries}
           admin={viewer.isAdmin}
           counts={raffleCounts}

@@ -11,7 +11,16 @@ import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON } from "@/components/ui/sty
 /** Anything picked for every profile, or for the ones listed: a product pick, a raffle entry. */
 export type ProfilePick = { all: boolean; profileIds: string[] };
 
-export type PickProfile = { id: string; name: string; active: boolean };
+export type PickProfile = {
+  id: string;
+  name: string;
+  active: boolean;
+  /**
+   * A raffle-only profile (Target's): a login with no address or card, named by its email,
+   * which only a raffle entry offers. Never in a product's list.
+   */
+  raffleOnly?: boolean;
+};
 
 export function Switch({
   on,
@@ -76,6 +85,9 @@ export function ProductImage({ src }: { src: string | null }) {
  * "All profiles" or "Only some", and which. It chooses what a pick runs on, so it's dressed as
  * the style guide's filter -- a quiet panel, the chosen one in a neutral fill with a short red
  * underline -- and the profile count is muted beside its name, as a retailer's is.
+ *
+ * A raffle entry's list can hold raffle-only profiles too: ticked like the rest, listed after
+ * the full ones under a "Raffle only" label, since an email alone doesn't say what it is.
  */
 export function ProfileChoice<T extends ProfilePick>({
   productName,
@@ -134,38 +146,53 @@ export function ProfileChoice<T extends ProfilePick>({
         ))}
       </div>
       {!choice.all && (
-        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 motion-safe:animate-reveal">
-          {profiles.map((profile) => {
-            const checked = picked.includes(profile.id);
-            // The last one can't be unticked: no profiles is "off", which is the switch's job.
-            const last = checked && pickedHere.length === 1;
-            return (
-              <li key={profile.id}>
-                <label
-                  title={last ? "Switch it off instead" : undefined}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs text-[var(--color-fg)] sm:min-h-0"
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled || last}
-                    onChange={() =>
-                      onChange({
-                        ...choice,
-                        all: false,
-                        profileIds: checked
-                          ? picked.filter((id) => id !== profile.id)
-                          : [...picked, profile.id],
-                      })
-                    }
-                    className="size-4 accent-[var(--color-brand)]"
-                  />
-                  {profile.name}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="motion-safe:animate-reveal">
+          {[profiles.filter((p) => !p.raffleOnly), profiles.filter((p) => p.raffleOnly)].map(
+            (group, index) =>
+              group.length > 0 && (
+                <div key={index}>
+                  {index === 1 && (
+                    <p className="mt-2 text-xs font-medium text-[var(--color-muted)]">
+                      Raffle only
+                    </p>
+                  )}
+                  <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    {group.map((profile) => {
+                      const checked = picked.includes(profile.id);
+                      // The last one can't be unticked: no profiles is "off", which is the
+                      // switch's job.
+                      const last = checked && pickedHere.length === 1;
+                      return (
+                        <li key={profile.id}>
+                          <label
+                            title={last ? "Switch it off instead" : undefined}
+                            className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs break-all text-[var(--color-fg)] sm:min-h-0"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={disabled || last}
+                              onChange={() =>
+                                onChange({
+                                  ...choice,
+                                  all: false,
+                                  profileIds: checked
+                                    ? picked.filter((id) => id !== profile.id)
+                                    : [...picked, profile.id],
+                                })
+                              }
+                              className="size-4 shrink-0 accent-[var(--color-brand)]"
+                            />
+                            {profile.name}
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ),
+          )}
+        </div>
       )}
     </div>
   );

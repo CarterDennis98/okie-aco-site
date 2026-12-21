@@ -16,6 +16,7 @@ import {
   siteStoresCardCvv,
   siteStoresPassword,
   siteStyle,
+  siteTakesRaffleLogins,
   siteUsesProfiles,
 } from "@/lib/sites";
 import {
@@ -50,6 +51,7 @@ import {
   text,
   validateProfileForm,
 } from "@/lib/vault/profile-input";
+import { promoteRaffleLogin } from "@/lib/vault/raffle-logins";
 import { loginFull } from "@/lib/vault/shared-login";
 
 /**
@@ -396,6 +398,9 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
           },
           select: { id: true, name: true },
         });
+        // A raffle-only login with this email is finished into this profile like any other, and
+        // stops being raffle-only: its raffles are entered with the profile from here on.
+        if (login) await promoteRaffleLogin(tx, account.id, created.id);
 
         // A password typed here is the account's, so it is new for every profile already on it.
         const others = passwordEnc
@@ -1004,7 +1009,8 @@ export async function reorderProfiles(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Retailer logins, on the sites where a login is all we hold
+// Retailer logins, on the sites where a login is all we hold -- and raffle-only logins on a
+// retailer with raffles
 // ---------------------------------------------------------------------------
 
 /** The stored row a login form is editing. Never carries the password ciphertext. */
@@ -1025,43 +1031,68 @@ type ExistingLogin = { id: string; email: string; active: boolean; assigneeId: s
  * there that has no profile behind it -- a Costco login from before Costco took full
  * profiles, which its owner may rather delete than finish. Nothing else is: adding or
  * editing one there would write half a profile, and a toggle would park a row no bot runs.
+ *
+ * Except a RAFFLE-ONLY login, which the form says it is (`raffleOnly`): on a retailer with
+ * raffles a login with no profile is all one of those ever is, so all three actions take it --
+ * and only a login that is one, so this can't edit or park one waiting to be finished. See
+ * VaultAccount.raffleOnly.
  */
 async function loginTarget(
   form: FormData,
   discordUserId: string,
   { unfinished = false }: { unfinished?: boolean } = {},
 ): Promise<
-  { ok: true; siteKey: string; login: ExistingLogin | null } | { ok: false; error: string }
+  | { ok: true; siteKey: string; login: ExistingLogin | null; raffleOnly: boolean }
+  | { ok: false; error: string }
 > {
   const siteKey = text(form, "siteKey");
   if (!isKnownSite(siteKey)) return { ok: false, error: "Unknown retailer." };
   const loginId = text(form, "loginId");
+  const takesProfiles = siteUsesProfiles(siteKey);
+  const raffleOnly = bool(form, "raffleOnly");
+  if (raffleOnly && !siteTakesRaffleLogins(siteKey)) {
+    return { ok: false, error: `${siteStyle(siteKey).label} has no raffles to enter.` };
+  }
   // The mirror of the refusal in `saveProfile`: a retailer we hold full profiles for has
   // a card and an address that a login-only form would leave behind, so an account saved
   // through here would be half a profile with no way to finish it.
-  const takesProfiles = siteUsesProfiles(siteKey);
-  if (takesProfiles && !(unfinished && loginId)) {
+  if (takesProfiles && !raffleOnly && !(unfinished && loginId)) {
     return { ok: false, error: `${siteStyle(siteKey).label} needs a full checkout profile.` };
   }
 
-  if (!loginId) return { ok: true, siteKey, login: null };
+  if (!loginId) return { ok: true, siteKey, login: null, raffleOnly };
 
   // Both predicates, as everywhere else: an id belonging to somebody else reads as
   // missing rather than as a refusal that would confirm it exists. Where the retailer takes
   // profiles, only a login with none behind it -- the one with a profile goes with that
-  // profile, through deleteProfiles.
+  // profile, through deleteProfiles -- and a raffle-only one when the form says so.
   const login = await prisma.vaultAccount.findFirst({
     where: {
       id: loginId,
       discordUserId,
       siteKey,
       ...(takesProfiles ? { profiles: { none: {} } } : {}),
+      ...(raffleOnly ? { raffleOnly: true } : {}),
     },
-    select: { id: true, email: true, active: true, assigneeId: true },
+    select: { id: true, email: true, active: true, assigneeId: true, raffleOnly: true },
   });
   if (!login) return { ok: false, error: "Login not found." };
-  return { ok: true, siteKey, login };
+  // The login's own flag from here on, not the form's: it is what the change is labelled with.
+  return { ok: true, siteKey, login, raffleOnly: login.raffleOnly };
 }
+
+/**
+ * How a login is named in the runner's queue and the change notice: its email, and for a
+ * raffle-only one, that it is -- so whoever loads it knows it goes in raffle groups only.
+ */
+const loginLabel = (email: string, raffleOnly: boolean) =>
+  raffleOnly ? `${email} (raffle only)` : email;
+
+/** Why a member with no full profile on the retailer can't add a raffle-only one. */
+const needsFullProfile = (siteKey: string) => {
+  const label = siteStyle(siteKey).label;
+  return `Add a full ${label} profile first: a raffle-only profile's win is checked out with the address and card from one of your full ${label} profiles.`;
+};
 
 /**
  * Add or update one retailer login.
@@ -1070,6 +1101,9 @@ async function loginTarget(
  * asks for it at checkout the card's security code. No card number, no expiry and no
  * address -- those live in the member's own account at the retailer, which is where the
  * order is placed from. See `usesProfiles` and `storesCardCvv` in sites.ts.
+ *
+ * And a raffle-only login's, on a retailer with raffles: an email and a password, entered in
+ * raffles and nothing else. See VaultAccount.raffleOnly.
  *
  * Both secrets are WRITE-ONLY like every other -- blank on an edit means "leave it
  * alone", and can never mean "clear it", because nothing can read the stored value back
@@ -1081,7 +1115,18 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
 
   const target = await loginTarget(form, viewer.discordUserId);
   if (!target.ok) return target;
-  const { siteKey, login } = target;
+  const { siteKey, login, raffleOnly } = target;
+
+  // A raffle-only login's win is checked out with the address and card of one of the
+  // member's FULL profiles on the retailer, so adding one takes a full profile on file --
+  // switched on or not: it is the saved details that get used. Editing one already added
+  // doesn't, nor does removing their last full profile, which the profiles page warns of.
+  if (raffleOnly && !login) {
+    const full = await prisma.vaultProfile.count({
+      where: { discordUserId: viewer.discordUserId, siteKey },
+    });
+    if (full === 0) return { ok: false, error: needsFullProfile(siteKey) };
+  }
 
   const email = text(form, "email").toLowerCase();
   if (!EMAIL_RE.test(email)) return { ok: false, error: "Enter a valid account email." };
@@ -1118,15 +1163,26 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
     // Their OWN row is not a collision -- an edit that leaves the email alone has to save.
     const taken = await prisma.vaultAccount.findUnique({
       where: { siteKey_email: { siteKey, email } },
-      select: { id: true, discordUserId: true },
+      select: {
+        id: true,
+        discordUserId: true,
+        raffleOnly: true,
+        profiles: { select: { id: true }, take: 1 },
+      },
     });
     if (taken && taken.id !== login?.id) {
+      const label = siteStyle(siteKey).label;
       return {
         ok: false,
         error:
-          taken.discordUserId === viewer.discordUserId
-            ? `You already have a ${siteStyle(siteKey).label} login for that email.`
-            : "That account email is already in use.",
+          taken.discordUserId !== viewer.discordUserId
+            ? "That account email is already in use."
+            : // One Target account is one entry: a profile on it is entered in raffles already.
+              raffleOnly && taken.profiles.length > 0
+              ? `That email is already on one of your ${label} profiles, which is entered in raffles as it is.`
+              : taken.raffleOnly
+                ? "You already have that email as a raffle-only profile."
+                : `You already have a ${label} login for that email.`,
       };
     }
 
@@ -1140,6 +1196,7 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
           // Bound to this entity and field by the AAD, so a ciphertext moved between
           // columns or tables fails to decrypt rather than quietly returning a value.
           cardCvvEnc: cvv ? encrypt(cvv, { entity: "vault_account", field: "card_cvv" }) : null,
+          raffleOnly,
           assigneeId: await defaultAssignee(siteKey, viewer.discordUserId),
         },
         select: { id: true, assigneeId: true },
@@ -1154,7 +1211,7 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
           action: VaultAction.CREATE,
           siteKey,
           assigneeId: created.assigneeId,
-          label: email,
+          label: loginLabel(email, raffleOnly),
         },
         viewer.displayName,
       );
@@ -1192,7 +1249,7 @@ export async function saveLogin(form: FormData): Promise<ActionResult> {
             action: VaultAction.UPDATE,
             siteKey,
             assigneeId: login.assigneeId,
-            label: email,
+            label: loginLabel(email, raffleOnly),
             fields: changed,
           },
           viewer.displayName,
@@ -1233,7 +1290,7 @@ export async function setLoginActive(form: FormData): Promise<ActionResult> {
       action: active ? VaultAction.ACTIVATE : VaultAction.DEACTIVATE,
       siteKey: target.siteKey,
       assigneeId: login.assigneeId,
-      label: login.email,
+      label: loginLabel(login.email, target.raffleOnly),
     },
     viewer.displayName,
   );
@@ -1250,7 +1307,9 @@ export async function setLoginActive(form: FormData): Promise<ActionResult> {
  * building, and the row's own two-step confirm is the whole safeguard.
  *
  * Also how a login waiting to be finished is dropped instead, on a retailer that takes
- * profiles -- see `unfinished` on loginTarget.
+ * profiles -- see `unfinished` on loginTarget -- and how a raffle-only login is removed. Its
+ * raffle entries by name go with it (RaffleEntryAccount cascades), and the next Shikari export
+ * takes its entry tasks out.
  */
 export async function deleteLogin(form: FormData): Promise<ActionResult> {
   const viewer = await requireMember();
@@ -1271,7 +1330,7 @@ export async function deleteLogin(form: FormData): Promise<ActionResult> {
       action: VaultAction.DELETE,
       siteKey: target.siteKey,
       assigneeId: login.assigneeId,
-      label: login.email,
+      label: loginLabel(login.email, target.raffleOnly),
     },
     viewer.displayName,
   );

@@ -593,20 +593,30 @@ function MemberList({
   const chosen = new Set(config.memberIds);
   const countFor = (m: ShikariMember) =>
     config.bot === "main" ? m.main : config.bot === "backup" ? m.backup : m.active;
+  // Their raffle-only logins here: entered in raffles, on the main bot's slots their profiles
+  // leave and then a backup's.
+  const rafflesFor = (m: ShikariMember) =>
+    config.bot === "main"
+      ? m.raffleOnly.main
+      : config.bot === "backup"
+        ? m.raffleOnly.backup
+        : m.raffleOnly.active;
+  const runsHere = (m: ShikariMember) => countFor(m) + rafflesFor(m) > 0;
   // A member with no profiles in this scope runs nothing here -- most members, on a backup,
   // which only gets what is past the main bot's five -- so they aren't listed unless asked
   // for. Their ticks are kept: switching back to "Main" finds them as they were.
-  const inScope = members.filter((m) => countFor(m) > 0);
+  const inScope = members.filter(runsHere);
   const empty = members.length - inScope.length;
   const where = config.bot === "backup" && cap ? `past ${cap}` : "here";
   const none = `no profiles ${where}`;
   const terms = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // Shown on request, the ones not included come after the ones that are, not among them.
-  const shown = [...inScope, ...(showEmpty ? members.filter((m) => countFor(m) === 0) : [])].filter(
+  const shown = [...inScope, ...(showEmpty ? members.filter((m) => !runsHere(m)) : [])].filter(
     (m) => terms.every((t) => `${m.username} ${m.displayName}`.toLowerCase().includes(t)),
   );
   const picked = inScope.filter((m) => chosen.has(m.discordUserId));
   const profiles = picked.reduce((sum, m) => sum + countFor(m), 0);
+  const raffleOnly = picked.reduce((sum, m) => sum + rafflesFor(m), 0);
 
   return (
     <div className="mt-3">
@@ -641,22 +651,25 @@ function MemberList({
         <span className="text-xs text-[var(--color-muted)] tabular-nums">
           {picked.length} of {inScope.length} members · {profiles} profile
           {profiles === 1 ? "" : "s"}
+          {raffleOnly > 0 && ` · ${raffleOnly} raffle-only`}
         </span>
       </div>
       <ul className="mt-2 grid max-h-72 gap-x-4 overflow-y-auto rounded-panel border border-[var(--color-edge)] px-3 py-2 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((member) => {
           const n = countFor(member);
+          const r = rafflesFor(member);
+          const included = n + r > 0;
           // Another instance running the same profiles of this member: the review refuses that,
           // so it is flagged here first.
           const clash =
-            n > 0 &&
+            included &&
             others.find(
               (o) =>
                 o.config.memberIds.includes(member.discordUserId) &&
                 scopesOverlap(o.config.bot, config.bot),
             );
           return (
-            <li key={member.discordUserId} className={n === 0 ? "opacity-60" : undefined}>
+            <li key={member.discordUserId} className={included ? undefined : "opacity-60"}>
               <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm sm:min-h-0 sm:py-1">
                 <input
                   type="checkbox"
@@ -672,19 +685,20 @@ function MemberList({
                 />
                 <span className="min-w-0">
                   <span
-                    className={n === 0 ? "text-[var(--color-muted)] line-through" : "text-white"}
+                    className={included ? "text-white" : "text-[var(--color-muted)] line-through"}
                   >
                     {member.displayName}
                   </span>{" "}
                   {/* The statuses take a line of their own: a dot and a word inline would sit
                       off the name's baseline. */}
-                  {n === 0 ? (
+                  {!included ? (
                     <span className="mt-0.5 block">
                       <Status tone="neutral">Not included — {none}</Status>
                     </span>
                   ) : (
                     <span className="text-xs text-[var(--color-muted)]">
                       {n} profile{n === 1 ? "" : "s"}
+                      {r > 0 && ` · ${r} raffle-only`}
                     </span>
                   )}
                   {clash && chosen.has(member.discordUserId) && (

@@ -708,6 +708,22 @@ model VaultAccount {
   // out in: members with it and members without it are loaded as separate sets.
   hasMembership Boolean @default(false) @map("has_membership")
 
+  // A login entered in RAFFLES and nothing else: an email and a password, with no address or
+  // card behind it and none to come. Members asked for these on 2026-12-20, once Shikari could
+  // enter a Target drawing with an account alone (an account-only "Draw" task): a raffle needs
+  // only the login, and a profile's card and address were the price of every extra entry.
+  //
+  // Only where the retailer has raffles (raffleOnlyLogins in sites.ts) -- Target. Such a login
+  // is offered when a member enters a raffle, next to their profiles, and NOWHERE ELSE: it has
+  // no profile, so no product pick, profile export or checkout task can reach it. The Shikari
+  // export enters it with an account-only Draw task (lib/shikari/build.ts).
+  //
+  // False on every other login. On a retailer that takes profiles, a login with no profile and
+  // this false is one WAITING TO BE FINISHED (getMemberLogins). A raffle-only login that gets a
+  // profile after all -- its email typed into "Add profile", or imported -- stops being one in
+  // the same write, and its raffle entries move to that profile (lib/vault/raffle-logins.ts).
+  raffleOnly Boolean @default(false) @map("raffle_only")
+
   discordUserId String  @map("discord_user_id")
   active        Boolean @default(true)
   note          String?
@@ -732,6 +748,8 @@ model VaultAccount {
   member   DiscordMember  @relation(fields: [discordUserId], references: [discordUserId])
   // None yet (11 in the original import had none), one, or on Topps up to five.
   profiles VaultProfile[]
+  // The raffles a raffle-only login was entered in by name, when its owner chose "only some".
+  raffleEntries RaffleEntryAccount[]
 
   @@unique([siteKey, email])
   @@index([discordUserId, siteKey])
@@ -1414,7 +1432,8 @@ model RaffleEntry {
   discordUserId String @map("discord_user_id")
 
   // True: every profile the member holds on the retailer, INCLUDING ones added later -- the
-  // default. False: only the profiles listed beneath it.
+  // default -- and every raffle-only login they hold there, the same way. False: only the
+  // profiles and raffle-only logins listed beneath it.
   allProfiles Boolean @default(true) @map("all_profiles")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1423,6 +1442,7 @@ model RaffleEntry {
   raffle   Raffle               @relation(fields: [raffleId], references: [id], onDelete: Cascade)
   member   DiscordMember        @relation(fields: [discordUserId], references: [discordUserId])
   profiles RaffleEntryProfile[]
+  accounts RaffleEntryAccount[]
 
   @@unique([raffleId, discordUserId])
   @@index([discordUserId])
@@ -1441,6 +1461,21 @@ model RaffleEntryProfile {
   @@id([entryId, profileId])
   @@index([profileId])
   @@map("raffle_entry_profiles")
+}
+
+// The raffle-only logins an entry is narrowed to, beside its profiles, when it isn't all of
+// them (VaultAccount.raffleOnly). Deleting the login deletes these with it; a login that becomes
+// a full profile has its rows moved to RaffleEntryProfile in the same write.
+model RaffleEntryAccount {
+  entryId   String @map("entry_id")
+  accountId String @map("account_id")
+
+  entry   RaffleEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account VaultAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, accountId])
+  @@index([accountId])
+  @@map("raffle_entry_accounts")
 }
 
 // ---------------------------------------------------------------------------

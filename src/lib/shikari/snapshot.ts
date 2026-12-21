@@ -1,6 +1,6 @@
 import { STANDARD_QTY } from "@/lib/products/qty";
 import { jsonObject } from "@/lib/shikari/format";
-import { checkShikariSchema, hasTaskOrder } from "@/lib/shikari/schema";
+import { checkShikariSchema, hasTaskAccounts, hasTaskOrder } from "@/lib/shikari/schema";
 import type { ShikariDb } from "@/lib/shikari/sqlite";
 import type { TaskSettings } from "@/lib/shikari/types";
 
@@ -78,6 +78,12 @@ export type STask = {
   targetKind: string | null;
   websiteId: number;
   profileId: number | null;
+  /**
+   * The Target account an ACCOUNT-ONLY entry signs in with (task.account_id): a Draw task with
+   * no profile, which is how Shikari enters a raffle-only login. Never set beside a profile.
+   * Null on every other task, and on every task of a backup from before it (hasTaskAccounts).
+   */
+  accountId: number | null;
   browserId: number;
   imapId: number | null;
   genericData: string | null;
@@ -118,6 +124,8 @@ export type ShikariSnapshot = {
    * hasTaskOrder.
    */
   taskOrder: boolean;
+  /** Whether a task can sign in with an account and no profile -- see hasTaskAccounts. */
+  taskAccounts: boolean;
   /**
    * In the order they were made, by id -- which since drag-and-drop isn't always the order
    * Shikari lists them in. A watchdog matched to a product list by its position here keeps
@@ -463,6 +471,8 @@ export function readSnapshot(db: ShikariDb): ShikariSnapshot {
     targetKind: textOrNull(r.target_kind),
     websiteId: Number(r.website_id),
     profileId: intOrNull(r.profile_id),
+    // Absent before Shikari 5eb2eec8afde, which reads as null: no task had one.
+    accountId: intOrNull(r.account_id),
     browserId: Number(r.browser_id),
     imapId: intOrNull(r.imap_account_id),
     genericData: textOrNull(r.generic_data),
@@ -511,6 +521,7 @@ export function readSnapshot(db: ShikariDb): ShikariSnapshot {
         orderIndex: Number(r.order_index),
       })),
     taskOrder: hasTaskOrder(db),
+    taskAccounts: hasTaskAccounts(db),
     tasks,
     products: db
       .all("SELECT id, task_id, target_method, target_data, qty FROM target_product ORDER BY id")

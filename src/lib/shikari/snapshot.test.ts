@@ -42,6 +42,7 @@ describe("a Draw task", () => {
     targetKind: "drawing_entry",
     websiteId: 5,
     profileId: 1,
+    accountId: null,
     browserId: 1,
     imapId: null,
     genericData: "{}",

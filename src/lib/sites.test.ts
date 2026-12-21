@@ -29,6 +29,7 @@ import {
   siteRequiresPhone,
   siteStoresCardCvv,
   siteStoresPassword,
+  siteTakesRaffleLogins,
   siteUsesAccounts,
   siteUsesMakebot,
   siteUsesProfiles,
@@ -714,6 +715,30 @@ describe("siteFlaggedCancellations", () => {
       if (policies === undefined) continue;
       expect(policies.length, site.key).toBeGreaterThan(0);
       for (const policy of policies) expect(policy).toBe(policy.toLowerCase().trim());
+    }
+  });
+});
+
+describe("siteTakesRaffleLogins", () => {
+  it("is Target, the one retailer with raffles", () => {
+    expect(siteTakesRaffleLogins("target")).toBe(true);
+    expect(siteTakesRaffleLogins("Target")).toBe(true);
+    for (const key of ["walmart", "pokemon-center", "topps", "costco", "mattel"]) {
+      expect(siteTakesRaffleLogins(key), key).toBe(false);
+    }
+    expect(siteTakesRaffleLogins("Some New Store")).toBe(false);
+  });
+
+  /**
+   * A raffle is entered by signing in, so a raffle-only login needs a password kept. And it is
+   * told from a login waiting to be finished only where logins come with profiles: on a
+   * login-only retailer every login is already just a login.
+   */
+  it("only applies where logins keep a password and come with profiles", () => {
+    for (const site of supportedSites()) {
+      if (!siteTakesRaffleLogins(site.key)) continue;
+      expect(siteStoresPassword(site.key), site.key).toBe(true);
+      expect(siteUsesProfiles(site.key), site.key).toBe(true);
     }
   });
 });

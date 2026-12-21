@@ -124,6 +124,8 @@ export type VaultProfileDetail = VaultProfileSummary & {
  *     login saved before Costco took full profiles (2026-11-09) is one: an email and a
  *     password, and no address or card for the bot to check out with. It is in no export
  *     until its owner adds them, which turns it into a profile on the same account.
+ *   - Unless it is RAFFLE-ONLY (`raffleOnly`), on a retailer with raffles: then it has no
+ *     profile on purpose, and is entered in raffles as it is. See VaultAccount.raffleOnly.
  *
  * Carries the same `mailbox` / `pendingSince` / `confirmedAt` trio a profile does, and for
  * the same reasons -- a member needs to know where a verification code lands and whether
@@ -156,6 +158,11 @@ export type VaultLoginSummary = {
    * do not read this as "missing" without checking that first.
    */
   hasCvv: boolean;
+  /**
+   * A login entered in raffles and nothing else (VaultAccount.raffleOnly): listed under the
+   * retailer's "Raffle only" profiles rather than among the logins waiting to be finished.
+   */
+  raffleOnly: boolean;
   pendingSince: Date | null;
   confirmedAt: Date | null;
   updatedAt: Date;
@@ -457,7 +464,8 @@ export async function getMemberProfile(
  * A member's retailer logins with no checkout profile behind them, by retailer.
  *
  * Every account of theirs that has no profile, whatever the retailer -- see
- * VaultLoginSummary for the two kinds that is. An account WITH a profile is reached
+ * VaultLoginSummary for the two kinds that is, and a third on a retailer with raffles: a
+ * raffle-only login (`raffleOnly`), which has no profile on purpose. An account WITH a profile is reached
  * through it, and listing it here as well would show a member the same Target credential
  * twice, in a list that offers no card and no address to go with it.
  *
@@ -479,7 +487,14 @@ export async function getMemberLogins(
     prisma.vaultAccount.findMany({
       where: profileless,
       orderBy: { email: "asc" },
-      select: { id: true, siteKey: true, email: true, active: true, updatedAt: true },
+      select: {
+        id: true,
+        siteKey: true,
+        email: true,
+        active: true,
+        raffleOnly: true,
+        updatedAt: true,
+      },
     }),
     // A filter on NULL rather than a projection: this is how "is a code on file" gets
     // answered without the ciphertext ever leaving the database. Same trick as
@@ -510,6 +525,7 @@ export async function getMemberLogins(
       hasPassword: !missingPassword.has(row.id),
       mailbox: mailboxFor(coverage, row.email),
       hasCvv: !missingCvv.has(row.id),
+      raffleOnly: row.raffleOnly,
       pendingSince: changes.pending.get(row.id) ?? null,
       confirmedAt: changes.confirmed.get(row.id) ?? null,
       updatedAt: row.updatedAt,

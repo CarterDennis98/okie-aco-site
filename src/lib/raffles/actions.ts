@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { requireMember } from "@/lib/auth/guard";
 import { raffleTimeLabel } from "@/lib/raffles/time";
+import { siteTakesRaffleLogins } from "@/lib/sites";
 
 /**
  * A member entering a raffle, narrowing an entry to some of their profiles, or withdrawing.
@@ -13,6 +14,10 @@ import { raffleTimeLabel } from "@/lib/raffles/time";
  * request, and a profile id in the request counts only if it is theirs and on the raffle's
  * retailer. A Server Action is a public POST endpoint, so that check lives here rather than
  * in what the page chose to render.
+ *
+ * The profiles listed can be either kind (EntryChoice): full profiles, and on Target raffle-only
+ * logins. They come in one list, as the member picked them, and are sorted out here -- each id
+ * must be one of theirs or the other, and nothing else counts.
  *
  * Once entries are due nothing can be ADDED -- no new entry, no profile put in or back in --
  * because by then the export has run on what was there and the drawing may be closed. Taking
@@ -24,8 +29,8 @@ import { raffleTimeLabel } from "@/lib/raffles/time";
 const input = z
   .object({
     raffleId: z.uuid(),
-    // off: not entered. all: every profile they hold there, now and later. some: exactly the
-    // profiles listed.
+    // off: not entered. all: every profile they hold there, now and later, raffle-only ones
+    // included. some: exactly the profiles listed, full or raffle-only.
     mode: z.enum(["off", "all", "some"]),
     profileIds: z.array(z.uuid()).max(500).default([]),
   })
@@ -39,7 +44,7 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
   if (!parsed.success)
     return { ok: false, error: "That didn't save. Reload the page and try again." };
   const { raffleId, mode } = parsed.data;
-  const profileIds = [...new Set(parsed.data.profileIds)];
+  const picked = [...new Set(parsed.data.profileIds)];
 
   const raffle = await prisma.raffle.findUnique({
     where: { id: raffleId },
@@ -47,18 +52,31 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
   });
   if (!raffle) return { ok: false, error: "That raffle isn't listed any more. Reload the page." };
 
+  // What "some" lists, sorted into full profiles and raffle-only logins.
+  let profileIds: string[] = [];
+  let accountIds: string[] = [];
   if (mode === "some") {
-    if (profileIds.length === 0) {
+    if (picked.length === 0) {
       return { ok: false, error: "Pick at least one profile, or switch it off." };
     }
-    const mine = await prisma.vaultProfile.count({
-      where: {
-        id: { in: profileIds },
-        discordUserId: viewer.discordUserId,
-        siteKey: raffle.siteKey,
-      },
-    });
-    if (mine !== profileIds.length) return { ok: false, error: "Those aren't your profiles." };
+    const mine = { discordUserId: viewer.discordUserId, siteKey: raffle.siteKey };
+    const [profiles, logins] = await Promise.all([
+      prisma.vaultProfile.findMany({
+        where: { id: { in: picked }, ...mine },
+        select: { id: true },
+      }),
+      siteTakesRaffleLogins(raffle.siteKey)
+        ? prisma.vaultAccount.findMany({
+            where: { id: { in: picked }, ...mine, raffleOnly: true },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    if (profiles.length + logins.length !== picked.length) {
+      return { ok: false, error: "Those aren't your profiles." };
+    }
+    profileIds = profiles.map((p) => p.id);
+    accountIds = logins.map((l) => l.id);
   }
 
   // Entries are due: withdrawing is all that's left. Off always is one; anything else must
@@ -68,13 +86,20 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
     const due = raffleTimeLabel(raffle.dueAt);
     const entry = await prisma.raffleEntry.findUnique({
       where: { raffleId_discordUserId: { raffleId, discordUserId: viewer.discordUserId } },
-      select: { allProfiles: true, profiles: { select: { profileId: true } } },
+      select: {
+        allProfiles: true,
+        profiles: { select: { profileId: true } },
+        accounts: { select: { accountId: true } },
+      },
     });
     if (!entry) {
       return { ok: false, error: `Entries were due ${due}, so you can't enter now.` };
     }
-    const had = new Set(entry.profiles.map((p) => p.profileId));
-    const adds = !entry.allProfiles && (mode === "all" || profileIds.some((id) => !had.has(id)));
+    const had = new Set([
+      ...entry.profiles.map((p) => p.profileId),
+      ...entry.accounts.map((a) => a.accountId),
+    ]);
+    const adds = !entry.allProfiles && (mode === "all" || picked.some((id) => !had.has(id)));
     if (adds) {
       return {
         ok: false,
@@ -98,9 +123,13 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
         select: { id: true },
       });
       await tx.raffleEntryProfile.deleteMany({ where: { entryId: entry.id } });
+      await tx.raffleEntryAccount.deleteMany({ where: { entryId: entry.id } });
       if (mode === "some") {
         await tx.raffleEntryProfile.createMany({
           data: profileIds.map((profileId) => ({ entryId: entry.id, profileId })),
+        });
+        await tx.raffleEntryAccount.createMany({
+          data: accountIds.map((accountId) => ({ entryId: entry.id, accountId })),
         });
       }
     });

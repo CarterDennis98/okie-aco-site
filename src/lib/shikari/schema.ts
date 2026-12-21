@@ -17,15 +17,20 @@ import type { ShikariDb } from "@/lib/shikari/sqlite";
  * 2026-10-06's, which gave tasks drag-and-drop order (see hasTaskOrder); 2026-11-04's,
  * which put a qty and price limits on each product in Shikari's task editor -- on the
  * target_product columns every version has had -- and added a `sign_up` table the export
- * never reads; and 2026-11-19's, which added two webhook columns to notification_config (a
+ * never reads; 2026-11-19's, which added two webhook columns to notification_config (a
  * table the export never touches) and came with Target raffle entry: "Draw" tasks, on the
- * task and target_product columns every version has had.
+ * task and target_product columns every version has had; and 2026-12-20's, which lets a Draw
+ * task enter with a login alone: a nullable `task.account_id`, set on a task with no profile
+ * and never beside one (a CHECK says so; see hasTaskAccounts) -- and `profile.read_only`, with
+ * a default, a `table_layout` table and a `config.profile_view` column, none of which the
+ * export reads.
  */
 export const KNOWN_SHIKARI_VERSIONS = [
   "d4e8b21c7f05",
   "e5b1c9d3a7f2",
   "f2b6d8e4a1c9",
   "c7e1f4a93d25",
+  "5eb2eec8afde",
 ];
 
 /**
@@ -149,7 +154,7 @@ const TABLES: Record<string, { columns: string[]; optional?: string[]; inserts: 
       "state",
       "target_kind",
     ],
-    optional: ["order_index"],
+    optional: ["order_index", "account_id"],
     inserts: true,
   },
   target_product: {
@@ -241,4 +246,14 @@ export function checkShikariSchema(db: ShikariDb): SchemaCheck {
  */
 export function hasTaskOrder(db: ShikariDb): boolean {
   return db.all<ColumnInfo>('PRAGMA table_info("task")').some((c) => c.name === "order_index");
+}
+
+/**
+ * Whether a backup's Draw tasks can enter with a login alone: `task.account_id`, which Shikari
+ * added for account-only raffle entry (5eb2eec8afde). Such a task names the Target account it
+ * signs in with and no profile -- a raffle-only login's entry. Before it, every task needed a
+ * profile, so a raffle-only login can't be entered at all.
+ */
+export function hasTaskAccounts(db: ShikariDb): boolean {
+  return db.all<ColumnInfo>('PRAGMA table_info("task")').some((c) => c.name === "account_id");
 }

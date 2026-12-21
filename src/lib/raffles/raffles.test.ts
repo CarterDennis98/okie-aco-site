@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   enteredWith,
   rafflePhase,
+  rafflesByLogin,
   rafflesByProfile,
   toRaffleView,
   withdrawFrom,
@@ -142,9 +143,27 @@ describe("raffle entries", () => {
     const entered = rafflesByProfile(
       profiles,
       [
-        { raffleId: "r2", discordUserId: "alice", allProfiles: true, profileIds: [] },
-        { raffleId: "r1", discordUserId: "alice", allProfiles: false, profileIds: ["a2"] },
-        { raffleId: "r1", discordUserId: "bob", allProfiles: false, profileIds: ["a1"] },
+        {
+          raffleId: "r2",
+          discordUserId: "alice",
+          allProfiles: true,
+          profileIds: [],
+          accountIds: [],
+        },
+        {
+          raffleId: "r1",
+          discordUserId: "alice",
+          allProfiles: false,
+          profileIds: ["a2"],
+          accountIds: [],
+        },
+        {
+          raffleId: "r1",
+          discordUserId: "bob",
+          allProfiles: false,
+          profileIds: ["a1"],
+          accountIds: [],
+        },
       ],
       raffles,
     );
@@ -161,10 +180,60 @@ describe("raffle entries", () => {
   it("enters nothing for a raffle that's gone", () => {
     const entered = rafflesByProfile(
       profiles,
-      [{ raffleId: "deleted", discordUserId: "alice", allProfiles: true, profileIds: [] }],
+      [
+        {
+          raffleId: "deleted",
+          discordUserId: "alice",
+          allProfiles: true,
+          profileIds: [],
+          accountIds: [],
+        },
+      ],
       raffles,
     );
     expect(entered.get("a1")).toEqual([]);
+  });
+
+  it("enters raffle-only logins by the same rule, and keeps them apart from profiles", () => {
+    const logins = [
+      { id: "l1", discordUserId: "alice" },
+      { id: "l2", discordUserId: "alice" }, // added after she entered
+      { id: "l3", discordUserId: "bob" },
+    ];
+    const entries = [
+      // Every profile she holds: her raffle-only logins too, the newer one included.
+      {
+        raffleId: "r2",
+        discordUserId: "alice",
+        allProfiles: true,
+        profileIds: [],
+        accountIds: [],
+      },
+      // One profile and one raffle-only login, listed.
+      {
+        raffleId: "r1",
+        discordUserId: "alice",
+        allProfiles: false,
+        profileIds: ["a1"],
+        accountIds: ["l1"],
+      },
+      // A login listed in bob's entry that is alice's enters nothing.
+      {
+        raffleId: "r1",
+        discordUserId: "bob",
+        allProfiles: false,
+        profileIds: [],
+        accountIds: ["l2"],
+      },
+    ];
+    expect(Object.fromEntries(rafflesByLogin(logins, entries, raffles))).toEqual({
+      l1: ["111111", "222222"],
+      l2: ["222222"],
+      l3: [],
+    });
+    // A login's id listed with the profiles, or a profile's with the logins, counts for nothing.
+    expect(rafflesByProfile(profiles, entries, raffles).get("a1")).toEqual(["111111", "222222"]);
+    expect(rafflesByProfile(profiles, entries, raffles).get("a2")).toEqual(["222222"]);
   });
 
   it("says what an entry comes to on a past raffle: none, every profile, or the ones listed", () => {
