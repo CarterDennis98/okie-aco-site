@@ -7,6 +7,12 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
     // Vitest doesn't read .env on its own; the DB-backed guards need DATABASE_URL.
     setupFiles: ["dotenv/config"],
+    // One test file at a time. The DB-backed files share one database, and some read a whole
+    // retailer -- counting it twice, or loading rows and their relations in two queries --
+    // while others create and delete rows of their own. Run side by side they failed each
+    // other at random, deploys #83 and #117 among them. One at a time the suite takes about
+    // forty seconds rather than four.
+    fileParallelism: false,
     // next-auth imports `next/server` without an extension, which Node's ESM resolver
     // refuses (next has no exports map). Inlined, Vite resolves it instead.
     server: { deps: { inline: ["next-auth"] } },
