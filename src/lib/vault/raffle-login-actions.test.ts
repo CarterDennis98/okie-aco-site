@@ -319,28 +319,33 @@ describe.skipIf(!canRun)("adding raffle-only Target profiles", () => {
       expect(passwordOf(login.passwordEnc)).toBe("pass");
     });
 
-    it("refuses an empty paste and one past 100 lines, and takes 100", async () => {
+    it("refuses an empty paste and one past 1,000 lines, and takes 1,000", async () => {
       await fullProfile(true);
       expect(await addRaffleLogins(paste(["", "  ", "# only a note"]))).toEqual({
         ok: false,
         error: "Paste at least one account: one email:password per line.",
       });
-      const lines = Array.from({ length: 101 }, (_, i) => `bulk${i}@${DOMAIN}:pass-${i}`);
+      const lines = Array.from({ length: 1001 }, (_, i) => `bulk${i}@${DOMAIN}:pass-${i}`);
       expect(await addRaffleLogins(paste(lines))).toEqual({
         ok: false,
-        error: "That's 101 lines. Paste up to 100 at a time.",
+        error: "That's 1,001 lines. Paste up to 1,000 at a time.",
       });
       expect(await raffleLogins()).toEqual([]);
       expect(recorded.bulk).toEqual([]);
 
-      expect(await addRaffleLogins(paste(lines.slice(0, 100)))).toEqual({
+      // All in one go: a thousand passwords encrypted, and one insert.
+      expect(await addRaffleLogins(paste(lines.slice(0, 1000)))).toEqual({
         ok: true,
-        added: 100,
+        added: 1000,
         skipped: [],
       });
-      expect(await raffleLogins()).toHaveLength(100);
+      const added = await raffleLogins();
+      expect(added).toHaveLength(1000);
+      expect(
+        passwordOf(added.find((login) => login.email === `bulk999@${DOMAIN}`)!.passwordEnc),
+      ).toBe("pass-999");
       expect(recorded.bulk.map((change) => change.summary)).toEqual([
-        "added 100 target raffle-only accounts",
+        "added 1000 target raffle-only accounts",
       ]);
     });
   });

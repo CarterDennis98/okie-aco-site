@@ -29,7 +29,7 @@ import { BUTTON_OUTLINE, BUTTON_PRIMARY, FIELD, LABEL, PANEL } from "@/component
  * their last full profile keeps the raffle-only ones, and is told a win on them couldn't be
  * checked out.
  *
- * Several can be added at once, too: "Add several" takes a pasted list, one `email:password` per
+ * Several can be added at once, too: "Bulk add" takes a pasted list, one `email:password` per
  * line, for a member whose accounts are already written down that way (RaffleLoginPaste).
  */
 export function RaffleLogins({
@@ -84,7 +84,7 @@ export function RaffleLogins({
             onClick={() => toggle("several")}
             className={addButton}
           >
-            {adding === "several" ? "Cancel" : "Add several"}
+            {adding === "several" ? "Cancel" : "Bulk add"}
           </button>
           <button
             type="button"
@@ -135,7 +135,7 @@ export function RaffleLogins({
             siteKey={siteKey}
             onAdded={(count) => {
               setAdding(null);
-              setNotice(`Added ${count} raffle-only profile${count === 1 ? "" : "s"}.`);
+              setNotice(`Added ${commas(count)} raffle-only profile${count === 1 ? "" : "s"}.`);
             }}
             onCancel={() => setAdding(null)}
           />
@@ -247,8 +247,8 @@ function RaffleLoginPaste({
         />
         <p id={`${boxId}-hint`} className="mt-1 text-xs text-[var(--color-muted)]">
           One <code>email:password</code> per line (<code>email:::password</code> and{" "}
-          <code>email;password</code> work too), up to {PASTE_LIMIT} at a time. Each account is one
-          entry. Passwords are encrypted on save and never shown back to you.
+          <code>email;password</code> work too), up to {commas(PASTE_LIMIT)} at a time. Each account
+          is one entry. Passwords are encrypted on save and never shown back to you.
         </p>
       </div>
 
@@ -272,10 +272,20 @@ function RaffleLoginPaste({
   );
 }
 
+/** A count as members read it: 1,000, not 1000. */
+const commas = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * How many of a paste's skipped lines the report gives a reason for. A thousand-line paste in the
+ * wrong shape would otherwise list a thousand; the rest are in the box all the same, and pressing
+ * Add again gives theirs.
+ */
+const REASONS_SHOWN = 50;
+
 /**
  * What a paste did: refused whole, or how many it added and, line by line, which it didn't and
- * why -- numbered as the box now holds them. Nothing once every line went in: the box has closed
- * by then, and the section says how many.
+ * why -- numbered as the box now holds them, up to REASONS_SHOWN of them. Nothing once every line
+ * went in: the box has closed by then, and the section says how many.
  */
 export function RaffleLoginPasteReport({ result }: { result: RaffleLoginPasteResult }) {
   if (!result.ok) {
@@ -299,20 +309,25 @@ export function RaffleLoginPasteReport({ result }: { result: RaffleLoginPasteRes
       className="rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-3 py-2 text-sm text-[var(--color-fg)]"
     >
       <p className="font-semibold text-white">
-        {added} added · {skipped.length} not added
+        {commas(added)} added · {commas(skipped.length)} not added
       </p>
       <p className="mt-1 text-xs text-[var(--color-muted)]">
         {one ? "That line is" : "Those lines are"} left in the box below: fix {one ? "it" : "them"}{" "}
         and add again, or remove {one ? "it" : "them"}.
       </p>
       <ul className="mt-2 space-y-1 text-xs">
-        {skipped.map((skip) => (
+        {skipped.slice(0, REASONS_SHOWN).map((skip) => (
           <li key={skip.line}>
             <span className="font-medium text-[var(--color-warn)]">Line {skip.line}</span>
             {skip.email && <span className="break-all text-white"> · {skip.email}</span>}
             <span className="text-[var(--color-muted)]"> — {skip.problem}</span>
           </li>
         ))}
+        {skipped.length > REASONS_SHOWN && (
+          <li className="text-[var(--color-muted)]">
+            and {commas(skipped.length - REASONS_SHOWN)} more, also left in the box
+          </li>
+        )}
       </ul>
     </div>
   );

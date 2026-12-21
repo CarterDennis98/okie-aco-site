@@ -1344,7 +1344,11 @@ export async function addRaffleLogins(form: FormData): Promise<RaffleLoginPasteR
     return { ok: false, error: "Paste at least one account: one email:password per line." };
   }
   if (entries > PASTE_LIMIT) {
-    return { ok: false, error: `That's ${entries} lines. Paste up to ${PASTE_LIMIT} at a time.` };
+    const commas = (n: number) => n.toLocaleString("en-US");
+    return {
+      ok: false,
+      error: `That's ${commas(entries)} lines. Paste up to ${commas(PASTE_LIMIT)} at a time.`,
+    };
   }
 
   const skipped: PastedLineSkip[] = [];

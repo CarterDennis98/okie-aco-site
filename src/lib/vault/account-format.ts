@@ -65,7 +65,8 @@ export function splitAccountLine(line: string): { email: string; password: strin
 }
 
 /**
- * The most lines the raffle-only paste box takes in one go. A member's own list of accounts,
- * not a file of everyone's: more is pasted again.
+ * The most lines the raffle-only paste box takes in one go: room for a member's whole list of
+ * accounts, and still far inside the 1 MB a Server Action accepts -- a thousand ordinary lines are
+ * well under 100 KB. More is pasted again.
  */
-export const PASTE_LIMIT = 100;
+export const PASTE_LIMIT = 1000;
