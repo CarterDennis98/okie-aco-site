@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { DiscordMark } from "@/components/discord-mark";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { PAGE_TITLE } from "@/components/ui/styles";
 
 export const metadata: Metadata = {
-  title: "Not a member yet",
+  title: "Not a member",
   robots: { index: false, follow: false },
 };
 
@@ -18,29 +21,27 @@ const DISCORD_INVITE = process.env.DISCORD_INVITE_URL ?? "#";
 export default function NotAMemberPage() {
   return (
     <>
-      <SiteHeader />
+      <SiteHeader accountLink={false} />
 
       <main className="mx-auto flex max-w-md flex-col px-5 py-20 sm:py-28">
-        <h1 className="text-2xl font-bold tracking-tight text-white">You&rsquo;re not in yet</h1>
+        <h1 className={PAGE_TITLE}>This Discord account isn&rsquo;t a member</h1>
         <p className="mt-3 text-[var(--color-muted)]">
-          That Discord account isn&rsquo;t a member of the Okie ACO server, so there&rsquo;s nothing
-          to show you. Join the server and sign in again.
+          Join the Okie ACO server, then sign in again.
         </p>
 
         <a
           href={DISCORD_INVITE}
-          className="mt-8 rounded-control bg-[var(--color-brand)] px-5 py-3.5 text-center font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
+          className="mt-8 flex items-center justify-center gap-2.5 rounded-control bg-[var(--color-brand)] px-5 py-3.5 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
         >
-          Discord invite
+          <DiscordMark />
+          Join the Discord server
         </a>
-
-        <p className="mt-6 text-xs text-[var(--color-muted)]">
-          Already joined? Give Discord a moment, then{" "}
-          <a href="/signin" className="text-[var(--color-fg)] underline underline-offset-2">
-            try signing in again
-          </a>
-          .
-        </p>
+        <Link
+          href="/signin"
+          className="mt-3 rounded-control border border-[var(--color-edge-strong)] px-5 py-3.5 text-center font-semibold text-[var(--color-fg)] transition-colors hover:bg-[var(--color-elevated)] hover:text-white"
+        >
+          Sign in again
+        </Link>
       </main>
 
       <SiteFooter />

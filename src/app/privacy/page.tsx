@@ -22,8 +22,9 @@ export const metadata: Metadata = {
  *   "your own export"     src/app/api/vault/export/route.ts, the signed-in member's rows only
  *   "reveals are logged"  vault_reveals table, written before the decrypt
  *   "exports are logged"  vault_exports table
- *   "feed is delayed"     FEED_DELAY_MS in src/db/queries/public.ts
- *   "feed is anonymous"   getPublicFeed selects no member-identifying column
+ *   "totals are delayed"  PUBLIC_DELAY_MS in src/db/queries/public.ts
+ *   "totals are anonymous" getRecentDrops selects no member-identifying column, and
+ *                         getCheckoutTotals counts members inside the database
  *   "Services can open"   getGenRequestFor (db/queries/services.ts): any request of the kinds the
  *                         viewer works (genKindsOf, lib/auth/staff.ts) -- Services the Services
  *                         role's, Premium Bandai peacemaker's alone (BANDAI_GEN_ID)
@@ -69,7 +70,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="18 December 2026">
+    <LegalPage title="Privacy" lastUpdated="22 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -308,16 +309,18 @@ export default function PrivacyPage() {
         claim.
       </p>
 
-      <h2>The public feed</h2>
+      <h2>The home page</h2>
       <p>
-        The home page shows recent checkouts to anyone, including people who are not members. Those
-        entries are <strong>anonymous</strong> — the query behind them selects no name, no profile,
-        and no Discord ID, so there is nothing there to attribute to you. They are also delayed by
-        30 minutes, and never show fees or dollar amounts.
+        The home page shows two things to anyone, including people who are not members: how many
+        checkouts, items and members we have had in total, and recent drops, with the retailer, the
+        date, and how many of each product we checked out. Those totals are{" "}
+        <strong>anonymous</strong> — they are only ever counts, with no name, no profile, and no
+        Discord ID, so there is nothing there to attribute to you. They are also delayed by 30
+        minutes, and never show fees or dollar amounts.
       </p>
       <p>
-        If you would rather your checkouts were excluded from the public feed entirely, message Okie
-        staff on Discord and we&rsquo;ll switch it off for your account.
+        If you would rather your checkouts were left out of those totals, message Okie staff on
+        Discord and we&rsquo;ll switch it off for your account.
       </p>
 
       <h2>Cookies</h2>

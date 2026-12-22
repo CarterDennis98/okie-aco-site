@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { DiscordMark } from "@/components/discord-mark";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { PAGE_TITLE } from "@/components/ui/styles";
 import { signInWithDiscord } from "@/lib/auth/actions";
 import { currentViewer } from "@/lib/auth/guard";
 
@@ -34,13 +35,12 @@ export default async function SignInPage({
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader accountLink={false} />
 
       <main className="mx-auto flex max-w-md flex-col px-5 py-20 sm:py-28">
-        <h1 className="text-2xl font-bold tracking-tight text-white">Member sign-in</h1>
+        <h1 className={PAGE_TITLE}>Sign in</h1>
         <p className="mt-3 text-[var(--color-muted)]">
-          Sign in with the Discord account you use in the Okie ACO server to see your checkouts and
-          fees.
+          Use the Discord account that is in the Okie ACO server.
         </p>
 
         {message && (
@@ -58,15 +58,9 @@ export default async function SignInPage({
             className="flex w-full items-center justify-center gap-2.5 rounded-control bg-[var(--color-brand)] px-5 py-3.5 font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)]"
           >
             <DiscordMark />
-            Continue with Discord
+            Sign in with Discord
           </button>
         </form>
-
-        {/* Stated up front because it is unusual and worth trusting us for. */}
-        <p className="mt-6 text-xs leading-relaxed text-[var(--color-muted)]">
-          We request your Discord username and your membership in this one server — nothing else. No
-          email address, and no list of other servers you&rsquo;re in.
-        </p>
       </main>
 
       <SiteFooter />

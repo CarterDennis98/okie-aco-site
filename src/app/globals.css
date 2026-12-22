@@ -68,11 +68,7 @@
   --animate-rise: rise 0.42s var(--ease-out-soft) backwards;
   --animate-reveal: rise 0.24s var(--ease-out-soft) backwards;
   --animate-fade-in: fade-in 0.2s ease-out backwards;
-  --animate-grow-x: grow-x 0.6s var(--ease-out-soft) backwards;
   --animate-underline: grow-x 0.3s var(--ease-out-soft) 0.15s backwards;
-  --animate-slide-from-right: slide-from-right 0.32s var(--ease-out-soft) backwards;
-  --animate-slide-from-left: slide-from-left 0.32s var(--ease-out-soft) backwards;
-  --animate-pulse-dot: pulse-dot 2.4s ease-in-out infinite;
 }
 
 html {
@@ -156,12 +152,8 @@ body > main {
  *
  * Quiet, like the colour. Motion here only ever explains a change:
  *   something arrived     -> it rises 6px into place (a page, a panel you open, a dialog)
- *   something moved       -> it slides in from the side it came from (the drops carousel)
  *   something was chosen  -> its red underline grows (filters, the nav)
- *   a number changed      -> it counts to the new value (the stats panel's range toggle)
- *   a quantity            -> its bar grows from zero (drop cards)
- * Under half a second, at most 16px of travel, no bounce, and nothing moves on its own
- * except the feed's live dot.
+ * Under half a second, at most 8px of travel, no bounce, and nothing moves on its own.
  *
  * All of it sits behind `prefers-reduced-motion`: the global rules below are inside the
  * media query, and components use the `motion-safe:` variant. With reduced motion on,
@@ -195,27 +187,6 @@ body > main {
 @keyframes grow-x {
   from {
     transform: scaleX(0);
-  }
-}
-
-@keyframes slide-from-right {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-}
-
-@keyframes slide-from-left {
-  from {
-    opacity: 0;
-    transform: translateX(-16px);
-  }
-}
-
-/* The live dot on the feed. Slow enough not to nag. */
-@keyframes pulse-dot {
-  50% {
-    opacity: 0.45;
   }
 }
 
@@ -278,19 +249,6 @@ body > main {
     /* A refusal or error that appears after an action fades in rather than blinking on. */
     [role="alert"] {
       animation: fade-in 0.2s ease-out backwards;
-    }
-
-    /*
-     * Scroll reveal, for the home page's lower sections: each tile rises as it scrolls into
-     * view, finishing once it's fully on screen. Only where scroll-driven animation exists;
-     * elsewhere the tiles are simply there.
-     */
-    @supports (animation-timeline: view()) {
-      .reveal {
-        animation: rise linear backwards;
-        animation-timeline: view();
-        animation-range: entry 0% entry 100%;
-      }
     }
   }
 }

@@ -1,4 +1,4 @@
-/** Discord's wordmark glyph, for the sign-in button. */
+/** Discord's glyph, for the buttons that go there. */
 export function DiscordMark({ className = "size-5" }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>

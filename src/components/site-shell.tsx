@@ -1,65 +1,59 @@
 import Link from "next/link";
 import { Logo } from "@/components/brand";
-import { PAGE_WIDTH } from "@/components/ui/styles";
+import { BUTTON_OUTLINE, PAGE_WIDTH } from "@/components/ui/styles";
 
 const DISCORD_INVITE = process.env.DISCORD_INVITE_URL ?? "#";
 
 /**
- * Sign-in and Discord live ONLY here. The hero and closing sections deliberately
- * carry no buttons -- repeating the same two actions three times down the page made
- * it read like a landing-page template rather than a members' club.
- *
  * As wide as every page (PAGE_WIDTH), so the logo lines up with the page under it.
+ *
+ * The account button is outlined: the filled red one belongs to the page. `accountLink={false}`
+ * drops it on the pages whose own button already is the sign-in.
  */
-export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
+export function SiteHeader({
+  signedIn = false,
+  accountLink = true,
+}: {
+  signedIn?: boolean;
+  accountLink?: boolean;
+}) {
   return (
-    <header className="sticky top-0 z-20 border-b border-[var(--color-edge)] bg-[var(--color-ink)]/90 backdrop-blur-md">
+    <header className="sticky top-0 z-20 border-b border-[var(--color-edge)] bg-[var(--color-ink)]">
       <nav className={`mx-auto flex ${PAGE_WIDTH} items-center justify-between gap-4 px-5 py-3`}>
         <Link href="/" aria-label="Okie ACO home" className="rounded-control">
           <Logo height={44} />
         </Link>
 
-        {/* 44px tall on touch, back to the tighter 36 from `sm` up. These two are the only
-            way out of any page, so they are the last controls that should need aiming. */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          <a
-            href={DISCORD_INVITE}
-            className="inline-flex min-h-11 items-center rounded-control px-3 py-2 text-sm font-medium text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-fg)] sm:min-h-0"
-          >
-            Discord
-          </a>
+        {accountLink && (
+          // 44px tall on touch, back to the tighter 36 from `sm` up.
           <Link
             href={signedIn ? "/dashboard" : "/signin"}
-            className="inline-flex min-h-11 items-center rounded-control bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition-colors hover:bg-[var(--color-brand-dark)] sm:min-h-0"
+            className={`${BUTTON_OUTLINE} inline-flex min-h-11 items-center sm:min-h-0`}
           >
             {signedIn ? "Dashboard" : "Sign in"}
           </Link>
-        </div>
+        )}
       </nav>
     </header>
   );
 }
 
+const FOOTER_LINK = "py-2 transition-colors hover:text-[var(--color-fg)]";
+
 export function SiteFooter() {
   return (
-    <footer className="mt-24 border-t border-[var(--color-edge)]">
-      <div
-        className={`mx-auto flex ${PAGE_WIDTH} flex-col gap-5 px-5 py-9 text-sm sm:flex-row sm:items-center sm:justify-between`}
-      >
-        <Logo height={34} />
-
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[var(--color-muted)]">
-          <a href={DISCORD_INVITE} className="transition-colors hover:text-[var(--color-fg)]">
-            Discord
-          </a>
-          <Link href="/privacy" className="transition-colors hover:text-[var(--color-fg)]">
-            Privacy
-          </Link>
-          <Link href="/terms" className="transition-colors hover:text-[var(--color-fg)]">
-            Terms
-          </Link>
-        </div>
-      </div>
+    <footer
+      className={`mx-auto mt-16 flex w-full ${PAGE_WIDTH} gap-6 px-5 py-6 text-sm text-[var(--color-muted)]`}
+    >
+      <a href={DISCORD_INVITE} className={FOOTER_LINK}>
+        Discord
+      </a>
+      <Link href="/privacy" className={FOOTER_LINK}>
+        Privacy
+      </Link>
+      <Link href="/terms" className={FOOTER_LINK}>
+        Terms
+      </Link>
     </footer>
   );
 }
