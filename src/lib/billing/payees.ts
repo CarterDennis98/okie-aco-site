@@ -174,9 +174,9 @@ export function otherPayee(payeeId: string | null | undefined): Payee | null {
   return payeeId ? (BY_ID.get(payeeId) ?? null) : null;
 }
 
-/** "Cash App $okie · Venmo @okie" -- one line of how to pay them. */
-export function handlesLine(payee: Payee): string {
-  return payee.handles.map((h) => `${methodLabel(h.method)} ${h.value}`).join(" · ");
+/** "Cash App $okie, Venmo @okie" -- one line of how to pay them. */
+function handlesLine(payee: Payee): string {
+  return payee.handles.map((h) => `${methodLabel(h.method)} ${h.value}`).join(", ");
 }
 
 /** What to tell a member when a payee has listed no handles yet. */

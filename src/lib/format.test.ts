@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listNames } from "@/lib/format";
+import { listNames, shortDate } from "@/lib/format";
 
 describe("listNames", () => {
   it("reads as a person would say it", () => {
@@ -12,5 +12,19 @@ describe("listNames", () => {
 
   it("says nothing of nobody", () => {
     expect(listNames([])).toBe("");
+  });
+});
+
+describe("shortDate", () => {
+  const now = new Date("2026-12-22T18:00:00Z");
+
+  it("is the day in Central, not UTC", () => {
+    expect(shortDate(new Date("2026-12-09T03:00:00Z"), now)).toBe("Dec 8");
+  });
+
+  it("adds the year once it isn't this one", () => {
+    expect(shortDate(new Date("2025-12-18T18:00:00Z"), now)).toBe("Dec 18, 2025");
+    // New Year's Eve in Central, already January in UTC.
+    expect(shortDate(new Date("2027-01-01T03:00:00Z"), now)).toBe("Dec 31");
   });
 });

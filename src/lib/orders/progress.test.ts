@@ -187,43 +187,40 @@ describe("orderStatus", () => {
     trackingUrl: null,
   };
 
-  it("says where it is in the Marketplace's words and tones", () => {
-    expect(orderStatus({ ...base, step: "ORDERED", estimate: "Arrives Tue, Dec 8" })).toEqual({
-      tone: "brand",
-      label: "Ordered",
-      detail: "Arrives Tue, Dec 8",
-      tracking: null,
-    });
-    expect(
-      orderStatus({ ...base, step: "ORDERED", preorder: true, estimate: "Releases Fri, Jan 9" }),
-    ).toMatchObject({
-      label: "Preordered",
-      detail: "Releases Fri, Jan 9",
-    });
-    expect(
-      orderStatus({
-        ...base,
-        step: "ORDERED",
-        latestKind: "delayed",
-        estimate: "Arrives Thu, Dec 17",
-      }),
-    ).toMatchObject({
-      tone: "warn",
-      label: "Delayed",
-    });
-    expect(orderStatus({ ...base, step: "ORDERED", latestKind: "release_moved" })).toMatchObject({
-      tone: "warn",
-      label: "New release date",
-    });
-    expect(orderStatus({ ...base, step: "CANCELLED" })).toEqual({
-      tone: "neutral",
-      label: "Cancelled",
-      detail: null,
-      tracking: null,
-    });
+  const text = (over: Partial<Parameters<typeof orderStatus>[0]>) =>
+    orderStatus({ ...base, step: "ORDERED", ...over }).text;
+
+  it("says when it arrives, or the day it was ordered", () => {
+    expect(text({ estimate: "Arrives Tue, Dec 8" })).toBe("Arrives Dec 8");
+    expect(text({ estimate: "Arrives Mon, Dec 7 - Thu, Dec 10" })).toBe("Arrives Dec 7 - Dec 10");
+    expect(text({ preorder: true, estimate: "Releases Fri, Dec 11" })).toBe("Releases Dec 11");
+    expect(text({})).toMatch(/^Ordered /);
+    expect(text({ preorder: true })).toMatch(/^Preordered /);
   });
 
-  it("gives a shipped order its carrier and the last of its number, and a delivered one its day", () => {
+  it("marks one that's later than it was", () => {
+    const late = (latestKind: string, estimate: string | null) => {
+      const status = orderStatus({ ...base, step: "ORDERED", latestKind, estimate });
+      expect(status.late).toBe(true);
+      return status.text;
+    };
+    expect(late("delayed", "Arrives Thu, Dec 17")).toBe("Delayed to Dec 17");
+    expect(late("delayed", null)).toBe("Delayed");
+    expect(late("release_moved", "Releases Fri, Jan 9")).toBe("Release moved to Jan 9");
+    // The only date is the old arrival one.
+    expect(late("release_moved", "Arrives Thu, Dec 17")).toBe("Release date moved");
+    expect(orderStatus({ ...base, step: "SHIPPED", latestKind: "delayed" }).late).toBe(false);
+  });
+
+  it("has no link or number until it ships, nor once it's cancelled", () => {
+    const tracked = { trackingNumber: "1Z999AA10123456784", carrier: "UPS" };
+    for (const step of ["ORDERED", "CANCELLED"] as const) {
+      expect(orderStatus({ ...base, ...tracked, step })).toMatchObject({ href: null, title: null });
+    }
+    expect(text({ step: "CANCELLED" })).toBe("Cancelled");
+  });
+
+  it("links a shipped order to its carrier, and gives a delivered one its day", () => {
     expect(
       orderStatus({
         ...base,
@@ -233,14 +230,10 @@ describe("orderStatus", () => {
         trackingNumber: "1Z999AA10123456784",
       }),
     ).toEqual({
-      tone: "brand",
-      label: "Out for delivery",
-      detail: null,
-      tracking: {
-        text: "UPS ···6784",
-        title: "UPS 1Z999AA10123456784",
-        href: "https://www.ups.com/track?tracknum=1Z999AA10123456784",
-      },
+      text: "Out for delivery",
+      late: false,
+      title: "UPS 1Z999AA10123456784",
+      href: "https://www.ups.com/track?tracknum=1Z999AA10123456784",
     });
     // A Pokémon Center package followed on Narvar's page, with no number in the email.
     expect(
@@ -249,16 +242,17 @@ describe("orderStatus", () => {
         step: "SHIPPED",
         latestKind: "shipped",
         trackingUrl: "https://pokemoncenter.narvar.com/t/1",
-      }).tracking,
-    ).toEqual({ text: "Track package", title: null, href: "https://pokemoncenter.narvar.com/t/1" });
-    // Dated in Oklahoma: 3 a.m. UTC on the 9th is still the 8th there.
-    expect(
-      orderStatus({ ...base, step: "DELIVERED", stepAt: new Date(Date.UTC(2026, 11, 9, 3)) }),
-    ).toMatchObject({
-      tone: "good",
-      label: "Delivered",
-      detail: "Dec 8",
+      }),
+    ).toEqual({
+      text: "Shipped",
+      late: false,
+      title: null,
+      href: "https://pokemoncenter.narvar.com/t/1",
     });
+    // Dated in Oklahoma: 3 a.m. UTC on the 9th is still the 8th there.
+    expect(text({ step: "DELIVERED", stepAt: new Date(Date.UTC(2026, 11, 9, 3)) })).toMatch(
+      /^Delivered Dec 8/,
+    );
   });
 });
 

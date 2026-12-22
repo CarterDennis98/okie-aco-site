@@ -1,13 +1,10 @@
+import { shortDate } from "@/lib/format";
 import { carrierName, trackingHref } from "@/lib/orders/progress";
 
 /**
- * A followed order's status as the dashboard says it: a word, a tone, when it's due, and where
- * to follow the package. Pure. The words and tones are the Marketplace claims' (claim-status.tsx)
- * -- ordered and shipped in Okie red, delivered green -- plus amber for a delay.
+ * A tracked order's status as the dashboard says it: one short phrase, whether it's a problem,
+ * and where to follow the package. Pure.
  */
-
-/** components/ui/styles.ts Tone. */
-export type OrderTone = "good" | "warn" | "risk" | "brand" | "neutral";
 
 export type OrderStatusInput = {
   step: "ORDERED" | "SHIPPED" | "DELIVERED" | "CANCELLED";
@@ -21,60 +18,59 @@ export type OrderStatusInput = {
 };
 
 export type OrderStatus = {
-  tone: OrderTone;
-  label: string;
-  /** "Arrives Thu, Dec 18", "Releases Fri, Jan 9" -- or, delivered, the day it came: "Dec 14". */
-  detail: string | null;
-  /** "UPS ···6784", its whole number for a tooltip, and the carrier's page for it. */
-  tracking: { text: string; title: string | null; href: string | null } | null;
+  /** "Arrives Dec 24", "Out for delivery", "Delivered Dec 9". */
+  text: string;
+  /** Later than it was: a delay, or a release date that moved. */
+  late: boolean;
+  /** The carrier's page for the package. */
+  href: string | null;
+  /** "UPS 1Z999AA10123456784", for a tooltip. */
+  title: string | null;
 };
 
-const DAY = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  timeZone: "America/Chicago",
-});
+/** "Arrives Thu, Dec 24" as "Arrives Dec 24": the date is what's asked for. */
+function withoutWeekday(estimate: string): string {
+  return estimate.replace(/\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*,\s*/g, "");
+}
 
-function trackingOf(order: OrderStatusInput): OrderStatus["tracking"] {
-  const href = trackingHref(order);
-  const number = order.trackingNumber?.replace(/\s+/g, "") || null;
-  if (!href && !number) return null;
-  const carrier = carrierName(order);
-  const text =
-    [carrier, number ? `···${number.slice(-4)}` : null].filter(Boolean).join(" ") ||
-    "Track package";
-  return { text, title: number ? [carrier, number].filter(Boolean).join(" ") : null, href };
+/** The date alone, off an estimate that starts with this verb: "Jan 6". */
+function dateAfter(verb: "Arrives" | "Releases", estimate: string | null): string | null {
+  return estimate?.startsWith(`${verb} `) ? withoutWeekday(estimate.slice(verb.length + 1)) : null;
+}
+
+function textOf(order: OrderStatusInput): string {
+  switch (order.step) {
+    case "CANCELLED":
+      return "Cancelled";
+    case "DELIVERED":
+      return `Delivered ${shortDate(order.stepAt)}`;
+    case "SHIPPED":
+      if (order.latestKind === "out_for_delivery") return "Out for delivery";
+      return order.estimate ? withoutWeekday(order.estimate) : "Shipped";
+    default: {
+      if (order.latestKind === "delayed") {
+        const date = dateAfter("Arrives", order.estimate);
+        return date ? `Delayed to ${date}` : "Delayed";
+      }
+      if (order.latestKind === "release_moved") {
+        const date = dateAfter("Releases", order.estimate);
+        return date ? `Release moved to ${date}` : "Release date moved";
+      }
+      if (order.estimate) return withoutWeekday(order.estimate);
+      return `${order.preorder ? "Preordered" : "Ordered"} ${shortDate(order.stepAt)}`;
+    }
+  }
 }
 
 export function orderStatus(order: OrderStatusInput): OrderStatus {
-  switch (order.step) {
-    case "CANCELLED":
-      return { tone: "neutral", label: "Cancelled", detail: null, tracking: null };
-    case "DELIVERED":
-      return {
-        tone: "good",
-        label: "Delivered",
-        detail: DAY.format(order.stepAt),
-        tracking: trackingOf(order),
-      };
-    case "SHIPPED":
-      return {
-        tone: "brand",
-        label: order.latestKind === "out_for_delivery" ? "Out for delivery" : "Shipped",
-        detail: order.estimate,
-        tracking: trackingOf(order),
-      };
-    default:
-      if (order.latestKind === "delayed")
-        return { tone: "warn", label: "Delayed", detail: order.estimate, tracking: null };
-      if (order.latestKind === "release_moved") {
-        return { tone: "warn", label: "New release date", detail: order.estimate, tracking: null };
-      }
-      return {
-        tone: "brand",
-        label: order.preorder ? "Preordered" : "Ordered",
-        detail: order.estimate,
-        tracking: null,
-      };
-  }
+  const followed = order.step === "SHIPPED" || order.step === "DELIVERED";
+  const number = order.trackingNumber?.replace(/\s+/g, "") || null;
+  return {
+    text: textOf(order),
+    late:
+      order.step === "ORDERED" &&
+      (order.latestKind === "delayed" || order.latestKind === "release_moved"),
+    href: followed ? trackingHref(order) : null,
+    title: followed && number ? [carrierName(order), number].filter(Boolean).join(" ") : null,
+  };
 }

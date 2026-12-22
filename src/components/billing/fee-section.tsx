@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Status } from "@/components/ui/status";
-import { PANEL, SECTION_BAR, SECTION_TITLE, TABLE_HEAD } from "@/components/ui/styles";
+import { PANEL, SECTION_TITLE, TABLE_HEAD } from "@/components/ui/styles";
 import type { FeeFilter, FeeList, FeeRow } from "@/db/queries/fees";
 import { count } from "@/lib/format";
 import { money } from "@/lib/money";
@@ -36,7 +36,6 @@ export function FeeSection({ fees, filter, viewerId }: { fees: FeeList; filter: 
   return (
     <section className="mt-12">
       <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
         Generation and Marketplace fees
       </h2>
       <p className="text-xs text-[var(--color-muted)]">

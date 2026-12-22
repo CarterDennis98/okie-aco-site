@@ -809,12 +809,12 @@ export function ShikariReview({
           </div>
           <p className="mt-1 text-[var(--color-muted)]">
             Pending profile changes are still pending — once the backups are loaded, confirm them on
-            the{" "}
+            the admin{" "}
             <Link
               href="/admin/profiles"
               className="underline underline-offset-2 hover:text-[var(--color-fg)]"
             >
-              Admin page
+              Profiles page
             </Link>
             . If a download didn&rsquo;t start, use its Download again button.
           </p>

@@ -1,5 +1,8 @@
 /** Presentation helpers. No money formatting here -- see money.ts. */
 
+/** Central, where every drop is named. */
+const ZONE = "America/Chicago";
+
 /** "3 minutes ago", "2 hours ago", "yesterday". Coarse on purpose. */
 export function relativeTime(date: Date, now: Date = new Date()): string {
   const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
@@ -14,6 +17,17 @@ export function relativeTime(date: Date, now: Date = new Date()): string {
 
   const months = Math.floor(days / 30);
   return months === 1 ? "last month" : `${months} months ago`;
+}
+
+/** "Dec 18", in Central, with the year once it isn't this one: "Dec 18, 2025". */
+export function shortDate(date: Date, now: Date = new Date()): string {
+  const year = (d: Date) => d.toLocaleDateString("en-US", { year: "numeric", timeZone: ZONE });
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: year(date) === year(now) ? undefined : "numeric",
+    timeZone: ZONE,
+  });
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
-import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON, PANEL, SECTION_BAR, SECTION_TITLE, TABLE_HEAD } from "@/components/ui/styles";
+import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON, PANEL, SECTION_TITLE, TABLE_HEAD } from "@/components/ui/styles";
 import type { OverseenClaimRow } from "@/db/queries/marketplace";
 import { relativeTime } from "@/lib/format";
 import { timeUntil } from "@/lib/marketplace/deadline";
@@ -45,7 +45,6 @@ export function AllClaims({
     <>
       <section className="mt-6">
         <h2 className={`${SECTION_TITLE} mb-1`}>
-          <span aria-hidden className={SECTION_BAR} />
           Sellers
         </h2>
         <p className="mb-3 text-xs text-[var(--color-muted)]">
@@ -103,7 +102,6 @@ export function AllClaims({
 
       <section className="mt-8">
         <h2 className={`${SECTION_TITLE} mb-3`}>
-          <span aria-hidden className={SECTION_BAR} />
           Claims
         </h2>
         <div className="mb-3 flex flex-wrap items-center gap-3">

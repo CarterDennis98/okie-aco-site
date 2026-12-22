@@ -20,7 +20,6 @@ import {
   FIELD,
   LABEL,
   PANEL,
-  SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 import { TestButton } from "@/components/vault/imap-test-controls";
@@ -228,10 +227,7 @@ export function EmailCredentials({
   return (
     // The id is what the generation request form links to when it saves a new inbox here.
     <section id="email-app-passwords" className="mt-12 scroll-mt-6">
-      <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
-        Email app passwords
-      </h2>
+      <h2 className={`${SECTION_TITLE} mb-2`}>Email app passwords</h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
         Retailers send a verification code to your email during login. With an app password saved,
         we can read that code automatically instead of messaging you mid-drop.

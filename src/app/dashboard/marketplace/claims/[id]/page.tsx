@@ -7,9 +7,10 @@ import { ClaimStatusBadge } from "@/components/marketplace/claim-status";
 import { ChangeCheckout, ClaimProgress, RevealCard } from "@/components/marketplace/claim-tools";
 import { ClaimsExport } from "@/components/marketplace/claims-export";
 import { RefreshTracking } from "@/components/marketplace/tracking-tools";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { MemberHeader } from "@/components/member-header";
+import { SiteFooter } from "@/components/site-shell";
 import { LeadDot, Status } from "@/components/ui/status";
-import { PAGE_WIDTH, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { MEMBER_PAGE, PANEL, SECTION_TITLE } from "@/components/ui/styles";
 import {
   getCheckoutChoices,
   getClaimBatchFor,
@@ -130,9 +131,9 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
+      <main className={MEMBER_PAGE}>
         {/* One claim, read top to bottom: kept to a readable width at the page’s left edge,
             under the logo, rather than stretched across all of it. */}
         <div className="max-w-4xl">
@@ -176,7 +177,6 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
 
           <section className="mt-10">
             <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
               {batch.claims.length > 1 ? "Orders" : "Order"}
             </h2>
             {moving && (
@@ -243,7 +243,6 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
 
           <section className="mt-10">
             <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
               Checkout details
             </h2>
             {sellerView && batch.checkouts ? (
@@ -352,7 +351,6 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
 
           <section className="mt-10">
             <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
               History
             </h2>
             <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>

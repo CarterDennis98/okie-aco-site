@@ -457,28 +457,22 @@ describe.skipIf(!canRun)("member order tracking", () => {
     expect(await dms()).toHaveLength(1);
   });
 
-  it("shows each order where it is on the dashboard, and the bar what's in its way", async () => {
+  it("shows each order where it is on the dashboard, and what's in the way", async () => {
     const { recentCheckouts } = await getMemberDashboard(MEMBER);
     const status = (key: string) => recentCheckouts.find((c) => c.id === checkouts[key])?.order;
     expect(status("shipped")).toMatchObject({
-      tone: "good",
-      label: "Delivered",
-      tracking: { text: "FedEx ···2301" },
+      text: expect.stringMatching(/^Delivered /),
+      title: expect.stringMatching(/^FedEx \d+2301$/),
     });
     expect(status("pokemon")).toEqual({
-      tone: "brand",
-      label: "Shipped",
-      detail: null,
-      tracking: {
-        text: "UPS ···6784",
-        title: "UPS 1Z999AA10123456784",
-        href: "https://www.ups.com/track?tracknum=1Z999AA10123456784",
-      },
+      text: "Shipped",
+      late: false,
+      title: "UPS 1Z999AA10123456784",
+      href: "https://www.ups.com/track?tracknum=1Z999AA10123456784",
     });
-    expect(status("delayed")).toMatchObject({ tone: "neutral", label: "Cancelled" });
+    expect(status("delayed")).toMatchObject({ text: "Cancelled", late: false });
     expect(status("late")).toMatchObject({
-      label: "Shipped",
-      tracking: { href: "https://www.fedex.com/fedextrack/?trknbr=770000002303" },
+      href: "https://www.fedex.com/fedextrack/?trknbr=770000002303",
     });
     expect(status("walmart")).toBeNull();
 
@@ -491,17 +485,15 @@ describe.skipIf(!canRun)("member order tracking", () => {
         assigneeId: RUNNER,
       },
     });
-    const bar = await getOrderTracking(MEMBER);
-    expect(bar).toMatchObject({
+    expect(await getOrderTracking(MEMBER)).toEqual({
       on: true,
       // The Pokémon Center order and the one shipped a week ago are still on their way.
       following: 2,
       refused: [],
-      waiting: [],
-      uncovered: [{ label: "Pokémon Center", count: 1 }],
+      uncovered: [{ label: "Pokémon Center", emails: ["orders-spec-other@icloud.com"] }],
       relevant: true,
     });
-    expect(bar.lastCheckedAt).not.toBeNull();
+    expect((await mailbox()).ordersCheckedAt).not.toBeNull();
     await prisma.vaultAccount.deleteMany({ where: { email: "orders-spec-other@icloud.com" } });
   });
 
@@ -611,8 +603,7 @@ describe.skipIf(!canRun)("member order tracking", () => {
     // Switched off: nothing read, and what it found is deleted.
     expect(await setOrderTracking({ on: false })).toEqual({
       ok: true,
-      message:
-        "Order tracking is off: your order emails aren't read for it, and what it found is deleted.",
+      message: "Order tracking is off, and what it found is deleted.",
     });
     expect(
       await prisma.checkoutOrder.count({ where: { checkoutId: { in: Object.values(checkouts) } } }),
@@ -622,7 +613,7 @@ describe.skipIf(!canRun)("member order tracking", () => {
     expect(logins(server)).toEqual([]);
     expect(await checkMyOrders()).toEqual({
       ok: false,
-      error: "Order tracking is switched off. Switch it on first.",
+      error: "Order tracking is off. Press Track orders to turn it on.",
     });
     expect(await getOrderTracking(MEMBER)).toMatchObject({ on: false });
     expect(await setOrderTracking({ on: "yes" })).toMatchObject({ ok: false });
@@ -646,7 +637,7 @@ describe.skipIf(!canRun)("member order tracking", () => {
     serve([]);
     expect(await checkMyOrders()).toEqual({
       ok: true,
-      message: "Read your order emails — nothing new.",
+      message: "No updates.",
     });
     expect(await checkMyOrders()).toEqual({
       ok: false,

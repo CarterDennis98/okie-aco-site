@@ -31,7 +31,6 @@ import {
   FIELD,
   LABEL,
   PANEL,
-  SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 import { PasswordInput } from "@/components/vault/password-input";
@@ -480,10 +479,7 @@ export function AddressBook({
 
   return (
     <section id="address-book" className="mt-12 scroll-mt-6">
-      <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
-        Address book
-      </h2>
+      <h2 className={`${SECTION_TITLE} mb-2`}>Address book</h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">
         Save the addresses and cards you use once, then fill a new profile on any retailer from them
         with <span className="text-[var(--color-fg)]">Add profile</span>. Only you see these, and

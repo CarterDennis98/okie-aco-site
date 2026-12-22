@@ -28,6 +28,8 @@ export type FeeRow = {
   title: string;
   /** "10 iCloud HMEs + Target accounts", "Marketplace · Target" */
   detail: string;
+  /** Marketplace: where the win was. Null for generation, which can be for several. */
+  site: string | null;
   memberId: string;
   memberName: string;
   /** Their Discord username, which the admin search matches as well as the name. */
@@ -131,6 +133,7 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
       href: `/dashboard/services/${r.id}`,
       title: r.kind === "BANDAI" ? `Premium Bandai request #${r.number}` : `Account generation #${r.number}`,
       detail: requestSummary(r, scope.whose),
+      site: null,
       memberId: r.discordUserId,
       memberName: nameOf(r.discordUserId),
       memberUsername: usernameOf(r.discordUserId),
@@ -156,6 +159,7 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
       href: `/dashboard/marketplace/claims/${batchId}`,
       title: `${list.length > 1 ? `${list.length} wins of ` : ""}${listing.qty > 1 ? `${listing.qty} × ` : ""}${productTitle(listing)}`,
       detail: `Marketplace · ${marketSiteLabel(listing.siteKey)}`,
+      site: listing.siteKey,
       memberId: first.buyerId,
       memberName: nameOf(first.buyerId),
       memberUsername: usernameOf(first.buyerId),

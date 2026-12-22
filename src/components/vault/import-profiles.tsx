@@ -16,7 +16,6 @@ import {
   FIELD,
   LABEL,
   PANEL,
-  SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 
@@ -75,7 +74,6 @@ export function ImportProfiles({ siteKeys }: { siteKeys: string[] }) {
   return (
     <section className="mt-12">
       <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
         {valorSites.length > 0 ? "Import from AYCD or Valor" : "Import from AYCD"}
       </h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">

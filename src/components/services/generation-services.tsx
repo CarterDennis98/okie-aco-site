@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BandaiRequestForm } from "@/components/services/bandai-request-form";
 import { GenRequestForm, type GenMailboxChoice } from "@/components/services/gen-request-form";
 import { GenRequestList } from "@/components/services/gen-request-list";
-import { PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { PANEL, SECTION_TITLE } from "@/components/ui/styles";
 import type { GenRequestRow } from "@/db/queries/services";
 import { BANDAI_GEN_NAME } from "@/lib/auth/staff";
 import type { GenPrices, GenSpecialRule } from "@/lib/services/pricing";
@@ -35,7 +35,6 @@ export function GenerationServices({
   return (
     <section id="generation-services" className="mt-12 scroll-mt-6">
       <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
         Generation services
       </h2>
       <p className="mb-4 max-w-2xl text-sm text-[var(--color-muted)]">

@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { AdminNav } from "@/components/admin-nav";
 import { AcoCredit } from "@/components/billing/aco-credit";
 import { AdHocFee } from "@/components/billing/ad-hoc-fee";
 import { ChargeRow } from "@/components/billing/charge-row";
 import { FeeSection } from "@/components/billing/fee-section";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { MemberHeader } from "@/components/member-header";
+import { SiteFooter } from "@/components/site-shell";
 import {
   BUTTON_OUTLINE,
   BUTTON_OUTLINE_SM,
@@ -31,8 +31,7 @@ import {
 import { getAdHocSites } from "@/db/queries/ad-hoc";
 import { getAdminFees } from "@/db/queries/fees";
 import { getAcoCreditHolders, getCreditMemberOptions } from "@/db/queries/aco-credit";
-import { getPendingChangeCount } from "@/db/queries/admin-vault";
-import { ALL_SITES, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
+import { ALL_SITES, operatorId } from "@/lib/auth/admin-scope";
 import { chargeScopeOf, requireAnyAdmin } from "@/lib/auth/guard";
 import { payeeForSite, payeeLabel } from "@/lib/billing/payees";
 import { count, plural } from "@/lib/format";
@@ -104,12 +103,10 @@ export default async function AdminChargesPage({
   const payee =
     scoped ?? (params.payee && payees.includes(params.payee) ? params.payee : undefined);
 
-  const [result, totals, drops, pendingChanges, adHocSites, fees] = await Promise.all([
+  const [result, totals, drops, adHocSites, fees] = await Promise.all([
     getAdminCharges({ filter, search, from, to, page, payeeId: payee }),
     getAdminChargeTotals(payee),
     getDropDates(payee),
-    // The viewer's own queue -- what the badge on the Profiles link is asking them to do.
-    getPendingChangeCount(vaultScopeFor(viewer).scope),
     // Where they can bill by hand: retailers they run, with profiles assigned to them.
     getAdHocSites(
       viewer.discordUserId,
@@ -157,17 +154,10 @@ export default async function AdminChargesPage({
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
       <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
-        <AdminNav
-          current="charges"
-          showImap={viewer.isAdmin}
-          showExport={isOperator}
-          pendingChanges={pendingChanges}
-        />
-
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold tracking-tight text-white">Charges</h1>
           <div className="flex flex-wrap items-center gap-2">
             {isOperator && <AcoCredit members={creditMembers} />}

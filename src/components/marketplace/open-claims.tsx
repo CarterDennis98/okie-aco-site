@@ -5,7 +5,7 @@ import { useState } from "react";
 import { FeeBadge } from "@/components/marketplace/claim-status";
 import { ClaimsExport } from "@/components/marketplace/claims-export";
 import { Status } from "@/components/ui/status";
-import { PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { PANEL, SECTION_TITLE } from "@/components/ui/styles";
 import { plural } from "@/lib/format";
 import { MAX_EXPORT_CLAIMS } from "@/lib/marketplace/claim-export";
 import { winsLine } from "@/lib/marketplace/claim-lines";
@@ -42,10 +42,7 @@ export function OpenClaims({
 
   return (
     <section id="open-claims" className="mt-8 scroll-mt-6">
-      <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
-        Open claims
-      </h2>
+      <h2 className={`${SECTION_TITLE} mb-2`}>Open claims</h2>
       <p className="max-w-3xl text-xs text-[var(--color-muted)]">
         <span className="font-semibold text-white tabular-nums">{wins}</span> {plural(wins, "win")}{" "}
         from <span className="font-semibold text-white tabular-nums">{buyers}</span>{" "}

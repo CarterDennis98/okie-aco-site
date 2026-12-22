@@ -7,7 +7,6 @@ import {
   FILTER_OFF,
   FILTER_ON,
   PANEL,
-  SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 import type { FeeFilter, FeeList } from "@/db/queries/fees";
@@ -61,10 +60,7 @@ export function SellerFees({
   const { totals } = fees;
   return (
     <section className="mt-8">
-      <h2 className={`${SECTION_TITLE} mb-2`}>
-        <span aria-hidden className={SECTION_BAR} />
-        Fees owed to you
-      </h2>
+      <h2 className={`${SECTION_TITLE} mb-2`}>Fees owed to you</h2>
       <p className="text-xs text-[var(--color-muted)]">
         Buyers pay you directly; open a claim to confirm its fee arrived.{" "}
         <span className="font-semibold text-white tabular-nums">{money(totals.owedCents)}</span>{" "}

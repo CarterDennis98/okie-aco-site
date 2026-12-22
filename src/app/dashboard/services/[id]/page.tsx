@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { MemberHeader } from "@/components/member-header";
+import { SiteFooter } from "@/components/site-shell";
 import { BandaiWorkEditor } from "@/components/services/bandai-work-editor";
 import { GenStaffControls, GenWithdrawButton } from "@/components/services/gen-request-actions";
 import { GenMailboxes } from "@/components/services/gen-mailboxes";
@@ -9,7 +10,7 @@ import { CopyBox, GenResults } from "@/components/services/gen-results";
 import { GenStatusBadge } from "@/components/services/gen-status";
 import { GenWorkEditor } from "@/components/services/gen-work-editor";
 import { LeadDot } from "@/components/ui/status";
-import { PAGE_TITLE, PAGE_WIDTH, PANEL, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { PAGE_TITLE, MEMBER_PAGE, PANEL, SECTION_TITLE } from "@/components/ui/styles";
 import type { DeliveryStatus } from "@/generated/prisma/enums";
 import { getGenRequestFor, getGenRequestMailboxes } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
@@ -100,9 +101,9 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
+      <main className={MEMBER_PAGE}>
         {/* One request, read top to bottom: kept to a readable width at the page’s left edge,
             under the logo, rather than stretched across all of it. */}
         <div className="max-w-4xl">
@@ -159,7 +160,6 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
           {request.status === "PAID" && isWorker && (
             <section className="mt-10">
               <h2 className={`${SECTION_TITLE} mb-3`}>
-                <span aria-hidden className={SECTION_BAR} />
                 Hand back the work
               </h2>
               {bandai ? (
@@ -187,7 +187,6 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
           {mailboxes && (
             <section className="mt-10">
               <h2 className={`${SECTION_TITLE} mb-3`}>
-                <span aria-hidden className={SECTION_BAR} />
                 IMAP settings
               </h2>
               {/* The inbox they picked for this request. A request from before the form asked for
@@ -227,7 +226,6 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
           {request.status === "COMPLETED" && (isOwner || isWorker) && hasResults(request) && (
             <section className="mt-10">
               <h2 className={`${SECTION_TITLE} mb-3`}>
-                <span aria-hidden className={SECTION_BAR} />
                 {isOwner ? "Your results" : "Results"}
               </h2>
               <GenResults
@@ -243,7 +241,6 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
 
           <section className="mt-10">
             <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
               The request
             </h2>
             <div className={`${PANEL} px-5 py-4`}>
@@ -306,7 +303,6 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
 
           <section className="mt-10">
             <h2 className={`${SECTION_TITLE} mb-3`}>
-              <span aria-hidden className={SECTION_BAR} />
               History
             </h2>
             <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>

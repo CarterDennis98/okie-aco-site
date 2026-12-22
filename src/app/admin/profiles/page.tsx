@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Fragment } from "react";
-import { AdminNav } from "@/components/admin-nav";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { MemberHeader } from "@/components/member-header";
+import { SiteFooter } from "@/components/site-shell";
 import { Status } from "@/components/ui/status";
 import {
   BUTTON_OUTLINE,
@@ -42,9 +42,8 @@ import {
   type SavedError,
 } from "@/components/vault/profile-error-editor";
 import { MoveAll, RunnerSelect, type RunnerOption } from "@/components/vault/runner-select";
-import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
-import { EVERYONE, coverOf, operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
-import { chargeScopeOf, requireAnyAdmin } from "@/lib/auth/guard";
+import { EVERYONE, coverOf, vaultScopeFor } from "@/lib/auth/admin-scope";
+import { requireAnyAdmin } from "@/lib/auth/guard";
 import { count, plural, relativeTime } from "@/lib/format";
 import { skuListFor } from "@/lib/products/sku-lists";
 import {
@@ -140,9 +139,8 @@ export default async function AdminProfilesPage({
   // which default to the viewer's own share, so leaving it off in the own view is correct.
   const runnerParam = ownView ? undefined : runner;
 
-  const [sitesHeld, pending, changes, inUse] = await Promise.all([
+  const [sitesHeld, changes, inUse] = await Promise.all([
     getVaultSites(scope),
-    getPendingConfirmationCount(chargeScopeOf(viewer)),
     getPendingChanges(changeFilter, scope),
     viewer.isAdmin ? getAssigneesInUse() : Promise.resolve([]),
   ]);
@@ -166,7 +164,7 @@ export default async function AdminProfilesPage({
     const names = await getRunnerNames(runnerTabs.filter((id) => id !== EVERYONE));
     return (
       <>
-        <SiteHeader signedIn />
+        <MemberHeader viewer={viewer} />
         <main className={`mx-auto ${PAGE_WIDTH} px-5 py-14`}>
           <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
           <RunnerTabs
@@ -349,17 +347,10 @@ export default async function AdminProfilesPage({
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
       <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
-        <AdminNav
-          current="profiles"
-          showImap={viewer.isAdmin}
-          showExport={viewer.discordUserId === operatorId()}
-          pendingCharges={pending}
-        />
-
-        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Profiles</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
         {/* Capped, so it doesn't run the full width of the wide page as lines too long to
             read. */}
         <p className="mt-2 max-w-4xl text-sm text-[var(--color-muted)]">

@@ -43,12 +43,12 @@ export const PAGE_TITLE = "text-2xl font-bold tracking-tight text-white";
  */
 export const PAGE_WIDTH = "max-w-[100rem]";
 
-/** A section's h2: 20px / 700. Pair with SECTION_BAR for the short red mark before it. */
+/** Every signed-in page's <main>, so each one starts at the same height under the menu. */
+export const MEMBER_PAGE = `mx-auto ${PAGE_WIDTH} px-5 py-8 sm:py-10`;
+
+/** A section's h2: 20px / 700. */
 export const SECTION_TITLE =
   "flex items-center gap-2.5 text-xl font-bold tracking-tight text-white";
-
-/** The short red mark before a section title. Decorative: render it aria-hidden. */
-export const SECTION_BAR = "h-5 w-1 shrink-0 rounded-full bg-[var(--color-brand)]";
 
 /** A field's label: 12px metadata. */
 export const LABEL = "mb-1 block text-xs font-medium text-[var(--color-muted)]";

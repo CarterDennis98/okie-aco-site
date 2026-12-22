@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/db/client";
 import { requireMember } from "@/lib/auth/guard";
+import { plural } from "@/lib/format";
 import {
   checkMemberOrders,
   ORDERS_REFRESH_COOLDOWN_MS,
@@ -38,8 +39,8 @@ function says(result: OrdersCheck): OrdersResult {
   }
   const found =
     result.updated === 0
-      ? "Read your order emails — nothing new."
-      : `Read your order emails — ${result.updated} update${result.updated === 1 ? "" : "s"}${result.told ? ", and the bot DMed you about it" : ""}.`;
+      ? "No updates."
+      : `${result.updated} ${plural(result.updated, "order")} updated.`;
   return result.trouble.length === 0
     ? { ok: true, message: found }
     : { ok: true, message: `${found} Couldn't read ${troubleList(result.trouble)}.` };
@@ -68,7 +69,7 @@ export async function checkMyOrders(): Promise<OrdersResult> {
     });
     if (!member) return { ok: false, error: "Reload the page and try again." };
     if (member.orderTrackingOffAt)
-      return { ok: false, error: "Order tracking is switched off. Switch it on first." };
+      return { ok: false, error: "Order tracking is off. Press Track orders to turn it on." };
     const waitMs =
       ORDERS_REFRESH_COOLDOWN_MS - (now.getTime() - (member.ordersRefreshedAt?.getTime() ?? 0));
     const minutes = Math.max(1, Math.ceil(waitMs / 60_000));
@@ -104,8 +105,7 @@ export async function setOrderTracking(raw: unknown): Promise<OrdersResult> {
     revalidatePath(DASHBOARD);
     return {
       ok: true,
-      message:
-        "Order tracking is on. Your order emails are read every three hours while an order's on its way — the first read within three hours, or now with Check for updates.",
+      message: "Order tracking is on. Press Check for updates to read your order emails now.",
     };
   }
 
@@ -125,7 +125,6 @@ export async function setOrderTracking(raw: unknown): Promise<OrdersResult> {
   revalidatePath(DASHBOARD);
   return {
     ok: true,
-    message:
-      "Order tracking is off: your order emails aren't read for it, and what it found is deleted.",
+    message: "Order tracking is off, and what it found is deleted.",
   };
 }

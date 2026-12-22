@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { MemberHeader } from "@/components/member-header";
 import { AddressBook } from "@/components/vault/address-book";
 import { EmailCredentials } from "@/components/vault/email-credentials";
 import { ImportProfiles } from "@/components/vault/import-profiles";
 import { GenerationServices } from "@/components/services/generation-services";
 import { SiteSwitcher } from "@/components/vault/site-switcher";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { PAGE_WIDTH, PANEL } from "@/components/ui/styles";
+import { SiteFooter } from "@/components/site-shell";
+import { MEMBER_PAGE, PANEL } from "@/components/ui/styles";
 import { getAddressBook } from "@/db/queries/address-book";
 import { getProfileActivity } from "@/db/queries/profile-activity";
 import {
@@ -96,17 +97,10 @@ export default async function ProfilesPage() {
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
-        <Link
-          href="/dashboard"
-          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-        >
-          ← Dashboard
-        </Link>
-
-        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Profiles</h1>
+      <main className={MEMBER_PAGE}>
+        <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
           The accounts and checkout details we use on your behalf. Keep these current and you never
           have to send updated card or address details again.

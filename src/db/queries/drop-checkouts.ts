@@ -4,6 +4,7 @@ import { prisma } from "@/db/client";
 import { billCoversCheckout } from "@/lib/billing/payees";
 import { productLabel } from "@/lib/normalize";
 import { resolveSiteLogo } from "@/lib/site-logo";
+import { mainSite } from "@/lib/sites";
 
 /**
  * Checkouts grouped by drop, then by the profile they landed on.
@@ -54,6 +55,8 @@ export type DropGroup = {
   /** The billing run this window came from. Null for the not-yet-billed group. */
   runId: string | null;
   dropLabel: string;
+  /** The retailer most of it came from, for the row's logo. */
+  site: string | null;
   windowStart: Date;
   windowEnd: Date;
   checkoutCount: number;
@@ -156,6 +159,7 @@ function summarize(
   return {
     runId,
     dropLabel,
+    site: mainSite(rows),
     windowStart,
     windowEnd,
     checkoutCount: rows.length,

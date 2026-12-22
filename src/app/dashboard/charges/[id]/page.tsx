@@ -2,10 +2,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ClaimPayment } from "@/components/billing/claim-payment";
+import { MemberHeader } from "@/components/member-header";
 import { SiteChip } from "@/components/site-chip";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { SiteFooter } from "@/components/site-shell";
 import { Status } from "@/components/ui/status";
-import { PAGE_WIDTH, PANEL, TABLE_HEAD } from "@/components/ui/styles";
+import { MEMBER_PAGE, PANEL, TABLE_HEAD } from "@/components/ui/styles";
 import { getMemberCharge } from "@/db/queries/member";
 import { count, plural } from "@/lib/format";
 import { methodLabel } from "@/lib/billing/methods";
@@ -50,9 +51,9 @@ export default async function ChargePage({ params }: PageProps<"/dashboard/charg
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
+      <main className={MEMBER_PAGE}>
         {/* One charge, read top to bottom: kept to a readable width at the page’s left edge,
             under the logo, rather than stretched across all of it. */}
         <div className="max-w-4xl">

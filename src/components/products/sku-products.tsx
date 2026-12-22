@@ -16,7 +16,6 @@ import {
   COUNT_NEUTRAL,
   PANEL,
   ROWS_TWO_UP,
-  SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 import type { CatalogProduct } from "@/db/queries/products";
@@ -112,7 +111,6 @@ export function SkuProducts({
     <section aria-labelledby="skus" className="mt-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 id="skus" className={SECTION_TITLE}>
-          <span aria-hidden className={SECTION_BAR} />
           SKUs
         </h2>
         {canPost && <SkuProductEditor site={site} product={null} sets={sets} />}

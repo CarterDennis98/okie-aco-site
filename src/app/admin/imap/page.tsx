@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AdminNav } from "@/components/admin-nav";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { MemberHeader } from "@/components/member-header";
+import { SiteFooter } from "@/components/site-shell";
 import { Status } from "@/components/ui/status";
 import {
   BUTTON_OUTLINE,
@@ -14,14 +14,11 @@ import {
 import { AdminMemberEmailsPanel } from "@/components/vault/admin-member-emails";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 import { SweepMailboxes, TestButton } from "@/components/vault/imap-test-controls";
-import { getPendingConfirmationCount } from "@/db/queries/admin-charges";
 import {
   getAllMailboxesForAdmin,
   getMemberEmailsForAdmin,
   getMemberIdentity,
-  getPendingChangeCount,
 } from "@/db/queries/admin-vault";
-import { operatorId, vaultScopeFor } from "@/lib/auth/admin-scope";
 import { requireAdmin } from "@/lib/auth/guard";
 import { count, plural, relativeTime } from "@/lib/format";
 import { siteStyle } from "@/lib/sites";
@@ -57,15 +54,13 @@ export default async function AdminImapPage({
   const search = params.q?.trim() || undefined;
   const memberId = params.member?.trim() || undefined;
 
-  const [view, memberEmails, member, pendingCharges, pendingChanges] = await Promise.all([
+  const [view, memberEmails, member] = await Promise.all([
     getAllMailboxesForAdmin({ search, discordUserId: memberId }),
     // The member view reuses the panel the retailer pages used to carry, because it has
     // the one control the list can't: reveal-every-password-for-this-person, which is what
     // gets used when somebody's codes stop arriving across several accounts at once.
     memberId ? getMemberEmailsForAdmin(memberId) : Promise.resolve(null),
     memberId ? getMemberIdentity(memberId) : Promise.resolve(null),
-    getPendingConfirmationCount(),
-    getPendingChangeCount(vaultScopeFor(viewer).scope),
   ]);
 
   // An id that isn't a member at all is a typed URL, not a state to render. A member with
@@ -78,19 +73,10 @@ export default async function AdminImapPage({
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
       <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
-        {/* A full admin's page (requireAdmin), so IMAP is always in the row. */}
-        <AdminNav
-          current="imap"
-          showImap
-          showExport={viewer.discordUserId === operatorId()}
-          pendingCharges={pendingCharges}
-          pendingChanges={pendingChanges}
-        />
-
-        <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">IMAP mailboxes</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-white">Mailboxes</h1>
         <p className="mt-2 max-w-3xl text-sm text-[var(--color-muted)]">
           Every app password on file, with the retailer accounts whose verification codes land in
           it. Signed in as {viewer.displayName} — revealing or exporting a password is logged

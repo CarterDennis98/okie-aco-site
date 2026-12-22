@@ -845,6 +845,20 @@ export function groupBySite<T extends { site: string | null }>(
 }
 
 /** First letter of each word, max 2 — the fallback when no logo file exists. */
+/**
+ * The retailer most of these were bought from, for the one logo a drop's row has room for.
+ * Null when none of them says.
+ */
+export function mainSite(
+  rows: readonly { site: string | null; quantity: number }[],
+): string | null {
+  const units = new Map<string, number>();
+  for (const { site, quantity } of rows) {
+    if (site) units.set(siteKey(site), (units.get(siteKey(site)) ?? 0) + quantity);
+  }
+  return [...units].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export function siteMonogram(label: string): string {
   return label
     .split(/\s+/)

@@ -8,7 +8,8 @@ import { OpenClaims } from "@/components/marketplace/open-claims";
 import { SellerBatches } from "@/components/marketplace/seller-batches";
 import { SELLER_FEE_FILTERS, SellerFees } from "@/components/marketplace/seller-fees";
 import { SellerMailboxes } from "@/components/marketplace/tracking-tools";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { MemberHeader } from "@/components/member-header";
+import { SiteFooter } from "@/components/site-shell";
 import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
 import {
   BUTTON_OUTLINE_SM,
@@ -20,9 +21,8 @@ import {
   FILTER_OFF,
   FILTER_ON,
   PAGE_TITLE,
-  PAGE_WIDTH,
+  MEMBER_PAGE,
   PANEL,
-  SECTION_BAR,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 import { getSellerFees, type FeeFilter } from "@/db/queries/fees";
@@ -158,17 +158,10 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
-        <Link
-          href="/dashboard"
-          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-        >
-          ← Dashboard
-        </Link>
-
-        <h1 className={`${PAGE_TITLE} mt-5`}>Marketplace</h1>
+      <main className={MEMBER_PAGE}>
+        <h1 className={PAGE_TITLE}>Marketplace</h1>
         <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
           Raffle wins, Pokémon Center invites and Premium Bandai lottery wins from the Okie team and
           approved sellers. Claim one, pick the profile to check out with, and pay the seller their
@@ -275,7 +268,6 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
                 {bandai.length > 0 && (
                   <section aria-labelledby="market-bandai" className={rest.length > 0 ? "mt-10" : "mt-6"}>
                     <h2 id="market-bandai" className={SECTION_TITLE}>
-                      <span aria-hidden className={SECTION_BAR} />
                       Premium Bandai
                     </h2>
                     <p className="mt-1 max-w-2xl text-sm text-[var(--color-muted)]">
@@ -323,7 +315,6 @@ export default async function MarketplacePage({ searchParams }: PageProps<"/dash
             <section className="mt-8">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <h2 className={SECTION_TITLE}>
-                  <span aria-hidden className={SECTION_BAR} />
                   Your listings
                 </h2>
                 <ListingForm products={products} disabledReason={listingBlocked} />

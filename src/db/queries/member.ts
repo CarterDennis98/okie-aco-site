@@ -5,6 +5,7 @@ import { getMemberAcoCredit } from "@/db/queries/aco-credit";
 import { productLabel } from "@/lib/normalize";
 import { orderStatus, type OrderStatus } from "@/lib/orders/status";
 import { resolveSiteLogo } from "@/lib/site-logo";
+import { mainSite } from "@/lib/sites";
 
 /**
  * Queries backing the signed-in member dashboard.
@@ -49,35 +50,22 @@ export type MemberChargeSummary = {
   /** Who they pay for this one -- the operator, or whoever runs that retailer's bot. */
   payeeId: string;
   dropLabel: string;
+  /** The retailer most of its items came from, for the row's logo. */
+  site: string | null;
   windowStart: Date;
-  subtotalCents: number;
-  discountCents: number;
   /** ACO credit this charge spent. See PasBill.creditCents. */
   creditCents: number;
   totalCents: number;
   /** Recorded as received so far. Less than the total means part-paid, not paid. */
   paidCents: number;
-  ogApplied: boolean;
   paidAt: Date | null;
   /** The member said they sent it. Not the same as the operator having seen it land. */
   paidClaimedAt: Date | null;
   /** How much they said they sent, when it was less than the whole balance. */
   paidClaimedCents: number | null;
-  lineCount: number;
-  unitCount: number;
 };
 
 export type MemberDashboard = {
-  unpaidTotalCents: number;
-  unpaidCount: number;
-  /**
-   * What is still owed, per person it is owed to, largest first. A member who owes the
-   * operator AND Chess has two people to pay, and a single total with one payment button
-   * would send all of it to the operator.
-   */
-  owedByPayee: { payeeId: string; cents: number; count: number }[];
-  lifetimeCheckouts: number;
-  lifetimeUnits: number;
   /**
    * ACO credit they hold: comes off their next Okie ACO fees on its own. The note is the
    * reason the operator gave for the latest credit, when they gave one.
@@ -85,6 +73,8 @@ export type MemberDashboard = {
   acoCredit: { balanceCents: number; lastNote: string | null };
   charges: MemberChargeSummary[];
   recentCheckouts: MemberCheckout[];
+  /** True when there are older checkouts than the ones listed. */
+  hasOlderCheckouts: boolean;
 };
 
 /**
@@ -96,48 +86,32 @@ export type MemberDashboard = {
  */
 const REAL_RUNS = { run: { dryRun: false } } as const;
 
-/**
- * Matches the public feed's cap, and for the same reason: a scroll pane can hold this
- * many rows without the page becoming tens of thousands of pixels tall.
- *
- * The dashboard states when it is showing a subset. A list that silently stops at its
- * limit reads as "this is everything you have", which for the operator would mean 349
- * checkouts presented as 50.
- */
+/** The most checkouts the dashboard lists. It says when there are older ones. */
 const RECENT_CHECKOUT_LIMIT = 250;
 
 export async function getMemberDashboard(discordUserId: string): Promise<MemberDashboard> {
-  const [bills, checkoutTotals, recent, acoCredit] = await Promise.all([
+  const [bills, recent, acoCredit] = await Promise.all([
     prisma.pasBill.findMany({
       where: { discordUserId, ...REAL_RUNS },
       orderBy: { run: { windowStart: "desc" } },
       select: {
         id: true,
         payeeId: true,
-        subtotalCents: true,
-        discountCents: true,
         creditCents: true,
         totalCents: true,
-        ogApplied: true,
         paidAt: true,
         paidCents: true,
         paidClaimedAt: true,
         paidClaimedCents: true,
         run: { select: { dropLabel: true, windowStart: true } },
-        lines: { select: { qty: true } },
+        lines: { select: { qty: true, item: { select: { source: true } } } },
       },
-    }),
-
-    prisma.checkout.aggregate({
-      where: { profile: { discordUserId } },
-      _count: { _all: true },
-      _sum: { quantity: true },
     }),
 
     prisma.checkout.findMany({
       where: { profile: { discordUserId } },
       orderBy: { occurredAt: "desc" },
-      take: RECENT_CHECKOUT_LIMIT,
+      take: RECENT_CHECKOUT_LIMIT + 1,
       select: {
         id: true,
         occurredAt: true,
@@ -170,45 +144,23 @@ export async function getMemberDashboard(discordUserId: string): Promise<MemberD
     id: bill.id,
     payeeId: bill.payeeId,
     dropLabel: bill.run.dropLabel,
+    site: mainSite(
+      bill.lines.map((line) => ({ site: line.item?.source ?? null, quantity: line.qty })),
+    ),
     windowStart: bill.run.windowStart,
-    subtotalCents: bill.subtotalCents,
-    discountCents: bill.discountCents,
     creditCents: bill.creditCents,
     totalCents: bill.totalCents,
-    ogApplied: bill.ogApplied,
     paidCents: bill.paidCents,
     paidAt: bill.paidAt,
     paidClaimedAt: bill.paidClaimedAt,
     paidClaimedCents: bill.paidClaimedCents,
-    lineCount: bill.lines.length,
-    unitCount: bill.lines.reduce((sum, line) => sum + line.qty, 0),
   }));
 
-  // paidAt is still the test for "does this owe anything", by the invariant in the
-  // schema -- it is stamped exactly when paid_cents covers the bill.
-  const unpaid = charges.filter((charge) => charge.paidAt === null);
-
-  // What is LEFT, not the original totals: a member who has paid half of a $42 charge
-  // owes $21, and showing $42 would be asking for money already received.
-  const left = (charge: MemberChargeSummary) => Math.max(0, charge.totalCents - charge.paidCents);
-
-  const owedByPayee = [...Map.groupBy(unpaid, (charge) => charge.payeeId)]
-    .map(([payeeId, list]) => ({
-      payeeId,
-      cents: list.reduce((sum, charge) => sum + left(charge), 0),
-      count: list.length,
-    }))
-    .sort((a, b) => b.cents - a.cents);
-
   return {
-    unpaidTotalCents: unpaid.reduce((sum, charge) => sum + left(charge), 0),
-    unpaidCount: unpaid.length,
-    owedByPayee,
-    lifetimeCheckouts: checkoutTotals._count._all,
-    lifetimeUnits: checkoutTotals._sum.quantity ?? 0,
     acoCredit,
     charges,
-    recentCheckouts: recent.map((row) => ({
+    hasOlderCheckouts: recent.length > RECENT_CHECKOUT_LIMIT,
+    recentCheckouts: recent.slice(0, RECENT_CHECKOUT_LIMIT).map((row) => ({
       id: row.id,
       occurredAt: row.occurredAt,
       site: row.site,

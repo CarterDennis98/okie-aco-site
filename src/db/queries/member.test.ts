@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/db/client";
 import { getMemberCharge, getMemberDashboard } from "@/db/queries/member";
 import { PasRunStatus } from "@/generated/prisma/enums";
+import { balanceOf } from "@/lib/billing/balance";
 
 const canConnect = Boolean(process.env.DATABASE_URL);
 
@@ -20,6 +21,9 @@ const ALICE = "999900000000000011";
 const BOB = "999900000000000012";
 const REAL_RUN = "test-run-real";
 const DRY_RUN = "test-run-dry";
+
+const owed = (dashboard: Awaited<ReturnType<typeof getMemberDashboard>>) =>
+  balanceOf(dashboard.charges, []).owedCents;
 
 let aliceChargeId = "";
 let bobChargeId = "";
@@ -121,8 +125,7 @@ describe.skipIf(!canConnect)("member queries", () => {
   it("excludes dry runs from the outstanding balance", async () => {
     const dashboard = await getMemberDashboard(ALICE);
     // 1600 from the real run; the 5000 dry-run preview must not appear.
-    expect(dashboard.unpaidTotalCents).toBe(1600);
-    expect(dashboard.unpaidCount).toBe(1);
+    expect(owed(dashboard)).toBe(1600);
     expect(dashboard.charges.map((c) => c.id)).toEqual([aliceChargeId]);
   });
 
@@ -135,9 +138,9 @@ describe.skipIf(!canConnect)("member queries", () => {
     });
 
     const dashboard = await getMemberDashboard(ALICE);
-    expect(dashboard.unpaidTotalCents).toBe(1000);
-    // Still counted as an outstanding charge -- part-paid is not paid.
-    expect(dashboard.unpaidCount).toBe(1);
+    expect(owed(dashboard)).toBe(1000);
+    // Still an outstanding charge -- part-paid is not paid.
+    expect(dashboard.charges[0].paidAt).toBeNull();
     expect(dashboard.charges[0].paidCents).toBe(600);
 
     await prisma.pasBill.update({ where: { id: aliceChargeId }, data: { paidCents: 0 } });
@@ -150,8 +153,7 @@ describe.skipIf(!canConnect)("member queries", () => {
     });
 
     const dashboard = await getMemberDashboard(ALICE);
-    expect(dashboard.unpaidTotalCents).toBe(0);
-    expect(dashboard.unpaidCount).toBe(0);
+    expect(owed(dashboard)).toBe(0);
 
     await prisma.pasBill.update({
       where: { id: aliceChargeId },
@@ -161,7 +163,7 @@ describe.skipIf(!canConnect)("member queries", () => {
 
   it("scopes the dashboard to one member", async () => {
     const dashboard = await getMemberDashboard(BOB);
-    expect(dashboard.unpaidTotalCents).toBe(800);
+    expect(owed(dashboard)).toBe(800);
     expect(dashboard.charges.map((c) => c.id)).toEqual([bobChargeId]);
   });
 });

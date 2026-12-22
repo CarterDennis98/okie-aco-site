@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { MemberHeader } from "@/components/member-header";
 import { DropStatsPanel } from "@/components/products/drop-stats";
 import { ProductPicker } from "@/components/products/product-picker";
 import { RetailerTabs } from "@/components/products/retailer-tabs";
 import { LiveRaffles } from "@/components/raffles/live-raffles";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
-import { PAGE_WIDTH, PANEL } from "@/components/ui/styles";
+import { SiteFooter } from "@/components/site-shell";
+import { MEMBER_PAGE, PANEL } from "@/components/ui/styles";
 import {
   getCatalog,
   getDropStats,
@@ -108,9 +109,9 @@ export default async function ProductsPage() {
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
+      <main className={MEMBER_PAGE}>
         <RetailerTabs current="target" />
 
         <h1 className="mt-5 text-2xl font-bold tracking-tight text-white">Target Products</h1>

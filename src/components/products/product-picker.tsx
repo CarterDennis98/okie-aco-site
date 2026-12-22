@@ -33,7 +33,6 @@ import {
   FIELD,
   PANEL,
   ROWS_TWO_UP,
-  SECTION_BAR,
   SECTION_TITLE,
   STATUS_DOT,
 } from "@/components/ui/styles";
@@ -642,7 +641,6 @@ function SetSection({
                 strokeLinejoin="round"
               />
             </svg>
-            <span aria-hidden className={SECTION_BAR} />
             {logo && (
               // A plain <img>, as for products: see ProductImage. No backdrop: set logos are
               // cut out to sit on anything. Its name is beside it, so it says nothing itself.

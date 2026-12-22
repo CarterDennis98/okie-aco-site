@@ -1,9 +1,9 @@
-import Link from "next/link";
+import { MemberHeader } from "@/components/member-header";
 import { GenPricingEditor } from "@/components/services/gen-pricing-editor";
 import { GenRequestList } from "@/components/services/gen-request-list";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { SiteFooter } from "@/components/site-shell";
 import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
-import { COUNT_NEUTRAL, COUNT_WARN, PAGE_TITLE, PAGE_WIDTH, SECTION_BAR, SECTION_TITLE } from "@/components/ui/styles";
+import { COUNT_NEUTRAL, COUNT_WARN, PAGE_TITLE, MEMBER_PAGE, SECTION_TITLE } from "@/components/ui/styles";
 import { getGenPricing, getGenQueue, getGenSpecials, type GenQueue } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
 import { requireGenWorker } from "@/lib/auth/guard";
@@ -41,17 +41,10 @@ export default async function ServicesPage() {
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
-      <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
-        <Link
-          href="/dashboard"
-          className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-        >
-          ← Dashboard
-        </Link>
-
-        <h1 className={`${PAGE_TITLE} mt-5`}>{services ? "Generation services" : "Premium Bandai accounts"}</h1>
+      <main className={MEMBER_PAGE}>
+        <h1 className={PAGE_TITLE}>{services ? "Generation services" : "Premium Bandai accounts"}</h1>
         {services ? (
           <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
             Claim a request and the Okie bot DMs the member that it&rsquo;s yours and how to pay you.
@@ -127,7 +120,6 @@ function QueueSection({
   return (
     <section className="mt-10">
       <h2 className={`${SECTION_TITLE} mb-3`}>
-        <span aria-hidden className={SECTION_BAR} />
         {title}
         {!!count && <span className={tone === "warn" ? COUNT_WARN : COUNT_NEUTRAL}>{count}</span>}
       </h2>

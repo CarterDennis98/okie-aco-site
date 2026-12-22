@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { MemberHeader } from "@/components/member-header";
 import { RetailerTabs } from "@/components/products/retailer-tabs";
 import { SkuProducts } from "@/components/products/sku-products";
-import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { SiteFooter } from "@/components/site-shell";
 import { PAGE_WIDTH, PANEL } from "@/components/ui/styles";
 import {
   getCatalog,
@@ -49,7 +50,7 @@ export async function SkuPage({ site, viewer }: { site: SkuSite; viewer: Viewer 
 
   return (
     <>
-      <SiteHeader signedIn />
+      <MemberHeader viewer={viewer} />
 
       <main className={`mx-auto ${PAGE_WIDTH} px-5 py-10 sm:py-14`}>
         <RetailerTabs current={site} />
