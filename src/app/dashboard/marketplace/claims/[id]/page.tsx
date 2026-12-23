@@ -1,32 +1,48 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
-import { ClaimFeePanel } from "@/components/marketplace/claim-fee-panel";
-import { ClaimHeader } from "@/components/marketplace/claim-header";
-import { ClaimStatusBadge } from "@/components/marketplace/claim-status";
-import { ChangeCheckout, ClaimProgress, RevealCard } from "@/components/marketplace/claim-tools";
+import { DiscordContact } from "@/components/discord-contact";
+import { ClaimFee } from "@/components/marketplace/claim-fee";
+import {
+  ChangeCheckout,
+  RefreshTracking,
+  RevealCard,
+  UpdateOrder,
+} from "@/components/marketplace/claim-tools";
 import { ClaimsExport } from "@/components/marketplace/claims-export";
-import { RefreshTracking } from "@/components/marketplace/tracking-tools";
 import { MemberHeader } from "@/components/member-header";
+import { ProductImage } from "@/components/products/product-image";
+import { SiteLogo } from "@/components/site-logo";
 import { SiteFooter } from "@/components/site-shell";
-import { LeadDot, Status } from "@/components/ui/status";
-import { MEMBER_PAGE, PANEL, SECTION_TITLE } from "@/components/ui/styles";
+import { Chevron } from "@/components/ui/chevron";
+import { PanelFacts } from "@/components/ui/facts";
+import { MEMBER_PAGE, PAGE_TITLE, SECTION_TITLE } from "@/components/ui/styles";
 import {
   getCheckoutChoices,
   getClaimBatchFor,
   getSellerMailboxes,
-  getSellerTodoCount,
   mailboxStatus,
+  type ClaimBatch,
   type ClaimCheckout,
+  type ClaimRow,
 } from "@/db/queries/marketplace";
 import { getStaffPayment } from "@/db/queries/staff";
+import { operatorId } from "@/lib/auth/admin-scope";
 import { requireMember } from "@/lib/auth/guard";
-import { relativeTime } from "@/lib/format";
+import { listNames, relativeTime } from "@/lib/format";
 import { WINS_PER_ADDRESS } from "@/lib/marketplace/address-limit";
 import { trackingLink } from "@/lib/marketplace/carriers";
-import { dueLine, winsLine } from "@/lib/marketplace/claim-lines";
+import {
+  arrival,
+  claimSummary,
+  ORDER_WORDS,
+  sourceName,
+  winsLine,
+} from "@/lib/marketplace/claim-lines";
+import { isDue } from "@/lib/marketplace/deadline";
 import { marketSiteLabel, productTitle, tracksOrderEmails } from "@/lib/marketplace/listing-input";
-import { paymentLine } from "@/lib/staff/payment";
+import { money } from "@/lib/money";
+import { raffleTimeLabel } from "@/lib/raffles/time";
+import { resolveSiteLogo } from "@/lib/site-logo";
 
 export const dynamic = "force-dynamic";
 
@@ -67,8 +83,9 @@ const SOURCE_WORDS: Record<string, string> = {
   buyer: "by the buyer",
   seller: "by the seller",
   email: "from the order emails",
-  system: "",
 };
+
+const LINK = "underline decoration-[var(--color-edge-strong)] underline-offset-2 hover:text-white";
 
 /**
  * Wins claimed together, and every order they became.
@@ -78,7 +95,9 @@ const SOURCE_WORDS: Record<string, string> = {
  * can read the seller's side, for support -- without its controls, and without the card, which is
  * the seller's alone. Anyone else gets the same 404 as a claim that doesn't exist.
  */
-export default async function ClaimPage({ params }: PageProps<"/dashboard/marketplace/claims/[id]">) {
+export default async function ClaimPage({
+  params,
+}: PageProps<"/dashboard/marketplace/claims/[id]">) {
   const viewer = await requireMember();
   const { id } = await params;
   if (!UUID.test(id)) notFound();
@@ -88,288 +107,205 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
 
   const isBuyer = batch.viewerIs === "buyer";
   const isSeller = batch.viewerIs === "seller";
-  const sellerView = isSeller || batch.viewerIs === "admin";
-  const first = batch.claims[0];
+  const back = isBuyer
+    ? { label: "My claims", href: "/dashboard/marketplace?tab=claims" }
+    : isSeller
+      ? { label: "Selling", href: "/dashboard/marketplace?tab=selling" }
+      : viewer.discordUserId === operatorId()
+        ? { label: "All claims", href: "/dashboard/marketplace?tab=all" }
+        : { label: "Marketplace", href: "/dashboard/marketplace" };
+  const now = new Date();
+  const { listing } = batch.claims[0];
+  const { fee, feeCents, wins } = claimSummary(batch.claims);
   // Not ordered yet; and of those, the ones whose card the seller still holds. A card erased
   // after 14 days unordered can be picked again.
   const pending = batch.claims.filter((c) => c.status === "CLAIMED");
   const waiting = pending.filter((c) => c.cardHeld);
-  const moving = batch.claims.some((c) => c.status === "CLAIMED" || c.status === "ORDERED" || c.status === "SHIPPED");
+  const moving =
+    pending.length > 0 ||
+    batch.claims.some((c) => c.status === "ORDERED" || c.status === "SHIPPED");
   // "Win 2": the claims' order is the order the buyer picked them in.
+  const several = batch.claims.length > 1;
   const winOf = new Map(batch.claims.map((c, index) => [c.id, index + 1]));
-  // What each win checks out with -- a profile per win, or one for all. Cancelled wins aside.
-  const live = batch.claims.filter((c) => c.status !== "CANCELLED");
-  const shown = live.length > 0 ? live : batch.claims;
-  const perWin = new Set(shown.map((c) => `${c.sourceLabel} (${c.cardLabel})`)).size > 1;
-  // Only retailers whose order emails are read follow along by themselves: not Premium Bandai.
-  const tracked = tracksOrderEmails(first.listing.siteKey);
 
-  const [sellerPayment, choices, mailbox, toOrder] = await Promise.all([
+  const [sellerPayment, choices, mailbox] = await Promise.all([
     isBuyer ? getStaffPayment(batch.sellerId) : Promise.resolve(null),
     isBuyer && pending.length > 0 ? getCheckoutChoices(viewer.discordUserId) : Promise.resolve([]),
-    tracked ? getSellerMailboxes(batch.sellerId).then(mailboxStatus) : Promise.resolve(null),
-    isSeller && waiting.length > 0 ? getSellerTodoCount(viewer.discordUserId) : Promise.resolve(0),
+    // Only some retailers' order emails are read: not Premium Bandai's.
+    moving && tracksOrderEmails(listing.siteKey)
+      ? getSellerMailboxes(batch.sellerId).then(mailboxStatus)
+      : Promise.resolve(null),
   ]);
-
-  // Where the orders' status comes from, said above them; "Check for updates" sits beside it.
-  const statusSource = (
-    <p className="text-xs text-[var(--color-muted)]">
-      {!tracked
-        ? `${isSeller ? "You update" : `${batch.sellerName} updates`} this by hand: ${marketSiteLabel(first.listing.siteKey)}'s order emails aren't read.`
-        : mailbox
-          ? `Order status comes from ${isSeller ? "your" : `${batch.sellerName}'s`} emails${
-              mailbox.lastCheckedAt ? ` — last read ${relativeTime(mailbox.lastCheckedAt)}` : ""
-            }.`
-          : isSeller
-            ? "Connect your order emails on the Selling tab and this follows the order by itself."
-            : `${batch.sellerName} updates this by hand.`}
-      {isSeller && mailbox?.failing && (
-        <span className="text-[var(--color-warn)]"> The last read failed — check the Selling tab.</span>
-      )}
-    </p>
-  );
 
   return (
     <>
       <MemberHeader viewer={viewer} />
 
       <main className={MEMBER_PAGE}>
-        {/* One claim, read top to bottom: kept to a readable width at the page’s left edge,
-            under the logo, rather than stretched across all of it. */}
-        <div className="max-w-4xl">
-          <Link
-            href={isBuyer ? "/dashboard/marketplace?tab=claims" : "/dashboard/marketplace?tab=selling"}
-            className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
-          >
-            ← {isBuyer ? "My claims" : "Your listings"}
-          </Link>
+        <Link
+          href={back.href}
+          className="-my-3 inline-block py-3 text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
+        >
+          ← {back.label}
+        </Link>
 
-          <ClaimHeader
-            imageUrl={first.listing.imageUrl}
-            title={productTitle(first.listing)}
-            quantity={winsLine(batch.claims.length, first.listing.qty, batch.claims.length - live.length)}
-            site={marketSiteLabel(first.listing.siteKey)}
-            seller={
-              isSeller
-                ? null
-                : { discordUserId: batch.sellerId, name: batch.sellerName, username: batch.sellerUsername }
-            }
-            buyer={
-              isBuyer ? null : { discordUserId: batch.buyerId, name: batch.buyerName, username: batch.buyerUsername }
-            }
-            claimed={when(first.createdAt)}
-          />
-
-          {/* The fee: owed from the moment of claiming, and due by the listing's deadline. */}
-          <div className="mt-6">
-            <ClaimFeePanel
-              viewerIs={batch.viewerIs}
-              batchId={batch.batchId}
-              sellerName={batch.sellerName}
-              buyerName={batch.buyerName}
-              claims={batch.claims}
-              deadline={first.listing.deadline}
-              now={new Date()}
-              paymentLine={sellerPayment && sellerPayment.handles.length ? paymentLine(sellerPayment) : null}
-              paymentNote={sellerPayment?.note ?? null}
-            />
-          </div>
-
-          <section className="mt-10">
-            <h2 className={`${SECTION_TITLE} mb-3`}>
-              {batch.claims.length > 1 ? "Orders" : "Order"}
-            </h2>
-            {moving && (
-              <div className="mb-3">
-                {mailbox ? <RefreshTracking claimBatchId={batch.batchId}>{statusSource}</RefreshTracking> : statusSource}
+        <div className="mt-5 flex flex-col gap-x-12 gap-y-8 lg:flex-row lg:items-start lg:justify-between">
+          <header className="flex min-w-0 items-start gap-4 sm:gap-6">
+            <ProductImage src={listing.imageUrl} size="size-20 sm:size-32" />
+            <div className="min-w-0">
+              <h1 className={`${PAGE_TITLE} break-words`}>{productTitle(listing)}</h1>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                <SiteLogo
+                  site={listing.siteKey}
+                  logo={resolveSiteLogo(listing.siteKey)}
+                  height={20}
+                />
+                {winsLine(wins || batch.claims.length, listing.qty)}
               </div>
-            )}
-            <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
-              {batch.claims.map((claim, index) => {
-                const track = trackingLink(claim);
-                return (
-                  <li key={claim.id} className="space-y-2 px-4 py-4 sm:px-5">
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                      <p className="min-w-0 flex-1 text-sm font-semibold text-white">
-                        {batch.claims.length > 1 ? `Win ${index + 1}` : "The win"}
-                        {sellerView && claim.listing.accountEmail && (
-                          <span className="ml-2 font-normal text-[var(--color-muted)]">{claim.listing.accountEmail}</span>
-                        )}
-                      </p>
-                      {claim.preorder && <Status tone="neutral">Preorder</Status>}
-                      <ClaimStatusBadge status={claim.status} />
-                    </div>
-                    <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
-                      {perWin && claim.status !== "CANCELLED" && (
-                        <Row label="Checkout">
-                          {claim.sourceLabel} ({claim.cardLabel})
-                        </Row>
-                      )}
-                      {claim.orderNumber && <Row label="Order">{claim.orderNumber}</Row>}
-                      {claim.estimate && (claim.status === "ORDERED" || claim.status === "SHIPPED") && (
-                        <Row label={dueLine(claim.estimate).label}>{dueLine(claim.estimate).date}</Row>
-                      )}
-                      {claim.trackingNumber && (
-                        <Row label="Tracking">
-                          {claim.carrier ? `${claim.carrier} ` : ""}
-                          {track ? (
-                            <a href={track} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-white">
-                              {claim.trackingNumber}
-                            </a>
-                          ) : (
-                            claim.trackingNumber
-                          )}
-                        </Row>
-                      )}
-                      {claim.cancelReason && <Row label="Why cancelled">{claim.cancelReason}</Row>}
-                      {claim.checkNote && <Row label="Note">{claim.checkNote}</Row>}
-                    </dl>
-                    {isSeller && (
-                      <ClaimProgress
-                        claimId={claim.id}
-                        status={claim.status}
-                        orderNumber={claim.orderNumber}
-                        carrier={claim.carrier}
-                        trackingNumber={claim.trackingNumber}
-                        feePaid={Boolean(claim.feePaidAt)}
-                        canRelist
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
-          <section className="mt-10">
-            <h2 className={`${SECTION_TITLE} mb-3`}>
-              Checkout details
-            </h2>
-            {sellerView && batch.checkouts ? (
-              batch.checkouts.length === 0 ? (
-                <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-muted)]`}>Every claim here was cancelled.</p>
-              ) : (
-                <div className="space-y-3">
-                  {/* One panel per different set of details: a buyer can pick a profile per win. */}
-                  {batch.checkouts.map((group, _, groups) => {
-                    const held = waiting.filter((c) => group.claimIds.includes(c.id));
-                    const open = pending.filter((c) => group.claimIds.includes(c.id));
-                    return (
-                      <SellerCheckout
-                        key={group.claimIds[0]}
-                        title={groups.length > 1 ? winsLabel(group.claimIds.map((id) => winOf.get(id) ?? 0)) : null}
-                        checkout={group.checkout}
-                        firstWaiting={isSeller ? (held[0]?.id ?? null) : null}
-                        sourceLabel={group.sourceLabel}
-                        cardNote={
-                          !isSeller
-                            ? `Only ${batch.sellerName} can reveal or export the card.`
-                            : open.length > held.length
-                              ? "Erased after 14 days without an order. The buyer can pick a card again on this page."
-                              : "Erased once ordered or cancelled."
-                        }
-                      />
-                    );
-                  })}
-                  {isSeller && waiting.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <ClaimsExport
-                        siteKey={first.listing.siteKey}
-                        batchIds={[batch.batchId]}
-                        profiles={waiting.length}
-                      />
-                      <p className="text-xs text-[var(--color-muted)]">
-                        {perWin ? "Each win's own details. " : ""}Every export is logged.
-                        {/* Their other buyers' wins too: those export together. */}
-                        {toOrder > pending.length && (
-                          <>
-                            {" "}
-                            <Link
-                              href="/dashboard/marketplace?tab=selling#open-claims"
-                              className="underline underline-offset-2 hover:text-white"
-                            >
-                              Export several claims at once
-                            </Link>
-                          </>
-                        )}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )
-            ) : (
-              <div className={`${PANEL} space-y-3 px-5 py-4`}>
-                {perWin ? (
-                  <div className="text-sm text-[var(--color-fg)]">
-                    <p>{batch.sellerName} checks out with:</p>
-                    <ul className="mt-1 space-y-0.5">
-                      {shown.map((claim) => (
-                        <li key={claim.id}>
-                          Win {winOf.get(claim.id)} — <span className="text-white">{claim.sourceLabel}</span> ({claim.cardLabel})
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <p className="text-sm text-[var(--color-fg)]">
-                    {batch.sellerName} checks out with <span className="text-white">{shown[0].sourceLabel}</span> ({shown[0].cardLabel}).
-                  </p>
+              <div className="mt-4">
+                <PanelFacts
+                  facts={{
+                    Seller: isSeller ? null : person(batch.sellerName, batch.sellerUsername),
+                    Buyer: isBuyer ? null : person(batch.buyerName, batch.buyerUsername),
+                    Fee: fee === "paid" ? `${money(feeCents)}, paid` : null,
+                    "Order by":
+                      !isBuyer && pending.length > 0 ? (
+                        <span
+                          className={
+                            isDue(listing.deadline, now) ? "text-[var(--color-warn)]" : undefined
+                          }
+                        >
+                          {raffleTimeLabel(listing.deadline)}
+                        </span>
+                      ) : null,
+                  }}
+                />
+              </div>
+              <div className="mt-4 space-y-2">
+                {!isSeller && (
+                  <DiscordContact
+                    discordUserId={batch.sellerId}
+                    name={batch.sellerName}
+                    username={batch.sellerUsername}
+                  />
                 )}
-                <p className="text-xs text-[var(--color-muted)]">
-                  {waiting.length > 0
-                    ? perWin
-                      ? "They see each one's name, address, phone and full card until that win is ordered; then its card number is erased from the claim."
-                      : "They see its name, address, phone and full card until it's ordered; then the card number is erased from the claim."
-                    : pending.length > 0
-                      ? "The card was erased after 14 days without an order. If the order's still on, pick one again."
-                      : "The card number has been erased from the claim."}
-                </p>
-                {isBuyer && pending.length > 0 && (
-                  <p className="text-xs text-[var(--color-muted)]">
-                    {pending.every((c) => c.followsSource)
-                      ? `Until it's ordered, edits you save to ${perWin ? "any of them" : "it"} are copied here, and ${batch.sellerName} is told.`
-                      : `Changed ${perWin ? "one of them" : "it"} since you claimed? Pick it again below, so ${batch.sellerName} gets the new details.`}
-                  </p>
-                )}
-                {isBuyer && pending.length > 0 && (
-                  <ChangeCheckout
-                    claimBatchId={batch.batchId}
-                    // A batch of one has nothing to pick between.
-                    wins={
-                      batch.claims.length > 1
-                        ? pending.map((c) => ({ claimId: c.id, win: winOf.get(c.id) ?? 0, sourceLabel: c.sourceLabel }))
-                        : []
-                    }
-                    choices={choices}
-                    siteKey={first.listing.siteKey}
-                    sellerName={batch.sellerName}
+                {!isBuyer && (
+                  <DiscordContact
+                    discordUserId={batch.buyerId}
+                    name={batch.buyerName}
+                    username={batch.buyerUsername}
                   />
                 )}
               </div>
-            )}
-          </section>
-
-          <section className="mt-10">
-            <h2 className={`${SECTION_TITLE} mb-3`}>
-              History
-            </h2>
-            <ol className={`${PANEL} space-y-2 px-5 py-4 text-sm`}>
-              {batch.events.map((event, index) => {
-                const win = batch.claims.length > 1 ? batch.claims.findIndex((c) => c.id === event.claimId) + 1 : 0;
-                return (
-                  <li key={`${event.claimId}-${index}`} className="flex items-start gap-2 text-[var(--color-fg)]">
-                    <LeadDot tone={event.kind === "cancelled" || event.kind === "order_cancelled" ? "neutral" : event.kind === "delivered" ? "good" : "brand"} />
-                    <span>
-                      {win ? `Win ${win}: ` : ""}
-                      {EVENT_WORDS[event.kind] ?? event.kind} {SOURCE_WORDS[event.source] ?? ""} · {when(event.at)}
-                      {event.detail && <span className="text-[var(--color-muted)]"> — {event.detail}</span>}
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
+            </div>
+          </header>
+          {(fee === "unpaid" || fee === "sent") && (
+            <ClaimFee batch={batch} payment={sellerPayment} now={now} />
+          )}
         </div>
+
+        <section className="mt-10">
+          <div className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-2">
+            <h2 className={`${SECTION_TITLE} mr-auto`}>{several ? "Orders" : "Order"}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {isBuyer && pending.length > 0 && (
+                <ChangeCheckout
+                  claimBatchId={batch.batchId}
+                  wins={
+                    several
+                      ? pending.map((c) => ({ claimId: c.id, win: winOf.get(c.id) ?? 0 }))
+                      : []
+                  }
+                  choices={choices}
+                  siteKey={listing.siteKey}
+                  sellerName={batch.sellerName}
+                />
+              )}
+              {mailbox && (
+                <RefreshTracking
+                  claimBatchId={batch.batchId}
+                  lastRead={
+                    mailbox.lastCheckedAt
+                      ? `Emails last read ${relativeTime(mailbox.lastCheckedAt, now)}`
+                      : null
+                  }
+                />
+              )}
+            </div>
+          </div>
+          {isSeller && mailbox?.failing && (
+            <p className="mt-2 text-sm text-[var(--color-warn)]">
+              Your inbox couldn’t be read.{" "}
+              <Link href="/dashboard/marketplace?tab=selling&inboxes=1" className={LINK}>
+                Check its password
+              </Link>
+            </p>
+          )}
+          <ul className="mt-1">
+            {batch.claims.map((claim) => (
+              <Order
+                key={claim.id}
+                claim={claim}
+                win={several ? `Win ${winOf.get(claim.id)}` : null}
+                batch={batch}
+              />
+            ))}
+          </ul>
+        </section>
+
+        {batch.checkouts && batch.checkouts.length > 0 && (
+          <section className="mt-10">
+            <div className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2">
+              <h2 className={`${SECTION_TITLE} mr-auto`}>Checkout details</h2>
+              {isSeller && waiting.length > 0 && (
+                <ClaimsExport
+                  siteKey={listing.siteKey}
+                  batchIds={[batch.batchId]}
+                  profiles={waiting.length}
+                />
+              )}
+            </div>
+            {/* One for each different set of details: a buyer can pick a profile per win. */}
+            {batch.checkouts.map((group, _, groups) => {
+              const claims = batch.claims.filter((c) => group.claimIds.includes(c.id));
+              return (
+                <Checkout
+                  key={group.claimIds[0]}
+                  title={
+                    groups.length > 1 ? winsLabel(claims.map((c) => winOf.get(c.id) ?? 0)) : null
+                  }
+                  checkout={group.checkout}
+                  claims={claims}
+                  // The card is the seller's alone.
+                  canReveal={isSeller}
+                />
+              );
+            })}
+          </section>
+        )}
+
+        {/* <details>, so opening it needs no JavaScript. */}
+        <details className="group mt-10">
+          <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-xl font-bold tracking-tight text-white [&::-webkit-details-marker]:hidden">
+            History
+            <Chevron className="text-[var(--color-muted)] transition-transform group-open:rotate-90" />
+          </summary>
+          <ol className="text-sm">
+            {batch.events.map((event, index) => (
+              <li
+                key={index}
+                className="flex flex-wrap gap-x-6 gap-y-0.5 border-b border-[var(--color-edge)] py-2.5"
+              >
+                <span className="w-32 shrink-0 text-[var(--color-muted)]">{when(event.at)}</span>
+                {several && <span className="w-14 shrink-0">Win {winOf.get(event.claimId)}</span>}
+                <span className="text-white">
+                  {EVENT_WORDS[event.kind] ?? event.kind} {SOURCE_WORDS[event.source]}
+                </span>
+                {event.detail && <span className="min-w-0 break-words">{event.detail}</span>}
+              </li>
+            ))}
+          </ol>
+        </details>
       </main>
 
       <SiteFooter />
@@ -377,108 +313,129 @@ export default async function ClaimPage({ params }: PageProps<"/dashboard/market
   );
 }
 
-/** "Win 2", "Wins 1 and 3", "Wins 1, 2 and 4". */
-function winsLabel(numbers: number[]): string {
-  if (numbers.length === 1) return `Win ${numbers[0]}`;
-  return `Wins ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
+/** "Rook (@rook.sells)": the username too, when it isn't just the display name again. */
+function person(name: string, username: string | null): string {
+  return username && username.toLowerCase() !== name.toLowerCase()
+    ? `${name} (@${username})`
+    : name;
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+/** "Win 2", "Wins 1 and 3", "Wins 1, 2 and 4". */
+function winsLabel(numbers: number[]): string {
+  return `${numbers.length === 1 ? "Win" : "Wins"} ${listNames(numbers.map(String))}`;
+}
+
+/** One win's order: where it is, and what's known about it. */
+function Order({ claim, win, batch }: { claim: ClaimRow; win: string | null; batch: ClaimBatch }) {
+  const isBuyer = batch.viewerIs === "buyer";
+  const track = trackingLink(claim);
+  const onItsWay = claim.status === "ORDERED" || claim.status === "SHIPPED";
+  const erased = claim.status === "CLAIMED" && !claim.cardHeld;
   return (
-    <div className="flex gap-2">
-      <dt className="text-[var(--color-muted)]">{label}</dt>
-      <dd className="text-[var(--color-fg)]">{children}</dd>
-    </div>
+    <li className="flex flex-wrap items-center gap-x-10 gap-y-3 border-b border-[var(--color-edge)] py-4 text-sm">
+      {win && <h3 className="w-full font-semibold text-white sm:w-12">{win}</h3>}
+      <PanelFacts
+        facts={{
+          Status:
+            claim.status === "ORDERED" && claim.preorder ? "Preordered" : ORDER_WORDS[claim.status],
+          "Winning account": claim.listing.accountEmail,
+          "Order number": claim.orderNumber && (
+            <span className="select-all">{claim.orderNumber}</span>
+          ),
+          Arrives: onItsWay && claim.estimate ? arrival(claim.estimate) : null,
+          Tracking:
+            claim.trackingNumber &&
+            (track ? (
+              <a href={track} target="_blank" rel="noopener noreferrer" className={LINK}>
+                {claim.carrier} {claim.trackingNumber}
+              </a>
+            ) : (
+              `${claim.carrier ?? ""} ${claim.trackingNumber}`
+            )),
+          "Checks out with":
+            isBuyer && claim.status !== "CANCELLED" ? (
+              <>
+                {sourceName(claim.sourceLabel, marketSiteLabel(claim.listing.siteKey))} (
+                {claim.cardLabel})
+              </>
+            ) : null,
+          "Why it was cancelled": claim.cancelReason,
+          Note: claim.checkNote,
+        }}
+      />
+      {batch.viewerIs === "seller" && (
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <UpdateOrder title={win ?? "Update order"} claim={claim} buyerName={batch.buyerName} />
+        </div>
+      )}
+      {isBuyer && erased && (
+        <p className="basis-full text-[var(--color-warn)]">
+          The card was erased after 14 days without an order. If it’s still on, choose it again.
+        </p>
+      )}
+    </li>
   );
 }
 
-/**
- * What the seller checks out with, for one or more wins: copyable fields and the card on
- * request. An admin reading it gets no firstWaiting, so no card.
- */
-function SellerCheckout({
+/** What the seller checks out with, for one or more wins, and the card on request. */
+function Checkout({
   title,
   checkout,
-  firstWaiting,
-  sourceLabel,
-  cardNote,
+  claims,
+  canReveal,
 }: {
   /** "Win 2", "Wins 1 and 3": which wins these are for, when the wins differ. */
   title: string | null;
   checkout: ClaimCheckout;
-  firstWaiting: string | null;
-  sourceLabel: string;
-  /** Said in the card's place when there's none to reveal. */
-  cardNote: string;
+  claims: ClaimRow[];
+  canReveal: boolean;
 }) {
-  const shipping = [
-    checkout.shipLine1,
-    checkout.shipLine2,
-    `${checkout.shipCity}, ${checkout.shipState} ${checkout.shipPostalCode}`,
-    checkout.shipCountry !== "US" ? checkout.shipCountry : null,
-  ].filter(Boolean);
-  const billing = checkout.sameBillingAndShipping
-    ? null
-    : [
-        `${checkout.billFirstName ?? checkout.firstName} ${checkout.billLastName ?? checkout.lastName}`,
-        checkout.billLine1,
-        checkout.billLine2,
-        `${checkout.billCity ?? ""}, ${checkout.billState ?? ""} ${checkout.billPostalCode ?? ""}`,
-      ].filter(Boolean);
+  const held = claims.find((c) => c.status === "CLAIMED" && c.cardHeld);
+  const lapsed = claims.some((c) => c.status === "CLAIMED" && !c.cardHeld);
+  const lines = (parts: (string | null)[]) =>
+    parts.filter(Boolean).map((line) => (
+      <span key={line} className="block select-all">
+        {line}
+      </span>
+    ));
   return (
-    <div className={`${PANEL} space-y-4 px-5 py-4`}>
-      <div>
-        {title && <p className="text-sm font-semibold text-white">{title}</p>}
-        <p className="text-xs text-[var(--color-muted)]">From the buyer&rsquo;s {sourceLabel}.</p>
-      </div>
-      <dl className="grid gap-4 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-xs text-[var(--color-muted)]">Ship to</dt>
-          <dd className="mt-0.5 select-all text-white">
-            {checkout.firstName} {checkout.lastName}
-            {shipping.map((line) => (
-              <span key={line} className="block">
-                {line}
+    <div className="border-b border-[var(--color-edge)] py-4">
+      {title && <h3 className="mb-3 text-sm font-semibold text-white">{title}</h3>}
+      <PanelFacts
+        facts={{
+          "Ship to": lines([
+            `${checkout.firstName} ${checkout.lastName}`,
+            checkout.shipLine1,
+            checkout.shipLine2,
+            `${checkout.shipCity}, ${checkout.shipState} ${checkout.shipPostalCode}`,
+            checkout.shipCountry !== "US" ? checkout.shipCountry : null,
+          ]),
+          "Bill to": checkout.sameBillingAndShipping
+            ? "Same as shipping"
+            : lines([
+                `${checkout.billFirstName ?? checkout.firstName} ${checkout.billLastName ?? checkout.lastName}`,
+                checkout.billLine1,
+                checkout.billLine2,
+                `${checkout.billCity ?? ""}, ${checkout.billState ?? ""} ${checkout.billPostalCode ?? ""}`,
+              ]),
+          Phone: checkout.phone && <span className="select-all">{checkout.phone}</span>,
+          "Buyer’s email": checkout.email && <span className="select-all">{checkout.email}</span>,
+          Card: (
+            <>
+              <span className="mb-2 block">
+                {claims[0].cardLabel}, expires {checkout.cardExpMonth}/
+                {checkout.cardExpYear.slice(-2)}
               </span>
-            ))}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-[var(--color-muted)]">Bill to</dt>
-          <dd className="mt-0.5 text-white">
-            {billing
-              ? billing.map((line) => (
-                  <span key={line} className="block select-all">
-                    {line}
-                  </span>
-                ))
-              : "Same as shipping"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-xs text-[var(--color-muted)]">Phone</dt>
-          <dd className="mt-0.5 select-all text-white">{checkout.phone || "—"}</dd>
-        </div>
-        {checkout.email && (
-          <div>
-            <dt className="text-xs text-[var(--color-muted)]">Their profile&rsquo;s email (reference)</dt>
-            <dd className="mt-0.5 select-all text-white">{checkout.email}</dd>
-          </div>
-        )}
-        <div className="sm:col-span-2">
-          <dt className="text-xs text-[var(--color-muted)]">Card</dt>
-          <dd className="mt-0.5 space-y-2 text-white">
-            <span className="block">
-              {checkout.cardBrand.toUpperCase()} {checkout.cardLast4} · exp {checkout.cardExpMonth}/{checkout.cardExpYear}
-            </span>
-            {firstWaiting ? (
-              <RevealCard claimId={firstWaiting} />
-            ) : (
-              <span className="block text-xs text-[var(--color-muted)]">{cardNote}</span>
-            )}
-          </dd>
-        </div>
-      </dl>
+              {canReveal && held && <RevealCard claimId={held.id} />}
+              {lapsed && !held && (
+                <span className="block text-[var(--color-warn)]">
+                  Erased after 14 days without an order
+                </span>
+              )}
+            </>
+          ),
+        }}
+      />
     </div>
   );
 }

@@ -161,7 +161,7 @@ export async function relistListings(raw: unknown): Promise<SellerResult> {
       },
       data: { status: "ACTIVE" },
     });
-    if (count === 0) return { ok: false, error: "Its deadline is too close to put it back — relist it with a new one." };
+    if (count === 0) return { ok: false, error: "Its deadline is too close to put it back. List it again with a new one." };
     refresh();
     return { ok: true, message: `Put back ${count} win${count === 1 ? "" : "s"}.` };
   }

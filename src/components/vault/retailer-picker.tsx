@@ -1,16 +1,7 @@
 "use client";
 
 import { SiteLogo } from "@/components/site-logo";
-import { LABEL } from "@/components/ui/styles";
-
-/** A retailer as a logo to press: a filter above the list, or a choice in a form. */
-export const TILE =
-  "inline-flex h-12 min-w-16 shrink-0 items-center justify-center gap-2 rounded-control border px-4 text-sm font-semibold whitespace-nowrap transition-colors";
-export const TILE_ON = "border-[var(--color-fg)] bg-[var(--color-elevated)] text-white";
-export const TILE_OFF =
-  "border-[var(--color-edge)] text-[var(--color-fg)] hover:border-[var(--color-edge-strong)] hover:bg-[var(--color-elevated)]";
-/** A logo's height in one. */
-export const TILE_LOGO = 26;
+import { LABEL, TILE, TILE_LOGO, TILE_OFF, TILE_ON } from "@/components/ui/styles";
 
 /** Which retailer a form is for. The form sends its own `siteKey`. */
 export function RetailerPicker({

@@ -163,6 +163,18 @@ export const FILTER_ON =
 export const FILTER_OFF =
   "border-transparent font-medium text-[var(--color-muted)] after:scale-x-0 hover:bg-[var(--color-elevated)]/60 hover:text-[var(--color-fg)]";
 
+/**
+ * One choice in a row of them, usually a retailer's logo: a filter above a list, or a choice in
+ * a form. Pair with TILE_ON or TILE_OFF.
+ */
+export const TILE =
+  "inline-flex h-12 min-w-16 shrink-0 items-center justify-center gap-2 rounded-control border px-4 text-sm font-semibold whitespace-nowrap transition-colors";
+export const TILE_ON = "border-[var(--color-fg)] bg-[var(--color-elevated)] text-white";
+export const TILE_OFF =
+  "border-[var(--color-edge)] text-[var(--color-fg)] hover:border-[var(--color-edge-strong)] hover:bg-[var(--color-elevated)]";
+/** A logo's height in one. */
+export const TILE_LOGO = 26;
+
 /** A page link in a nav row. Pair with NAV_LINK_ON (and aria-current="page") or NAV_LINK_OFF. */
 export const NAV_LINK =
   "relative inline-flex min-h-11 items-center rounded-control px-3 py-2 text-sm font-medium transition-colors sm:min-h-0";

@@ -5,8 +5,7 @@ import { requestSummary } from "@/lib/services/messages";
 
 /**
  * Generation and Marketplace fees, as the Charges lists show them beside the PAS charges: the
- * member dashboard's own list, and a section of /admin/charges. A seller's Marketplace fees are
- * listed for them on their own Selling tab too.
+ * member dashboard's own list, and a section of /admin/charges.
  *
  * Neither is a PasBill. A generation fee is owed to whoever on the Services team claimed the
  * request, a Marketplace fee to the seller whose wins were claimed, and each is settled on its
@@ -239,24 +238,8 @@ type ListQuery = {
  * Charges page's own filters -- status, member, and dates (the day it became owed, in Central).
  */
 export async function getAdminFees(query: ListQuery & { payeeId?: string }): Promise<FeeList> {
-  return listFees(await readFees({ payeeId: query.payeeId, whose: "their" }), query);
-}
-
-/**
- * A seller's own list, on the Marketplace's Selling tab: the Marketplace fees owed to them, with
- * the same totals and status filter. Not generation fees, for a seller on Services too: those
- * are settled on each request, from the Services page.
- */
-export async function getSellerFees(sellerId: string, filter: FeeFilter): Promise<FeeList> {
-  const all = await readFees({ payeeId: sellerId, whose: "their" });
-  return listFees(
-    all.filter((row) => row.kind === "marketplace"),
-    { filter },
-  );
-}
-
-/** Totals over every row in scope, then the rows the filters keep, newest first, capped. */
-function listFees(all: FeeRow[], query: ListQuery): FeeList {
+  const all = await readFees({ payeeId: query.payeeId, whose: "their" });
+  // Totals over every row in scope, then the rows the filters keep, newest first, capped.
   const totals: FeeTotals = { owedCents: 0, owedCount: 0, sentCents: 0, sentCount: 0, paidCents: 0, paidCount: 0 };
   for (const row of all) {
     if (row.status === "paid") {

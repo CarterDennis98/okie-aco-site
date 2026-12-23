@@ -115,8 +115,8 @@ async function mailServerFor(
     ok: false,
     needsServer: true,
     error: lookup.mailHost
-      ? `${domain}'s mail is handled by ${lookup.mailHost}, which isn't one of the providers we know. Add your IMAP server below — your mail host lists it, often as imap.${domain}.`
-      : `We couldn't find ${domain}'s mail server. Add your IMAP server below — your mail host lists it.`,
+      ? `${domain}'s mail is handled by ${lookup.mailHost}, which isn't one of the providers we know. Add your IMAP server — your mail host lists it, often as imap.${domain}.`
+      : `We couldn't find ${domain}'s mail server. Add your IMAP server — your mail host lists it.`,
   };
 }
 

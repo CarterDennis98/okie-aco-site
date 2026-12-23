@@ -1,10 +1,19 @@
 import Link from "next/link";
-import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
-import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON, PANEL, SECTION_TITLE, TABLE_HEAD } from "@/components/ui/styles";
+import { Chevron } from "@/components/ui/chevron";
+import { ShowMoreList } from "@/components/ui/show-more-list";
+import {
+  LIST_ROW,
+  LIST_ROW_OFF,
+  LIST_ROW_ON,
+  SECTION_TITLE,
+  TABLE_HEAD,
+  TILE,
+  TILE_OFF,
+  TILE_ON,
+} from "@/components/ui/styles";
 import type { OverseenClaimRow } from "@/db/queries/marketplace";
-import { relativeTime } from "@/lib/format";
-import { timeUntil } from "@/lib/marketplace/deadline";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { claimSummary, ORDER_WORDS, winsLine } from "@/lib/marketplace/claim-lines";
+import { productTitle } from "@/lib/marketplace/listing-input";
 import {
   CLAIM_STATES,
   durationLabel,
@@ -16,10 +25,28 @@ import {
   type ClaimState,
 } from "@/lib/marketplace/oversight";
 import { money } from "@/lib/money";
+import { raffleTimeLabel } from "@/lib/raffles/time";
+
+/** How many claims show before "Show more". */
+const FIRST = 30;
+
+const COLUMNS =
+  "lg:grid lg:grid-cols-[minmax(11.5rem,2.8fr)_minmax(5rem,.8fr)_minmax(5rem,.8fr)_minmax(6.5rem,.8fr)_minmax(7.5rem,.8fr)_minmax(11.5rem,1.5fr)_minmax(4.5rem,.5fr)_1rem] lg:gap-x-4";
+
+/** The sellers' table, and what each number counts. */
+const HEADINGS: { label: string; title?: string }[] = [
+  { label: "Not ordered", title: "Claimed, with the deadline still ahead" },
+  { label: "Past deadline", title: "Not ordered by the listing’s deadline" },
+  { label: "Ordered" },
+  { label: "Cancelled" },
+  { label: "Time to order", title: "Median, from the fee being paid to the order" },
+  { label: "Time to confirm fee", title: "Median, from the buyer marking it paid" },
+  { label: "Fees not confirmed" },
+];
 
 /**
- * The operator's All claims tab: every seller's numbers, then every claim, a claim batch to a
- * row, opening the claim's page (its admin view). The page shows it to the operator alone.
+ * The operator's All claims tab: every seller's numbers, then every claim, each opening its page.
+ * A seller's row narrows the claims to theirs. The page shows it to the operator alone.
  */
 export function AllClaims({
   claims,
@@ -34,162 +61,185 @@ export function AllClaims({
   now: Date;
   hrefFor: (next: { state?: ClaimState; seller?: string }) => string;
 }) {
-  const stats = sellerStats(claims, now);
+  if (claims.length === 0) {
+    return (
+      <p className="py-20 text-center text-xl font-bold tracking-tight text-white">No claims yet</p>
+    );
+  }
   const names = new Map(claims.map((claim) => [claim.sellerId, claim.sellerName]));
-  const shown = claims.filter((claim) => (!seller || claim.sellerId === seller) && inState(claim, state, now));
   const batches = new Map<string, OverseenClaimRow[]>();
-  for (const claim of shown) batches.set(claim.batchId, [...(batches.get(claim.batchId) ?? []), claim]);
-  const sellerName = seller ? (names.get(seller) ?? seller) : null;
+  for (const claim of claims) {
+    if ((seller && claim.sellerId !== seller) || !inState(claim, state, now)) continue;
+    batches.set(claim.batchId, [...(batches.get(claim.batchId) ?? []), claim]);
+  }
 
   return (
     <>
       <section className="mt-6">
-        <h2 className={`${SECTION_TITLE} mb-1`}>
-          Sellers
-        </h2>
-        <p className="mb-3 text-xs text-[var(--color-muted)]">
-          Waiting: not ordered yet, deadline still ahead. Past deadline: not ordered by the raffle&rsquo;s
-          checkout deadline. Time to order runs from the buyer marking the fee paid (or the seller
-          confirming it) to the order; both times are medians.
-        </p>
-        {stats.length === 0 ? (
-          <p className={`${PANEL} px-5 py-6 text-sm text-[var(--color-muted)]`}>Nobody has claimed anything yet.</p>
-        ) : (
-          <div className={`${PANEL} overflow-x-auto`}>
-            <table className="w-full min-w-[40rem] text-sm">
-              <thead>
-                <tr className={`${TABLE_HEAD} border-b border-[var(--color-edge)] text-left`}>
-                  <th className="px-4 py-2">Seller</th>
-                  <th className="px-2 py-2 text-right">Wins</th>
-                  <th className="px-2 py-2 text-right">Waiting</th>
-                  <th className="px-2 py-2 text-right">Past deadline</th>
-                  <th className="px-2 py-2 text-right">Ordered</th>
-                  <th className="px-2 py-2 text-right">Cancelled</th>
-                  <th className="px-2 py-2 text-right">Time to order</th>
-                  <th className="px-2 py-2 text-right">Confirms fee in</th>
-                  <th className="px-4 py-2 text-right">Fees unconfirmed</th>
-                </tr>
-              </thead>
-              <tbody className="tabular-nums">
-                {stats.map((row) => (
-                  <tr key={row.sellerId} className="border-b border-[var(--color-edge)] last:border-0">
-                    <td className="px-4 py-2">
-                      <Link
-                        href={hrefFor({ seller: row.sellerId === seller ? "" : row.sellerId })}
-                        aria-current={row.sellerId === seller ? "true" : undefined}
-                        className={`underline-offset-2 hover:underline ${row.sellerId === seller ? "font-semibold text-white" : "text-[var(--color-fg)]"}`}
-                      >
-                        {names.get(row.sellerId) ?? row.sellerId}
-                      </Link>
-                    </td>
-                    <td className="px-2 py-2 text-right">{row.wins}</td>
-                    <td className="px-2 py-2 text-right">{row.waiting}</td>
-                    <td className={`px-2 py-2 text-right ${row.overdue > 0 ? "font-semibold text-[var(--color-warn)]" : ""}`}>
-                      {row.overdue}
-                    </td>
-                    <td className="px-2 py-2 text-right">{row.ordered}</td>
-                    <td className="px-2 py-2 text-right">{row.cancelled}</td>
-                    <td className="px-2 py-2 text-right">{row.medianOrderMs === null ? "—" : durationLabel(row.medianOrderMs)}</td>
-                    <td className="px-2 py-2 text-right">{row.medianConfirmMs === null ? "—" : durationLabel(row.medianConfirmMs)}</td>
-                    <td className="px-4 py-2 text-right">{row.unconfirmedCents > 0 ? money(row.unconfirmedCents) : "—"}</td>
-                  </tr>
+        <h2 className={`${SECTION_TITLE} min-h-11`}>Sellers</h2>
+        <div className="-mx-5 overflow-x-auto px-5">
+          <table className="w-full min-w-[56rem] text-sm">
+            <thead>
+              <tr className={`${TABLE_HEAD} h-11 border-b border-[var(--color-edge)] text-right`}>
+                <th scope="col" className="text-left">
+                  Seller
+                </th>
+                {HEADINGS.map(({ label, title }) => (
+                  <th key={label} scope="col" title={title} className="pl-4">
+                    {label}
+                  </th>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              </tr>
+            </thead>
+            <tbody>
+              {sellerStats(claims, now).map((row) => {
+                const picked = row.sellerId === seller;
+                const cells: [string, string | number | null][] = [
+                  ["waiting", row.waiting || null],
+                  ["overdue", row.overdue || null],
+                  ["ordered", row.ordered || null],
+                  ["cancelled", row.cancelled || null],
+                  ["order", row.medianOrderMs === null ? null : durationLabel(row.medianOrderMs)],
+                  [
+                    "confirm",
+                    row.medianConfirmMs === null ? null : durationLabel(row.medianConfirmMs),
+                  ],
+                  ["fees", row.unconfirmedCents ? money(row.unconfirmedCents) : null],
+                ];
+                return (
+                  <tr
+                    key={row.sellerId}
+                    className={`relative h-13 border-b border-[var(--color-edge)] text-right tabular-nums transition-colors ${picked ? LIST_ROW_ON : LIST_ROW_OFF}`}
+                  >
+                    <th scope="row" className="text-left font-semibold text-white">
+                      <Link
+                        href={hrefFor({ seller: picked ? "" : row.sellerId })}
+                        scroll={false}
+                        aria-current={picked ? "true" : undefined}
+                        className="underline decoration-[var(--color-edge-strong)] underline-offset-4 after:absolute after:inset-0"
+                      >
+                        {names.get(row.sellerId)}
+                      </Link>
+                    </th>
+                    {cells.map(([key, value]) => (
+                      <td
+                        key={key}
+                        className={`pl-4 ${key === "overdue" ? "text-[var(--color-warn)]" : ""}`}
+                      >
+                        {value}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      <section className="mt-8">
-        <h2 className={`${SECTION_TITLE} mb-3`}>
-          Claims
-        </h2>
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <nav aria-label="Filter claims" className={FILTER_GROUP}>
-            {CLAIM_STATES.map((option) => (
-              <Link
-                key={option.key}
-                href={hrefFor({ state: option.key })}
-                aria-current={option.key === state ? "page" : undefined}
-                className={`${FILTER} ${option.key === state ? FILTER_ON : FILTER_OFF}`}
-              >
-                {option.label}
-              </Link>
-            ))}
-          </nav>
-          {sellerName && (
-            <p className="text-xs text-[var(--color-muted)]">
-              {sellerName}&rsquo;s only ·{" "}
-              <Link href={hrefFor({ seller: "" })} className="underline underline-offset-2 hover:text-[var(--color-fg)]">
-                every seller
-              </Link>
-            </p>
+      <section className="mt-10">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-5">
+          <h2 className={SECTION_TITLE}>
+            {names.has(seller) ? `${names.get(seller)}’s claims` : "Claims"}
+          </h2>
+          {seller && (
+            <Link
+              href={hrefFor({ seller: "" })}
+              scroll={false}
+              className="inline-flex min-h-11 items-center text-sm underline decoration-[var(--color-edge-strong)] underline-offset-2 hover:text-white"
+            >
+              Show every seller
+            </Link>
           )}
         </div>
+        <nav aria-label="Which claims" className="mt-2 flex flex-wrap gap-2">
+          {CLAIM_STATES.map((option) => (
+            <Link
+              key={option.key}
+              href={hrefFor({ state: option.key })}
+              scroll={false}
+              aria-current={option.key === state ? "page" : undefined}
+              className={`${TILE} ${option.key === state ? TILE_ON : TILE_OFF}`}
+            >
+              {option.label}
+            </Link>
+          ))}
+        </nav>
 
         {batches.size === 0 ? (
-          <p className={`${PANEL} px-5 py-6 text-sm text-[var(--color-muted)]`}>No claims match.</p>
+          <p role="status" className="py-14 text-center text-sm text-[var(--color-muted)]">
+            No claims here
+          </p>
         ) : (
-          <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
-            {[...batches.entries()].map(([batchId, rows]) => (
-              <BatchRow key={batchId} batchId={batchId} rows={rows} now={now} />
-            ))}
-          </ul>
+          <>
+            <div
+              aria-hidden
+              className={`mt-2 hidden h-12 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
+            >
+              <span>Product</span>
+              <span>Buyer</span>
+              <span>Seller</span>
+              <span>Fee</span>
+              <span>Order</span>
+              <span>Order by</span>
+              <span>Ordered in</span>
+            </div>
+            <div className="mt-4 lg:mt-0">
+              <ShowMoreList
+                // The rest start folded again under another filter.
+                key={`${seller}:${state}`}
+                first={FIRST}
+                step={FIRST}
+                label="Show more"
+                rows={[...batches.values()].map((wins) => (
+                  <Row key={wins[0].batchId} wins={wins} now={now} />
+                ))}
+              />
+            </div>
+          </>
         )}
       </section>
     </>
   );
 }
 
-/** One claim batch: what, who from whom, and how it's going against the deadline. */
-function BatchRow({ batchId, rows, now }: { batchId: string; rows: OverseenClaimRow[]; now: Date }) {
-  const first = rows[0];
-  const live = rows.filter((row) => row.status !== "CANCELLED");
-  const owing = live.filter((row) => !row.feePaidAt);
-  const sent = owing.length > 0 && owing.every((row) => row.buyerPaidAt);
-  const order = ["CLAIMED", "ORDERED", "SHIPPED", "DELIVERED"] as const;
-  const status = live.length ? (order.find((s) => live.some((row) => row.status === s)) ?? "CANCELLED") : "CANCELLED";
-  const overdue = live.some((row) => isOverdue(row, now));
-  const waiting = live.some((row) => row.status === "CLAIMED");
-  const delay = median(rows.map((row) => orderDelayMs(row)).filter((ms): ms is number => ms !== null));
-  const until = timeUntil(first.deadline, now);
-
-  const timing = overdue
-    ? `Past deadline ${relativeTime(first.deadline, now)}, not ordered`
-    : waiting
-      ? `Deadline ${until ?? "now"}`
-      : delay !== null
-        ? `Ordered in ${durationLabel(delay)}`
-        : first.cancelReason
-          ? `Cancelled: ${first.cancelReason}`
-          : null;
-
+/** Wins claimed together: what, who from whom, and how it's going against the deadline. */
+function Row({ wins, now }: { wins: OverseenClaimRow[]; now: Date }) {
+  const { batchId, buyerName, sellerName, listing, deadline } = wins[0];
+  const { fee, owedCents, feeCents, status, wins: live } = claimSummary(wins);
+  const count = winsLine(live || wins.length, listing.qty);
+  const late = wins.some((win) => isOverdue(win, now));
+  const took = median(wins.map(orderDelayMs).filter((ms) => ms !== null));
+  const by = status === "CLAIMED" ? `${late ? "Was due " : ""}${raffleTimeLabel(deadline)}` : null;
+  const tone = late ? "text-[var(--color-warn)]" : "";
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
-      <div className="min-w-[14rem] flex-1">
+    <li
+      className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-[4.75rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
+    >
+      <div className="min-w-0 flex-1">
         <Link
           href={`/dashboard/marketplace/claims/${batchId}`}
-          className="text-sm font-semibold text-white underline-offset-2 hover:underline"
+          className="font-semibold break-words text-white after:absolute after:inset-0"
         >
-          {rows.length > 1 ? `${rows.length} wins of ` : ""}
-          {first.listing.qty > 1 ? `${first.listing.qty} × ` : ""}
-          {productTitle(first.listing)}
+          {productTitle(listing)}
         </Link>
-        <p className="mt-0.5 text-xs text-[var(--color-muted)]">
-          {first.buyerName} from {first.sellerName} · {marketSiteLabel(first.listing.siteKey)} · claimed{" "}
-          {relativeTime(first.createdAt, now)}
+        {count && <span className="ml-2 text-[var(--color-muted)]">{count}</span>}
+        <p className="text-xs text-[var(--color-muted)] lg:hidden">
+          {buyerName} from {sellerName}
         </p>
-        {timing && (
-          <p className={`mt-0.5 text-xs ${overdue ? "font-medium text-[var(--color-warn)]" : "text-[var(--color-muted)]"}`}>
-            {timing}
-          </p>
-        )}
+        <p className={`text-xs lg:hidden ${tone || "text-[var(--color-muted)]"}`}>
+          {by ?? ORDER_WORDS[status]}
+        </p>
       </div>
-      {/* Together, so on a phone they drop below the text as one line. */}
-      <div className="flex items-center gap-4">
-        {live.length > 0 && <FeeBadge paid={owing.length === 0} sent={sent} />}
-        <ClaimStatusBadge status={status} />
-      </div>
+      <span className="hidden truncate lg:block">{buyerName}</span>
+      <span className="hidden truncate lg:block">{sellerName}</span>
+      <span className="hidden tabular-nums lg:block">
+        {fee && `${money(owedCents || feeCents)} ${fee}`}
+      </span>
+      <span className="hidden lg:block">{ORDER_WORDS[status]}</span>
+      <span className={`hidden lg:block ${tone}`}>{by}</span>
+      <span className="hidden lg:block">{took === null ? "" : durationLabel(took)}</span>
+      <Chevron className="text-[var(--color-muted)]" />
     </li>
   );
 }

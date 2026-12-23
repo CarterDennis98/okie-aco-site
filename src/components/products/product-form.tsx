@@ -114,7 +114,7 @@ export function SetField({
 export function ImageField(bound: Bound) {
   return (
     <div className="flex items-end gap-3">
-      <Field label="Image link" inputMode="url" className="min-w-0 flex-1" {...bound} />
+      <Field label="Image link (optional)" inputMode="url" className="min-w-0 flex-1" {...bound} />
       {bound.value.trim().startsWith("https://") && (
         <ProductImage src={bound.value.trim()} size="size-10" />
       )}

@@ -179,6 +179,7 @@ export function PanelForm<R extends Result>({
   submit,
   submitting = "Saving…",
   onCancel,
+  cancelLabel = "Cancel",
   remove,
   children,
 }: {
@@ -188,6 +189,8 @@ export function PanelForm<R extends Result>({
   submit: string;
   submitting?: string;
   onCancel?: () => void;
+  /** "Back", where it only goes back a step. */
+  cancelLabel?: string;
   /** What the form is editing can be removed, after asking. */
   remove?: Remove;
   children: ReactNode;
@@ -225,7 +228,7 @@ export function PanelForm<R extends Result>({
           </button>
           {onCancel && (
             <button type="button" onClick={onCancel} className={`${BUTTON_QUIET} ${TALL}`}>
-              Cancel
+              {cancelLabel}
             </button>
           )}
           {remove && (

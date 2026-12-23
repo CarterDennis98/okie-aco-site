@@ -2,7 +2,7 @@ import { MemberHeader } from "@/components/member-header";
 import { GenPricingEditor } from "@/components/services/gen-pricing-editor";
 import { GenRequestList } from "@/components/services/gen-request-list";
 import { SiteFooter } from "@/components/site-shell";
-import { StaffPaymentForm } from "@/components/staff/staff-payment-form";
+import { PaymentInfo } from "@/components/staff/payment-info";
 import { COUNT_NEUTRAL, COUNT_WARN, PAGE_TITLE, MEMBER_PAGE, SECTION_TITLE } from "@/components/ui/styles";
 import { getGenPricing, getGenQueue, getGenSpecials, type GenQueue } from "@/db/queries/services";
 import { getStaffPayment } from "@/db/queries/staff";
@@ -44,7 +44,10 @@ export default async function ServicesPage() {
       <MemberHeader viewer={viewer} />
 
       <main className={MEMBER_PAGE}>
-        <h1 className={PAGE_TITLE}>{services ? "Account requests" : "Premium Bandai accounts"}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <h1 className={PAGE_TITLE}>{services ? "Account requests" : "Premium Bandai accounts"}</h1>
+          {(services || claimsBandai) && <PaymentInfo info={payment} />}
+        </div>
         {services ? (
           <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
             Claim a request and the Okie bot DMs the member that it&rsquo;s yours and how to pay you.
@@ -58,12 +61,6 @@ export default async function ServicesPage() {
             once the money arrives, paste the email accounts and Bandai logins on the request&rsquo;s
             page, then close it — the member is DMed to come and collect.
           </p>
-        )}
-
-        {(services || claimsBandai) && (
-          <div className="mt-6">
-            <StaffPaymentForm initial={payment} />
-          </div>
         )}
 
         {queue && (

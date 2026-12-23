@@ -95,9 +95,8 @@ export function paymentLine(info: Pick<StaffPaymentInfo, "handles">): string {
     .join(" · ");
 }
 
-/** Why a team member can't claim yet. Said the same on every page and in every action. */
-export const STAFF_PAYMENT_MISSING =
-  "Save how members pay you, at the top of the Services or Marketplace page, first — the member is DMed it.";
+/** Why a team member can't claim or list yet. Said the same on every page and in every action. */
+export const STAFF_PAYMENT_MISSING = "Add your payment info first, so members know how to pay you.";
 
 /**
  * Whether this person can be claimed against: handles they saved themselves. Handles only
@@ -105,11 +104,6 @@ export const STAFF_PAYMENT_MISSING =
  */
 export function hasConfirmedPaymentInfo(info: StaffPaymentInfo | null | undefined): boolean {
   return Boolean(info && info.handles.length > 0 && !info.fallback);
-}
-
-/** Whether a member could actually pay them from this: at least one handle. */
-export function hasPaymentInfo(info: StaffPaymentInfo | null | undefined): boolean {
-  return Boolean(info && info.handles.length > 0);
 }
 
 /**

@@ -6,7 +6,6 @@ import type { Viewer } from "@/lib/auth/guard";
 import { shipTo, type RaffleRef, type ShipTo } from "@/lib/marketplace/address-limit";
 import { MARKET_SITES } from "@/lib/marketplace/listing-input";
 import { openClaims, type OpenClaim } from "@/lib/marketplace/open-claims";
-import { searchTerms } from "@/lib/products/sets";
 import { addressTitle, cardTitle } from "@/lib/vault/address-book";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
 
@@ -19,12 +18,6 @@ import { isExpired, maskedLabel } from "@/lib/vault/card";
  * guessed id is a missing one. Nothing here selects a card envelope; whether one is still held
  * is answered as a boolean, and the number comes out only through a logged reveal or export.
  */
-
-const fold = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
 
 /** A member as a page names them: their display name, and their Discord username to find them by. */
 type Person = { name: string; username: string | null };
@@ -150,58 +143,15 @@ function groupListings(rows: ListingRow[], names: Map<string, string>): ListingG
   return [...groups.values()];
 }
 
-export type MarketFilter = { siteKey?: string; q?: string; sellerId?: string };
-
-function matches(group: ListingGroup, filter: MarketFilter): boolean {
-  if (filter.siteKey && group.siteKey !== filter.siteKey) return false;
-  if (filter.sellerId && group.sellerId !== filter.sellerId) return false;
-  const terms = searchTerms(filter.q ?? "");
-  if (terms.length === 0) return true;
-  const haystack = fold(`${group.setName ?? ""} ${group.name} ${group.sku ?? ""} ${group.sellerName}`);
-  return terms.every((term) => haystack.includes(term));
-}
-
 /** What's for sale: open listings, soonest deadline first. */
-export async function getMarket(filter: MarketFilter = {}, now: Date = new Date()): Promise<ListingGroup[]> {
+export async function getMarket(now: Date = new Date()): Promise<ListingGroup[]> {
   const rows = await prisma.marketListing.findMany({
     where: { status: "ACTIVE", deadline: { gt: now } },
     orderBy: [{ deadline: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     select: LISTING_SELECT,
   });
   const names = await namesOf(rows.map((r) => r.sellerId));
-  return groupListings(rows, names).filter((group) => matches(group, filter));
-}
-
-/** The sellers with something for sale, for the seller filter. */
-export async function getMarketSellers(now: Date = new Date()): Promise<{ id: string; name: string }[]> {
-  const rows = await prisma.marketListing.findMany({
-    where: { status: "ACTIVE", deadline: { gt: now } },
-    distinct: ["sellerId"],
-    select: { sellerId: true },
-  });
-  const names = await namesOf(rows.map((r) => r.sellerId));
-  return [...names.entries()]
-    .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/**
- * The archive: wins that closed unclaimed, and ones their seller took down. The last 60 days,
- * newest deadline first.
- */
-export async function getArchive(filter: MarketFilter = {}, now: Date = new Date()): Promise<ListingGroup[]> {
-  const since = new Date(now.getTime() - 60 * 86_400_000);
-  const rows = await prisma.marketListing.findMany({
-    where: {
-      deadline: { gt: since },
-      OR: [{ status: "WITHDRAWN" }, { status: "ACTIVE", deadline: { lte: now } }],
-    },
-    orderBy: [{ deadline: "desc" }, { createdAt: "asc" }, { id: "asc" }],
-    take: 500,
-    select: LISTING_SELECT,
-  });
-  const names = await namesOf(rows.map((r) => r.sellerId));
-  return groupListings(rows, names).filter((group) => matches(group, filter));
+  return groupListings(rows, names);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -366,9 +316,6 @@ const CLAIM_SELECT = {
   lastCheckedAt: true,
   checkNote: true,
   sourceLabel: true,
-  sourceProfileId: true,
-  sourceAddressId: true,
-  sourceCardId: true,
   cardBrand: true,
   cardLast4: true,
   cardErasedAt: true,
@@ -425,12 +372,6 @@ export type ClaimRow = {
   cardLabel: string;
   /** False once the seller has ordered, or the claim was cancelled: the number is gone. */
   cardHeld: boolean;
-  /**
-   * The buyer's edits to what it was copied from reach it until it's ordered (claim-refresh.ts).
-   * False for a claim from before that whose source couldn't be told, or once it's deleted.
-   * Where it came from stays on the server: it's the buyer's vault, not the seller's business.
-   */
-  followsSource: boolean;
   createdAt: Date;
   listing: {
     id: string;
@@ -473,9 +414,6 @@ type RawClaim = {
   lastCheckedAt: Date | null;
   checkNote: string | null;
   sourceLabel: string;
-  sourceProfileId: string | null;
-  sourceAddressId: string | null;
-  sourceCardId: string | null;
   cardBrand: string;
   cardLast4: string;
   cardErasedAt: Date | null;
@@ -498,7 +436,7 @@ type RawClaim = {
 };
 
 function toClaimRow(raw: RawClaim, names: Map<string, string>, viewerId: string, isAdmin: boolean): ClaimRow {
-  const { listing, cardBrand, cardLast4, cardErasedAt, sourceProfileId, sourceAddressId, sourceCardId, ...rest } = raw;
+  const { listing, cardBrand, cardLast4, cardErasedAt, ...rest } = raw;
   const sellerSide = listing.sellerId === viewerId || isAdmin;
   return {
     ...rest,
@@ -507,8 +445,6 @@ function toClaimRow(raw: RawClaim, names: Map<string, string>, viewerId: string,
     sellerName: names.get(listing.sellerId) ?? listing.sellerId,
     cardLabel: maskedLabel(cardBrand, cardLast4),
     cardHeld: !cardErasedAt,
-    // An address-book copy needs both halves to follow: claim-refresh.ts reads them together.
-    followsSource: Boolean(sourceProfileId || (sourceAddressId && sourceCardId)),
     listing: {
       id: listing.id,
       siteKey: listing.siteKey,
@@ -601,17 +537,22 @@ export async function getOverdueClaimCount(now: Date): Promise<number> {
 }
 
 /**
- * A seller's claims still waiting to be ordered, a row per purchase, for their Selling tab's Open
- * claims: who bought what, and whether their fee is in. No checkout details -- those are on each
- * claim's page, and in the export.
+ * A seller's claims that still need something, a row per purchase, for their Selling tab: the ones
+ * to order, and the ones they've ordered whose fee they haven't confirmed. No checkout details --
+ * those are on each claim's page, and in the export.
  */
 export async function getOpenClaims(sellerId: string, now: Date = new Date()): Promise<OpenClaim[]> {
   const rows = await prisma.marketClaim.findMany({
-    where: { status: "CLAIMED", listing: { sellerId } },
+    where: {
+      listing: { sellerId },
+      OR: [{ status: "CLAIMED" }, { status: { not: "CANCELLED" }, feePaidAt: null }],
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       batchId: true,
       buyerId: true,
+      status: true,
+      feeCents: true,
       feePaidAt: true,
       buyerPaidAt: true,
       cardErasedAt: true,
@@ -622,7 +563,7 @@ export async function getOpenClaims(sellerId: string, now: Date = new Date()): P
   return openClaims(rows, now);
 }
 
-/** How many of a seller's claims still need them: unpaid fees, or paid and not yet ordered. */
+/** How many wins a seller has still to order. */
 export async function getSellerTodoCount(sellerId: string): Promise<number> {
   return prisma.marketClaim.count({
     where: { status: "CLAIMED", listing: { sellerId } },
@@ -792,14 +733,13 @@ export type CheckoutChoice =
       id: string;
       siteKey: string;
       label: string;
-      detail: string;
       /** Where it ships, for the per-address warning (address-limit.ts). */
       ship: ShipTo;
       cardLabel: string;
       cardExpired: boolean;
       active: boolean;
     }
-  | { kind: "address"; id: string; label: string; detail: string; ship: ShipTo }
+  | { kind: "address"; id: string; label: string; ship: ShipTo }
   | { kind: "card"; id: string; label: string; cardExpired: boolean };
 
 /** The buyer's profiles, and their address book's addresses and cards, as the claim dialog lists them. */
@@ -854,7 +794,6 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
         id: p.id,
         siteKey: p.siteKey,
         label: p.name,
-        detail: `${p.firstName} ${p.lastName} · ${p.shipLine1}, ${p.shipCity}, ${p.shipState}`,
         ship: shipTo(p),
         cardLabel: maskedLabel(p.cardBrand, p.cardLast4),
         cardExpired: isExpired(p.cardExpMonth, p.cardExpYear),
@@ -866,7 +805,6 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
         kind: "address",
         id: a.id,
         label: addressTitle(a),
-        detail: `${a.firstName} ${a.lastName} · ${a.shipLine1}, ${a.shipCity}, ${a.shipState}`,
         ship: shipTo(a),
       }),
     ),

@@ -332,7 +332,12 @@ function NewProduct({
       <Field label="Price" inputMode="decimal" {...bind("price")} />
       <Field label="PAS fee per unit" inputMode="decimal" {...bind("pasFee")} />
       <Field label="Limit per checkout" inputMode="numeric" {...bind("maxQty")} />
-      <Field label="Image link" inputMode="url" className="col-span-2" {...bind("imageUrl")} />
+      <Field
+        label="Image link (optional)"
+        inputMode="url"
+        className="col-span-2"
+        {...bind("imageUrl")}
+      />
     </div>
   );
 }

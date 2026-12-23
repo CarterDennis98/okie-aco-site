@@ -19,8 +19,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WebhookPayload } from "@/lib/discord/webhook";
 import { GET as exportClaims } from "@/app/api/marketplace/export/route";
 import { prisma } from "@/db/client";
-import { getAdminFees, getMemberFees, getSellerFees } from "@/db/queries/fees";
-import { getAllClaims, getArchive, getClaimBatchFor, getMarket, getOverdueClaimCount } from "@/db/queries/marketplace";
+import { getAdminFees, getMemberFees } from "@/db/queries/fees";
+import { getAllClaims, getClaimBatchFor, getMarket, getOpenClaims, getOverdueClaimCount } from "@/db/queries/marketplace";
 import { changeClaimCheckout, claimListings, markClaimPaid } from "@/lib/marketplace/actions";
 import { ADDRESS_LIMIT_RISK } from "@/lib/marketplace/address-limit";
 import {
@@ -596,16 +596,11 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect(waiting.rows.map((fee) => fee.id)).toEqual([claimBatchId]);
     expect(waiting.totals).toMatchObject({ sentCents: 5000, sentCount: 1 });
     expect((await getAdminFees({ payeeId: NO_PAY, filter: "all" })).rows).toEqual([]);
-    // The seller's own list on their Selling tab: the same fee, waiting on them -- and in no one
-    // else's.
-    const toConfirm = await getSellerFees(SELLER, "claimed");
-    expect(toConfirm.rows).toEqual([
-      expect.objectContaining({ id: claimBatchId, kind: "marketplace", memberId: BUYER, status: "sent", owedCents: 5000 }),
-    ]);
-    expect(toConfirm.totals).toMatchObject({ sentCents: 5000, sentCount: 1 });
-    expect((await getSellerFees(SELLER, "unpaid")).rows.map((fee) => fee.id)).toContain(claimBatchId);
-    expect((await getSellerFees(SELLER, "paid")).rows.map((fee) => fee.id)).not.toContain(claimBatchId);
-    expect((await getSellerFees(NO_PAY, "all")).rows).toEqual([]);
+    // On the seller's Selling tab the claim says the same, and nobody else sees it.
+    const openFor = async (seller: string) =>
+      (await getOpenClaims(seller, new Date())).find((claim) => claim.batchId === claimBatchId);
+    expect(await openFor(SELLER)).toMatchObject({ buyerId: BUYER, fee: "sent", feeCents: 5000, toOrder: 2 });
+    expect(await openFor(NO_PAY)).toBeUndefined();
     const asSeller = await getClaimBatchFor(claimBatchId, people[SELLER]);
     expect(asSeller?.claims.every((claim) => claim.buyerPaidAt && claim.listing.deadline.getTime() === deadline.getTime())).toBe(true);
   });
@@ -626,11 +621,10 @@ describe.skipIf(!canRun)("the Marketplace", () => {
       owedCents: 0,
       totalCents: 5000,
     });
-    // Off the seller's To confirm list, onto their Paid one.
-    expect((await getSellerFees(SELLER, "claimed")).rows.map((fee) => fee.id)).not.toContain(claimBatchId);
-    expect((await getSellerFees(SELLER, "paid")).rows.find((fee) => fee.id === claimBatchId)).toMatchObject({
-      status: "paid",
-      totalCents: 5000,
+    // Paid now on the seller's own list too, which keeps the claim until it's ordered.
+    expect((await getOpenClaims(SELLER, new Date())).find((claim) => claim.batchId === claimBatchId)).toMatchObject({
+      fee: "paid",
+      feeCents: 5000,
     });
 
     expect(await updateClaimProgress({ claimId: first.id, status: "ORDERED", orderNumber: "912000123" })).toMatchObject({ ok: true });
@@ -714,7 +708,7 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     expect(await withdrawListings({ ids })).toMatchObject({ ok: false });
     as(SELLER);
     expect(await withdrawListings({ ids })).toMatchObject({ ok: true });
-    expect((await getArchive()).some((g) => g.batchId === batchId)).toBe(true);
+    expect(await prisma.marketListing.count({ where: { id: { in: ids }, status: "WITHDRAWN" } })).toBe(ids.length);
 
     const deadline = toZonedInput(new Date(Date.now() + 86_400_000));
     as(NO_PAY);

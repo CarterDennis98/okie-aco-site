@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { SiteLogo } from "@/components/site-logo";
 import { LineForm } from "@/components/products/line-form";
 import { ProductForm } from "@/components/products/product-form";
@@ -25,9 +24,13 @@ import {
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
+  TILE,
+  TILE_LOGO,
+  TILE_OFF,
+  TILE_ON,
 } from "@/components/ui/styles";
 import { Switch } from "@/components/ui/switch";
-import { TILE, TILE_LOGO, TILE_OFF, TILE_ON } from "@/components/vault/retailer-picker";
+import { useQuery } from "@/components/ui/use-query";
 import type { CatalogProduct, ProductLine, SetDetails } from "@/db/queries/products";
 import { money } from "@/lib/money";
 import { saveProductChoice } from "@/lib/products/actions";
@@ -402,24 +405,6 @@ export function ProductsView({
       )}
     </>
   );
-}
-
-/** What's being searched for, kept in the address (`?q=`) once the typing stops. */
-function useQuery(): [string, (query: string) => void] {
-  const asked = useSearchParams().get("q") ?? "";
-  const [query, setQuery] = useState(asked);
-  useEffect(() => {
-    // Not on every key: Safari refuses a page that changes its address too often.
-    const timer = setTimeout(() => {
-      const url = new URL(window.location.href);
-      if ((url.searchParams.get("q") ?? "") === query) return;
-      if (query) url.searchParams.set("q", query);
-      else url.searchParams.delete("q");
-      window.history.replaceState(null, "", url);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query]);
-  return [query, setQuery];
 }
 
 /** The sets under their lines, to arrange: one untitled list while no set is in a line. */

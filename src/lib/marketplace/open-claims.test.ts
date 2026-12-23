@@ -15,6 +15,8 @@ function win(
   return {
     batchId,
     buyerId: `${batchId}-buyer`,
+    status: "CLAIMED",
+    feeCents: 3500,
     feePaidAt: at(-1),
     buyerPaidAt: null,
     cardErasedAt: null,
@@ -43,10 +45,25 @@ describe("a seller's open claims", () => {
       buyerName: "a_user",
       product: "30th Celebration ETB",
       qty: 2,
+      toOrder: 3,
       wins: 3,
       profiles: 2,
       fee: "unpaid",
+      // One of the three is still owed.
+      feeCents: 3500,
     });
+  });
+
+  it("keeps an ordered win only for its fee, with nothing left to order or export", () => {
+    const [claim] = openClaims(
+      [win("a", { status: "ORDERED", feePaidAt: null, buyerPaidAt: at(-1) })],
+      NOW,
+    );
+    expect(claim).toMatchObject({ toOrder: 0, wins: 1, profiles: 0, fee: "sent", ready: false });
+  });
+
+  it("says what was paid once nothing's owed", () => {
+    expect(openClaims([win("a"), win("a")], NOW)[0]).toMatchObject({ fee: "paid", feeCents: 7000 });
   });
 
   it("shows the name a buyer goes by, and keeps the username their profiles are named after", () => {
@@ -55,19 +72,6 @@ describe("a seller's open claims", () => {
       NOW,
     );
     expect(claim).toMatchObject({ buyerName: "King", buyerUsername: "jd_4821" });
-  });
-
-  it("reads a fee as sent only once every unpaid win was marked paid", () => {
-    const fee = (...wins: Win[]) => openClaims(wins, NOW)[0].fee;
-    expect(fee(win("a"), win("a"))).toBe("paid");
-    expect(fee(win("a", { feePaidAt: null, buyerPaidAt: at(-1) }))).toBe("sent");
-    expect(fee(win("a"), win("a", { feePaidAt: null, buyerPaidAt: at(-1) }))).toBe("sent");
-    expect(
-      fee(
-        win("a", { feePaidAt: null, buyerPaidAt: at(-1) }),
-        win("a", { feePaidAt: null, buyerPaidAt: null }),
-      ),
-    ).toBe("unpaid");
   });
 
   it("starts with the paid ones ticked, never one past its deadline or without a card", () => {

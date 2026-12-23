@@ -42,7 +42,7 @@ export async function fetchSellerWins(): Promise<FetchWinsResult> {
   lastFetch.set(viewer.discordUserId, now);
 
   const search = await findSellerWins(viewer.discordUserId);
-  if (!search) return { ok: false, error: "Connect the inboxes your wins land in first — it's just above." };
+  if (!search) return { ok: false, error: "Connect the inboxes your wins land in first." };
   if (search.inboxes.every((inbox) => inbox.reason)) {
     // Nothing read. The panel shows each inbox's trouble once the page refreshes.
     revalidatePath(MARKET_PATH);

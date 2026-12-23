@@ -39,6 +39,10 @@ import {
   BUTTON_PRIMARY,
   COUNT_WARN,
   SECTION_TITLE,
+  TILE,
+  TILE_LOGO,
+  TILE_OFF,
+  TILE_ON,
 } from "@/components/ui/styles";
 import { ExportProfiles } from "@/components/vault/export-profiles";
 import { ImportProfiles } from "@/components/vault/import-profiles";
@@ -58,7 +62,6 @@ import {
   LoginPanel,
 } from "@/components/vault/profile-panels";
 import { RafflePaste } from "@/components/vault/raffle-paste";
-import { TILE, TILE_LOGO, TILE_OFF, TILE_ON } from "@/components/vault/retailer-picker";
 
 /**
  * The Profiles tab: one retailer's profiles at a time, or every profile that needs its owner,

@@ -1,14 +1,16 @@
 import type { FeeStatus } from "@/db/queries/fees";
+import type { ClaimStatus } from "@/generated/prisma/enums";
+import { claimSummary } from "@/lib/marketplace/claim-lines";
 import { productTitle } from "@/lib/marketplace/listing-input";
 
 /**
- * A seller's OPEN claims: wins someone has claimed that are still waiting to be ordered. How the
- * Selling tab lists them, and which ones it starts with ticked. Exporting them is claim-export.ts.
+ * A seller's OPEN claims: wins waiting to be ordered, and ordered ones whose fee isn't confirmed.
+ * How the Selling tab lists them, and which it starts with ticked. Exporting is claim-export.ts.
  *
  * Pure: the rows come from getOpenClaims, and the list is a client component.
  */
 
-/** One purchase: the wins a buyer claimed together that aren't ordered yet. */
+/** One purchase: the wins a buyer claimed together that still need the seller. */
 export type OpenClaim = {
   /** The claim batch: its page, and what an export asks for it by. */
   batchId: string;
@@ -20,11 +22,15 @@ export type OpenClaim = {
   product: string;
   /** Units in each win. */
   qty: number;
-  /** Wins still to be ordered. */
+  /** Wins still to be ordered. None once only the fee is outstanding. */
+  toOrder: number;
+  /** The wins its fee is for. */
   wins: number;
-  /** Of those, the ones whose card is still held: the profiles an export of it holds. */
+  /** Of the ones to order, those whose card is still held: the profiles an export of it holds. */
   profiles: number;
   fee: FeeStatus;
+  /** What's still owed, or what was paid once it all has been. */
+  feeCents: number;
   deadline: Date;
   /** Paid for, in time, and exportable: what starts ticked. */
   ready: boolean;
@@ -33,6 +39,8 @@ export type OpenClaim = {
 type OpenWin = {
   batchId: string;
   buyerId: string;
+  status: ClaimStatus;
+  feeCents: number;
   feePaidAt: Date | null;
   buyerPaidAt: Date | null;
   cardErasedAt: Date | null;
@@ -47,7 +55,7 @@ type OpenWin = {
 };
 
 /**
- * Unordered wins, oldest first, as the list shows them: a row per purchase.
+ * Open wins, oldest first, as the list shows them: a row per purchase.
  *
  * The soonest deadline comes first. After those, the ones whose deadline has passed, the latest
  * first: the retailer's window to buy has closed, so they have most likely been ordered already
@@ -66,10 +74,9 @@ export function openClaims(rows: readonly OpenWin[], now: Date): OpenClaim[] {
   const claims = [...batches.values()].map((wins): OpenClaim => {
     // Claimed together, so one buyer and one listing's terms (claimListings).
     const { batchId, buyerId, buyer, listing } = wins[0];
-    const unpaid = wins.filter((win) => !win.feePaidAt);
-    const fee: FeeStatus =
-      unpaid.length === 0 ? "paid" : unpaid.every((win) => win.buyerPaidAt) ? "sent" : "unpaid";
-    const profiles = wins.filter((win) => !win.cardErasedAt).length;
+    const { fee, owedCents, feeCents } = claimSummary(wins);
+    const toOrder = wins.filter((win) => win.status === "CLAIMED");
+    const profiles = toOrder.filter((win) => !win.cardErasedAt).length;
     return {
       batchId,
       buyerId,
@@ -78,9 +85,12 @@ export function openClaims(rows: readonly OpenWin[], now: Date): OpenClaim[] {
       siteKey: listing.siteKey,
       product: productTitle(listing),
       qty: listing.qty,
+      toOrder: toOrder.length,
       wins: wins.length,
       profiles,
-      fee,
+      // Cancelled wins are never among them, so there's always a fee.
+      fee: fee ?? "paid",
+      feeCents: owedCents || feeCents,
       deadline: listing.deadline,
       ready: fee === "paid" && profiles > 0 && listing.deadline > now,
     };

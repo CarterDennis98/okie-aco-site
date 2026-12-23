@@ -1,39 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { countdownText, timeUntil } from "@/lib/marketplace/deadline";
+import { isDue, timeLeft } from "@/lib/marketplace/deadline";
 
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
+const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const now = new Date("2026-12-04T18:00:00Z");
+const later = (ms: number) => new Date(now.getTime() + ms);
 
-describe("countdownText", () => {
-  it("counts to the second under a day", () => {
-    expect(countdownText(14 * HOUR + 5 * MINUTE + 9 * SECOND)).toBe("14h 05m 09s");
-    expect(countdownText(4 * MINUTE + 5 * SECOND)).toBe("4m 05s");
-    expect(countdownText(59 * SECOND)).toBe("0m 59s");
+describe("what's left until a deadline", () => {
+  it.each([
+    [30_000, "1m"],
+    [39 * MINUTE + 59_000, "39m"],
+    [HOUR, "1h"],
+    // Down, not to the nearest: 14h 59m isn't 15 hours.
+    [14 * HOUR + 59 * MINUTE, "14h"],
+    [DAY, "1d 0h"],
+    [DAY + 13 * HOUR + 5 * MINUTE, "1d 13h"],
+    [0, null],
+    [-MINUTE, null],
+  ])("%i ms reads %j", (ms, text) => {
+    expect(timeLeft(later(ms), now)).toBe(text);
   });
 
-  it("drops the seconds past a day", () => {
-    expect(countdownText(2 * DAY + 4 * HOUR + 10 * MINUTE + 30 * SECOND)).toBe("2d 4h 10m");
-  });
-
-  it("rounds down, so it never says zero before the deadline", () => {
-    expect(countdownText(HOUR - 1)).toBe("59m 59s");
-    expect(countdownText(999)).toBe("0m 00s");
-  });
-
-  it("is null once the deadline has passed", () => {
-    expect(countdownText(0)).toBeNull();
-    expect(countdownText(-5 * SECOND)).toBeNull();
-  });
-});
-
-describe("timeUntil", () => {
-  const now = new Date("2026-12-04T18:00:00Z");
-  it("says roughly how long is left", () => {
-    expect(timeUntil(new Date(now.getTime() + 50 * MINUTE), now)).toBe("in 50 min");
-    expect(timeUntil(new Date(now.getTime() + 7 * HOUR), now)).toBe("in 7h");
-    expect(timeUntil(new Date(now.getTime() + 3 * DAY), now)).toBe("in 3 days");
-    expect(timeUntil(now, now)).toBeNull();
+  it("is due in its last hour, and stays due", () => {
+    expect(isDue(later(HOUR), now)).toBe(false);
+    expect(isDue(later(HOUR - 1), now)).toBe(true);
+    expect(isDue(later(-DAY), now)).toBe(true);
   });
 });

@@ -5,8 +5,7 @@ import { BandaiRequestForm } from "@/components/services/bandai-request-form";
 import { EmailRequestForm, type RequestInbox } from "@/components/services/gen-request-form";
 import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { SidePanel } from "@/components/ui/side-panel";
-import { BUTTON_PRIMARY, LABEL } from "@/components/ui/styles";
-import { TILE_OFF, TILE_ON } from "@/components/vault/retailer-picker";
+import { BUTTON_PRIMARY, LABEL, TILE_OFF, TILE_ON } from "@/components/ui/styles";
 import { money } from "@/lib/money";
 import { BANDAI_PRICES, type GenPrices, type GenSpecialRule } from "@/lib/services/pricing";
 

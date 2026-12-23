@@ -55,7 +55,7 @@ export function DiscordContact({
           type="button"
           onClick={copy}
           aria-label={copied ? "Copied" : `Copy ${name}'s Discord username, ${username}`}
-          className={`${BUTTON_QUIET} min-h-11 px-1 sm:min-h-0`}
+          className={`${BUTTON_QUIET} -mx-1 min-h-11 px-1 sm:min-h-0`}
         >
           {copied ? "Copied" : "Copy username"}
         </button>

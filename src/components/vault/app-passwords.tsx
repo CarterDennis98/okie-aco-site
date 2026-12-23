@@ -3,7 +3,6 @@
 import { useState, useTransition } from "react";
 import type { EmailCredentialSummary } from "@/db/queries/vault";
 import { count, plural, relativeTime } from "@/lib/format";
-import { EMAIL_PROVIDERS, providerForEmail } from "@/lib/vault/email-providers";
 import {
   deleteEmailAlias,
   deleteEmailCredential,
@@ -16,6 +15,7 @@ import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import { BUTTON_PRIMARY, BUTTON_QUIET, SECTION_TITLE } from "@/components/ui/styles";
+import { AppPasswordHelp } from "@/components/vault/app-password-help";
 import { TestButton } from "@/components/vault/imap-test-controls";
 import { UncoveredAddresses } from "@/components/vault/uncovered-addresses";
 
@@ -156,7 +156,6 @@ function InboxForm({
   onDone: () => void;
 }) {
   const [email, setEmail] = useState(start);
-  const provider = providerForEmail(email);
   const aliases = credential?.aliases ?? [];
 
   return (
@@ -213,24 +212,7 @@ function InboxForm({
           An app password isn&rsquo;t your email password. We use it to read the sign-in codes and
           order updates retailers email you.
         </p>
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          {provider ? (
-            <SetupLink href={provider.setupUrl}>
-              How to get {/^[aeiou]/i.test(provider.label) ? "an" : "a"} {provider.label} app
-              password
-            </SetupLink>
-          ) : (
-            <>
-              <span className="text-[var(--color-muted)]">How to get one from</span>
-              {EMAIL_PROVIDERS.map((one) => (
-                <SetupLink key={one.key} href={one.setupUrl}>
-                  {one.label}
-                </SetupLink>
-              ))}
-            </>
-          )}
-        </p>
-        {provider?.caveat && <p className="text-sm text-[var(--color-warn)]">{provider.caveat}</p>}
+        <AppPasswordHelp email={email} />
       </div>
 
       {aliases.length > 0 && (
@@ -247,20 +229,6 @@ function InboxForm({
         </section>
       )}
     </PanelForm>
-  );
-}
-
-function SetupLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      // The padding makes it a thumb's size without spreading the lines apart.
-      className="-my-3 py-3 underline decoration-[var(--color-edge-strong)] underline-offset-2 transition-colors hover:text-white"
-    >
-      {children}
-    </a>
   );
 }
 

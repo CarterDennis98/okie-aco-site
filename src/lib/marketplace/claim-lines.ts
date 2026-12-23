@@ -1,45 +1,81 @@
+import type { FeeStatus } from "@/db/queries/fees";
+import type { ClaimStatus } from "@/generated/prisma/enums";
 import { unitCount } from "@/lib/marketplace/listing-input";
 
-/**
- * How a claim is summed up for the buyer, one property to a line: on the Marketplace's My claims
- * list and at the top of a claim's own page. Plain text.
- */
+/** How a claim is worded wherever it's listed: My claims, Selling, All claims and its own page. */
+
+/** Where the order is. */
+export const ORDER_WORDS: Record<ClaimStatus, string> = {
+  CLAIMED: "Not ordered yet",
+  ORDERED: "Ordered",
+  SHIPPED: "Shipped",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+};
+
+const PROGRESS = ["CLAIMED", "ORDERED", "SHIPPED", "DELIVERED"] as const;
+
+type Win = {
+  status: ClaimStatus;
+  feeCents: number;
+  /** The seller's word that the fee arrived. */
+  feePaidAt: Date | null;
+  /** The buyer's word that they sent it. */
+  buyerPaidAt: Date | null;
+};
 
 /**
- * How many wins, and what each one buys: "2 units", "2 wins, 1 unit each". Said on a line of its
- * own rather than as "2 wins of 2 ×" in front of the product's name, where it read as part of the
- * name (see unitCount). Wins cancelled since are counted after it, unless all of them were: the
- * status already says so.
+ * Wins claimed together, summed up in one line: how many are left once cancelled ones are set
+ * aside, where the order is, and the fee.
  */
-export function winsLine(wins: number, qty: number, cancelled = 0): string {
-  const line = wins > 1 ? `${wins} wins, ${unitCount(qty)} each` : unitCount(qty);
-  return cancelled > 0 && cancelled < wins ? `${line} · ${cancelled} cancelled` : line;
+export function claimSummary(wins: readonly Win[]) {
+  const live = wins.filter((win) => win.status !== "CANCELLED");
+  const unpaid = live.filter((win) => !win.feePaidAt);
+  const total = (some: Win[]) => some.reduce((sum, win) => sum + win.feeCents, 0);
+  const fee: FeeStatus | null =
+    live.length === 0
+      ? null
+      : unpaid.length === 0
+        ? "paid"
+        : unpaid.every((win) => win.buyerPaidAt)
+          ? "sent"
+          : "unpaid";
+  return {
+    wins: live.length,
+    cancelled: wins.length - live.length,
+    /** The furthest behind speaks for them all: not ordered yet until every one is. */
+    status: PROGRESS.find((s) => live.some((win) => win.status === s)) ?? ("CANCELLED" as const),
+    /** Null when every win was cancelled: nothing is owed. */
+    fee,
+    /** What's still owed, sent or not. */
+    owedCents: total(unpaid),
+    feeCents: total(live),
+  };
 }
 
 /**
- * What the seller checks out with, each profile or address once: "jint4ma", "jint4ma, jint4ma - 2".
- * A profile's label starts with its retailer ("Target · jint4ma"), left off where that's the
- * listing's own site, which is said on a line of its own. Past three, the first two and how many
- * more.
+ * How many wins, and what each one buys: "2 wins", "2 wins, 2 units each", "2 units". Empty for
+ * one win of one unit, which goes without saying.
  */
-export function checkoutLine(sources: string[], siteLabel: string): string {
-  const prefix = `${siteLabel} · `;
-  const names = [
-    ...new Set(
-      sources.map((source) => (source.startsWith(prefix) ? source.slice(prefix.length) : source)),
-    ),
-  ];
-  if (names.length <= 3) return names.join(", ");
-  return `${names.slice(0, 2).join(", ")} + ${names.length - 2} more`;
+export function winsLine(wins: number, qty: number): string {
+  if (wins <= 1) return qty > 1 ? unitCount(qty) : "";
+  return qty > 1 ? `${wins} wins, ${unitCount(qty)} each` : `${wins} wins`;
 }
 
 /**
- * When it's due, as the order emails had it, split into a label and a date: "Arrives Thu, Dec 24"
- * is { label: "Arrives", date: "Thu, Dec 24" }, and a preorder's "Releases Fri, Dec 11" likewise.
- * Anything else is labelled "Due".
+ * What a win checks out with, as its claim names it. A profile's label is kept with its retailer
+ * ("Target · jint4ma"), left off where that's the listing's own; an address and a card's is
+ * "Home · Visa 4242".
  */
-export function dueLine(estimate: string): { label: string; date: string } {
-  const text = estimate.trim();
-  const match = /^(Arrives|Releases)\s+(.+)$/.exec(text);
-  return match ? { label: match[1], date: match[2] } : { label: "Due", date: text };
+export function sourceName(label: string, siteLabel: string): string {
+  const own = `${siteLabel} · `;
+  return label.startsWith(own) ? label.slice(own.length) : label.replace(" · ", ", ");
+}
+
+/**
+ * When it's due, under an "Arrives" heading: the order emails' "Arrives Thu, Dec 24" is
+ * "Thu, Dec 24". A preorder's "Releases Fri, Dec 11" keeps its word.
+ */
+export function arrival(estimate: string): string {
+  return estimate.trim().replace(/^Arrives\s+/, "");
 }

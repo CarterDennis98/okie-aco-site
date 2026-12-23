@@ -215,7 +215,7 @@ describe.skipIf(!canRun)("Fetch orders", () => {
     await expect(fetchSellerWins()).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(listFoundWins({ groups: [] })).rejects.toThrow("NEXT_NOT_FOUND");
     as(NO_PAY);
-    expect(await fetchSellerWins()).toEqual({ ok: false, error: "Connect the inboxes your wins land in first — it's just above." });
+    expect(await fetchSellerWins()).toEqual({ ok: false, error: "Connect the inboxes your wins land in first." });
   });
 
   it("finds the new wins in every inbox, read-only, and keeps nothing of them", async () => {

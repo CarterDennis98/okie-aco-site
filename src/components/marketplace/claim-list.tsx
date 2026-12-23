@@ -1,101 +1,110 @@
 import Link from "next/link";
-import { ClaimStatusBadge, FeeBadge } from "@/components/marketplace/claim-status";
-import { Fact, Facts } from "@/components/ui/facts";
-import { Status } from "@/components/ui/status";
-import { PANEL } from "@/components/ui/styles";
+import { ProductImage } from "@/components/products/product-image";
+import { Chevron } from "@/components/ui/chevron";
+import { ShowMoreList } from "@/components/ui/show-more-list";
+import { LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
 import type { ClaimRow } from "@/db/queries/marketplace";
-import { checkoutLine, dueLine, winsLine } from "@/lib/marketplace/claim-lines";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
+import { arrival, claimSummary, ORDER_WORDS, winsLine } from "@/lib/marketplace/claim-lines";
+import { productTitle } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 
+/** How many rows show before "Show more". */
+const FIRST = 20;
+
+const COLUMNS =
+  "lg:grid lg:grid-cols-[3rem_minmax(14rem,2.6fr)_minmax(6rem,.8fr)_minmax(14rem,1.6fr)_minmax(8rem,.9fr)_minmax(8rem,1fr)_1rem] lg:gap-x-4";
+
 /**
- * The buyer's claims on My claims, a claim batch to a row: the product, where it's at, and its
- * details one to a line -- how many, the site, the seller, any fee still owed, what it checks out
- * with, and when it's due.
- *
- * On a phone the status sits under the product's name and the details under that, each with the
- * row's whole width; until 2026-12-12 they shared one line of "·" that the status chips squeezed
- * into a narrow column. From `sm` up, the status sits to the right. No "use client".
+ * The buyer's claims, a row for each: what was claimed, the fee, and where the order is. The ones
+ * still to pay come first. Each opens the claim's page. No "use client".
  */
 export function ClaimList({ claims }: { claims: ClaimRow[] }) {
   if (claims.length === 0) {
     return (
-      <p className={`${PANEL} px-5 py-6 text-sm text-[var(--color-muted)]`}>
-        You haven&rsquo;t claimed anything yet.
-      </p>
+      <p className="py-20 text-center text-xl font-bold tracking-tight text-white">No claims yet</p>
     );
   }
   const batches = new Map<string, ClaimRow[]>();
   for (const claim of claims)
     batches.set(claim.batchId, [...(batches.get(claim.batchId) ?? []), claim]);
+  const rows = [...batches.values()]
+    .map((wins) => ({ wins, summary: claimSummary(wins) }))
+    .sort((a, b) => Number(b.summary.fee === "unpaid") - Number(a.summary.fee === "unpaid"));
+
   return (
-    <ul className={`${PANEL} divide-y divide-[var(--color-edge)] overflow-hidden`}>
-      {[...batches.entries()].map(([batchId, rows]) => {
-        const first = rows[0];
-        const live = rows.filter((r) => r.status !== "CANCELLED");
-        const owing = live.filter((r) => !r.feePaidAt);
-        const unpaid = owing.reduce((sum, r) => sum + r.feeCents, 0);
-        // Marked paid by the buyer, waiting on the seller to say it arrived.
-        const sent = owing.length > 0 && owing.every((r) => r.buyerPaidAt);
-        // Due by the listing's deadline, while the seller still has an order to place.
-        const payBy =
-          unpaid > 0 && !sent && live.some((r) => r.status === "CLAIMED")
-            ? first.listing.deadline
-            : null;
-        // The furthest-behind live claim speaks for the batch: "Waiting" until all are ordered.
-        const order = ["CLAIMED", "ORDERED", "SHIPPED", "DELIVERED"] as const;
-        const status = live.length
-          ? (order.find((s) => live.some((r) => r.status === s)) ?? "CANCELLED")
-          : "CANCELLED";
-        // Target's word, from its emails: whether it's a preorder, and when it's due.
-        const preorder = live.some((r) => r.preorder);
-        const estimate = live.find(
-          (r) => (r.status === "ORDERED" || r.status === "SHIPPED") && r.estimate,
-        )?.estimate;
-        const due = estimate ? dueLine(estimate) : null;
-        const site = marketSiteLabel(first.listing.siteKey);
-        // What the seller checks out with: one for all, or a profile per win, Win 1's first
-        // (rows come newest first; a batch's wins are made a millisecond apart, in order).
-        const sources = [...(live.length ? live : rows)]
-          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-          .map((r) => r.sourceLabel);
-        return (
-          <li
-            key={batchId}
-            className="grid gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5"
-          >
-            <p className="min-w-0 sm:col-start-1 sm:row-start-1">
-              <Link
-                href={`/dashboard/marketplace/claims/${batchId}`}
-                className="text-sm font-semibold text-white underline-offset-2 hover:underline"
-              >
-                {productTitle(first.listing)}
-              </Link>
-            </p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:justify-end sm:self-start">
-              <ClaimStatusBadge status={status} />
-              {live.length > 0 && <FeeBadge paid={unpaid === 0} sent={sent} />}
-              {preorder && <Status tone="neutral">Preorder</Status>}
-            </div>
-            <Facts className="text-xs sm:col-start-1 sm:row-start-2">
-              <Fact label="Quantity">
-                {winsLine(rows.length, first.listing.qty, rows.length - live.length)}
-              </Fact>
-              <Fact label="Site">{site}</Fact>
-              <Fact label="Seller">{first.sellerName}</Fact>
-              {unpaid > 0 && !sent && (
-                <Fact label="Fee" warn>
-                  <span className="tabular-nums">{money(unpaid)}</span> owed
-                </Fact>
-              )}
-              {payBy && <Fact label="Pay by">{raffleTimeLabel(payBy)}</Fact>}
-              <Fact label="Checkout">{checkoutLine(sources, site)}</Fact>
-              {due && <Fact label={due.label}>{due.date}</Fact>}
-            </Facts>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <div
+        aria-hidden
+        className={`mt-2 hidden h-12 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
+      >
+        <span className="col-start-2">Product</span>
+        <span>Seller</span>
+        <span>Fee</span>
+        <span>Order</span>
+        <span>Arrives</span>
+      </div>
+      <div className="mt-4 lg:mt-0">
+        <ShowMoreList
+          first={FIRST}
+          step={FIRST}
+          label="Show more"
+          rows={rows.map((row) => (
+            <Row key={row.wins[0].batchId} {...row} />
+          ))}
+        />
+      </div>
+    </>
+  );
+}
+
+function Row({ wins, summary }: { wins: ClaimRow[]; summary: ReturnType<typeof claimSummary> }) {
+  const { batchId, sellerName, listing } = wins[0];
+  const { status, fee, owedCents } = summary;
+  const live = wins.filter((win) => win.status !== "CANCELLED");
+  const count = winsLine(live.length || wins.length, listing.qty);
+  // Due by the listing's deadline, while the seller still has an order to place.
+  const pay =
+    fee === "unpaid" &&
+    `Pay ${money(owedCents)}${status === "CLAIMED" ? ` by ${raffleTimeLabel(listing.deadline)}` : ""}`;
+  const order =
+    status === "ORDERED" && live.some((win) => win.preorder) ? "Preordered" : ORDER_WORDS[status];
+  const estimate = live.find(
+    (win) => (win.status === "ORDERED" || win.status === "SHIPPED") && win.estimate,
+  )?.estimate;
+  const due = estimate ? arrival(estimate) : null;
+
+  return (
+    <li
+      className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-[4.75rem] py-2 lg:min-h-16 lg:py-1 ${COLUMNS}`}
+    >
+      <ProductImage src={listing.imageUrl} size="size-12" />
+      <div className="min-w-0 flex-1">
+        <Link
+          href={`/dashboard/marketplace/claims/${batchId}`}
+          className="font-semibold break-words text-white after:absolute after:inset-0"
+        >
+          {productTitle(listing)}
+        </Link>
+        {count && <span className="ml-2 text-[var(--color-muted)]">{count}</span>}
+        <p className="text-xs text-[var(--color-muted)] lg:hidden">
+          {pay ? (
+            <span className="text-[var(--color-warn)]">{pay}</span>
+          ) : (
+            <>
+              {order}
+              {due && `, arrives ${due}`}
+            </>
+          )}
+        </p>
+      </div>
+      <span className="hidden truncate lg:block">{sellerName}</span>
+      <span className={`hidden lg:block ${pay ? "text-[var(--color-warn)]" : ""}`}>
+        {pay || (fee === "sent" ? "Sent" : fee === "paid" ? "Paid" : "")}
+      </span>
+      <span className="hidden lg:block">{order}</span>
+      <span className="hidden lg:block">{due}</span>
+      <Chevron className="text-[var(--color-muted)]" />
+    </li>
   );
 }
