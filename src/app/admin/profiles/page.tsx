@@ -18,7 +18,7 @@ import {
   getUnfinishedLoginsForAdmin,
   getVaultSites,
 } from "@/db/queries/admin-vault";
-import { getSignups } from "@/db/queries/products";
+import { getBillsElsewhere, getSignups } from "@/db/queries/products";
 import { getAssigneesInUse, getRunnerNames, getRunnersForSite } from "@/db/queries/runners";
 import { coverOf, EVERYONE, vaultScopeFor, type VaultScope } from "@/lib/auth/admin-scope";
 import { requireAnyAdmin } from "@/lib/auth/guard";
@@ -28,6 +28,7 @@ import { resolveSiteLogo } from "@/lib/site-logo";
 import { siteMembership, siteStoresCardCvv, siteStyle, siteUsesProfiles } from "@/lib/sites";
 import { queueLines } from "@/lib/vault/change-text";
 import { EMAIL_BUCKET } from "@/lib/vault/pending-filter";
+import { siteProfileFormats } from "@/lib/vault/profile-format";
 import { searchTerms } from "@/lib/vault/profile-search";
 import { profileProblems, rosterOf } from "@/lib/vault/roster";
 
@@ -168,9 +169,10 @@ async function downloadsFor(
   siteKey: string,
 ): Promise<DownloadSource> {
   const everyones = runner === EVERYONE || Boolean(scope.wholeSites?.includes(siteKey));
-  const [names, signups] = await Promise.all([
+  const [names, signups, billsElsewhere] = await Promise.all([
     param && !everyones ? getRunnerNames([runner]) : null,
     skuListFor(siteKey)?.filesBySignup ? getSignups(siteKey, scope) : null,
+    siteProfileFormats(siteKey).includes("makebot") ? getBillsElsewhere(siteKey, scope) : [],
   ]);
   return {
     siteKey,
@@ -193,6 +195,7 @@ async function downloadsFor(
           { value: "all", label: "Everyone, signed up or not", ...signups.all },
         ]
       : [],
+    billsElsewhere,
   };
 }
 

@@ -357,6 +357,17 @@ function formatAddress(parts: (string | null)[]): string {
   return parts.filter(Boolean).join(", ");
 }
 
+/** Where a profile's card bills, when that isn't where it ships. */
+export function billingAddress(
+  p: Record<"billLine1" | "billLine2" | "billCity" | "billState" | "billPostalCode", string | null>,
+): string {
+  return formatAddress([
+    p.billLine1,
+    p.billLine2,
+    `${p.billCity ?? ""}, ${p.billState ?? ""} ${p.billPostalCode ?? ""}`.trim(),
+  ]);
+}
+
 /**
  * One member's full picture for a site. Still no secrets.
  *
@@ -417,13 +428,7 @@ export async function getMemberVaultForAdmin(
         p.shipLine2,
         `${p.shipCity}, ${p.shipState} ${p.shipPostalCode}`,
       ]),
-      billing: p.sameBillingAndShipping
-        ? null
-        : formatAddress([
-            p.billLine1,
-            p.billLine2,
-            `${p.billCity ?? ""}, ${p.billState ?? ""} ${p.billPostalCode ?? ""}`.trim(),
-          ]),
+      billing: p.sameBillingAndShipping ? null : billingAddress(p),
       mailbox: mailboxFor(coverage, p.account.email),
       updatedAt: p.updatedAt,
       onBackup: cap !== undefined && exported && slot > cap,

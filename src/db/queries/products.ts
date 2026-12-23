@@ -1,7 +1,8 @@
 import "server-only";
 
 import { prisma } from "@/db/client";
-import { profilesIn } from "@/db/queries/admin-vault";
+import { billingAddress, profilesIn } from "@/db/queries/admin-vault";
+import { getMemberNames } from "@/db/queries/staff";
 import type { VaultScope } from "@/lib/auth/admin-scope";
 import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
 import {
@@ -194,12 +195,7 @@ async function selectionRows(where: {
   }));
 }
 
-export type SignupCount = {
-  members: number;
-  profiles: number;
-  /** Of the profiles, how many bill to an address other than the one they ship to. */
-  billElsewhere: number;
-};
+export type SignupCount = { members: number; profiles: number };
 
 /**
  * What's posted on a retailer, and how many members and ACTIVE profiles each product would run
@@ -228,14 +224,13 @@ export async function getSignups(
     // As the exports read them: active, and none flagged with an error. AND, never a spread, so
     // the scope's own retailers and runner narrow this rather than being replaced by it.
     where: { AND: [profilesIn(scope), { siteKey, active: true, ...NO_OPEN_ERROR }] },
-    select: { id: true, discordUserId: true, sameBillingAndShipping: true },
+    select: { id: true, discordUserId: true },
   });
   const skus = skusByProfile(profiles, selections, catalog);
 
   const count = (of: typeof profiles): SignupCount => ({
     members: new Set(of.map((p) => p.discordUserId)).size,
     profiles: of.length,
-    billElsewhere: of.filter((p) => !p.sameBillingAndShipping).length,
   });
   return {
     products: catalog,
@@ -248,6 +243,64 @@ export async function getSignups(
     any: count(profiles.filter((p) => skus.get(p.id)?.length)),
     all: count(profiles),
   };
+}
+
+/** A profile that bills to an address other than the one it ships to. */
+export type BillsElsewhere = {
+  id: string;
+  name: string;
+  memberId: string;
+  member: string;
+  billing: string;
+  /** The posted products it's signed up for. */
+  productIds: string[];
+};
+
+/**
+ * The profiles an export takes that bill to another address, in its name order: the ones a bot
+ * with room for one address (Makebot) gets wrong. Read and matched to sign-ups as getSignups
+ * counts them, and within `scope` the same way.
+ */
+export async function getBillsElsewhere(
+  siteKey: string,
+  scope?: VaultScope,
+): Promise<BillsElsewhere[]> {
+  const profiles = await prisma.vaultProfile.findMany({
+    where: {
+      AND: [
+        profilesIn(scope),
+        { siteKey, active: true, sameBillingAndShipping: false, ...NO_OPEN_ERROR },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      discordUserId: true,
+      billLine1: true,
+      billLine2: true,
+      billCity: true,
+      billState: true,
+      billPostalCode: true,
+    },
+  });
+  if (profiles.length === 0) return [];
+  const [{ skus, catalog }, members] = await Promise.all([
+    getSkusForProfiles(siteKey, profiles),
+    getMemberNames(profiles.map((p) => p.discordUserId)),
+  ]);
+  const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+  return profiles
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      memberId: p.discordUserId,
+      member: members.get(p.discordUserId) ?? p.discordUserId,
+      billing: billingAddress(p),
+      productIds: catalog
+        .filter((product) => skus.get(p.id)?.includes(product.sku))
+        .map((product) => product.id),
+    }))
+    .sort((a, b) => collator.compare(a.name, b.name));
 }
 
 /** The counts alone, for whoever posts on a products page. See getSignups. */

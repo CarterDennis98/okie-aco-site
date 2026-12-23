@@ -2,10 +2,13 @@
 
 import { useState, type ReactNode } from "react";
 import { SiteLogo } from "@/components/site-logo";
+import { Chevron } from "@/components/ui/chevron";
 import { SelectField } from "@/components/ui/field";
+import { ShowMoreList } from "@/components/ui/show-more-list";
 import { PanelBody, SidePanel } from "@/components/ui/side-panel";
 import { BUTTON_OUTLINE, BUTTON_OUTLINE_SM, FIELD_SM } from "@/components/ui/styles";
 import { rememberedPerSite } from "@/components/vault/remembered-choice";
+import type { BillsElsewhere } from "@/db/queries/products";
 import { plural } from "@/lib/format";
 import { siteMembership, siteStoresPassword, siteStyle, siteUsesProfiles } from "@/lib/sites";
 import {
@@ -43,13 +46,7 @@ const loginFormat = rememberedPerSite("okie:accounts:format", isAccountFormat);
 const mailboxFormat = rememberedPerSite("okie:imap:format", isMailboxFormat);
 
 /** Who the files can be narrowed to, where members sign up for what's run. */
-export type SignupOption = {
-  value: string;
-  label: string;
-  /** Of these profiles, how many bill to another address. */
-  profiles: number;
-  billElsewhere: number;
-};
+export type SignupOption = { value: string; label: string; profiles: number };
 
 export type DownloadSource = {
   siteKey: string;
@@ -61,6 +58,8 @@ export type DownloadSource = {
   /** A full admin gets everyone's app passwords on their own page, and only Makebot's here. */
   fullAdmin: boolean;
   signups: SignupOption[];
+  /** Every one of `whose` that bills to another address, where a bot can't hold two. */
+  billsElsewhere: BillsElsewhere[];
 };
 
 type File = {
@@ -68,12 +67,13 @@ type File = {
   query: string;
   /** Another way of writing it, where there is one. */
   pick?: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void };
-  note?: string;
+  /** The profiles in it whose billing address it leaves out. */
+  billsElsewhere?: BillsElsewhere[];
 };
 
 function useFiles(
   { siteKey, fullAdmin }: DownloadSource,
-  signup: SignupOption | undefined,
+  billsElsewhere: BillsElsewhere[],
   /** One member's own, and what each half of a membership split holds of theirs. */
   one: { with: number; without: number } | null,
 ): File[] {
@@ -102,7 +102,6 @@ function useFiles(
         { name: "Backup bot’s profiles", query: "bot=backup" },
       );
     } else {
-      const elsewhere = signup?.billElsewhere ?? 0;
       files.push({
         name: "Profiles",
         query: `bot=all${profileAs === DEFAULT_PROFILE_FORMAT ? "" : `&format=${profileAs}`}`,
@@ -116,10 +115,7 @@ function useFiles(
               }
             : undefined,
         // Its file has one address to a profile.
-        note:
-          profileAs === "makebot" && elsewhere > 0
-            ? `${elsewhere} ${plural(elsewhere, "bills", "bill")} to another address, which Makebot can’t hold.`
-            : undefined,
+        billsElsewhere: profileAs === "makebot" ? billsElsewhere : undefined,
       });
     }
   }
@@ -175,7 +171,14 @@ export function DownloadButton({
   const signups = members.length > 0 ? [] : source.signups;
   const [picked, setPicked] = useState("");
   const signup = signups.find((option) => option.value === picked) ?? signups[0];
-  const files = useFiles(source, signup, one);
+  const billsElsewhere = source.billsElsewhere.filter(
+    ({ memberId, productIds }) =>
+      (members.length === 0 || members.includes(memberId)) &&
+      (!signup ||
+        signup.value === "all" ||
+        (signup.value === "any" ? productIds.length > 0 : productIds.includes(signup.value))),
+  );
+  const files = useFiles(source, billsElsewhere, one);
 
   if (files.length === 0) return null;
   const className = small
@@ -254,7 +257,7 @@ export function DownloadButton({
 }
 
 function FileRow({ file, href }: { file: File; href: string }): ReactNode {
-  const { name, pick, note } = file;
+  const { name, pick, billsElsewhere = [] } = file;
   return (
     <li className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--color-edge)] py-3 text-sm">
       <span className="min-w-32 flex-1 font-semibold text-white">{name}</span>
@@ -281,7 +284,27 @@ function FileRow({ file, href }: { file: File; href: string }): ReactNode {
       >
         Download
       </a>
-      {note && <p className="basis-full text-xs text-[var(--color-warn)]">{note}</p>}
+      {billsElsewhere.length > 0 && (
+        <details className="group basis-full">
+          <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 text-xs text-[var(--color-warn)] sm:min-h-8 [&::-webkit-details-marker]:hidden">
+            {billsElsewhere.length} {plural(billsElsewhere.length, "bills", "bill")} to another
+            address, which Makebot can’t hold
+            <Chevron className="transition-transform group-open:rotate-90" />
+          </summary>
+          <ShowMoreList
+            first={10}
+            step={25}
+            label="Show more"
+            rows={billsElsewhere.map((profile) => (
+              <li key={profile.id} className="py-2 [overflow-wrap:anywhere]">
+                <span className="font-semibold text-white">{profile.name}</span>{" "}
+                <span className="ml-1 text-[var(--color-muted)]">{profile.member}</span>
+                <span className="mt-0.5 block text-xs">{profile.billing}</span>
+              </li>
+            ))}
+          />
+        </details>
+      )}
     </li>
   );
 }

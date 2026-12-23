@@ -12,7 +12,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
-import { getCatalog, getSelectionCounts, getSignups } from "@/db/queries/products";
+import {
+  getBillsElsewhere,
+  getCatalog,
+  getSelectionCounts,
+  getSignups,
+} from "@/db/queries/products";
 import { vaultScopeFor, type AdminSites } from "@/lib/auth/admin-scope";
 import { saveProductChoice } from "@/lib/products/actions";
 import { EMPTY_SKU } from "@/lib/products/sku-input";
@@ -76,7 +81,7 @@ async function profile(
   discordUserId: string,
   name: string,
   assigneeId: string,
-  { billsElsewhere = false } = {},
+  { billsElsewhere = false, active = true } = {},
 ) {
   const account = await prisma.vaultAccount.create({
     data: {
@@ -100,6 +105,13 @@ async function profile(
       shipState: "OK",
       shipPostalCode: "74103",
       sameBillingAndShipping: !billsElsewhere,
+      ...(billsElsewhere && {
+        billLine1: "9 Elm St",
+        billCity: "Norman",
+        billState: "OK",
+        billPostalCode: "73069",
+      }),
+      active,
       cardBrand: "visa",
       cardLast4: "4242",
       cardExpMonth: "12",
@@ -123,6 +135,7 @@ describe.skipIf(!canRun)("Topps Products", () => {
     });
     await profile(MEMBER, "mine-1", RUNNER);
     await profile(MEMBER, "mine-2", RUNNER, { billsElsewhere: true });
+    await profile(MEMBER, "mine-off", RUNNER, { billsElsewhere: true, active: false });
     await profile(OTHER_MEMBER, "theirs", OTHER_RUNNER);
   });
 
@@ -223,13 +236,38 @@ describe.skipIf(!canRun)("Topps Products", () => {
     }
 
     const everyone = await getSelectionCounts(TOPPS_SITE);
-    expect(everyone[id]).toEqual({ members: 2, profiles: 3, billElsewhere: 1 });
-    expect(everyone[unwanted]).toEqual({ members: 0, profiles: 0, billElsewhere: 0 });
+    expect(everyone[id]).toEqual({ members: 2, profiles: 3 });
+    expect(everyone[unwanted]).toEqual({ members: 0, profiles: 0 });
 
     const share = vaultScopeFor({ ...runner, coveringSites: [] }).scope;
     const mine = await getSignups(TOPPS_SITE, share);
-    expect(mine.counts[id]).toEqual({ members: 1, profiles: 2, billElsewhere: 1 });
-    expect(mine.any).toEqual({ members: 1, profiles: 2, billElsewhere: 1 });
+    expect(mine.counts[id]).toEqual({ members: 1, profiles: 2 });
+    expect(mine.any).toEqual({ members: 1, profiles: 2 });
+    await prisma.dropProduct.deleteMany({ where: { id: { in: [id, unwanted] } } });
+  });
+
+  it("lists the profiles that bill elsewhere, with what each is signed up for", async () => {
+    const id = await posted();
+    const unwanted = await posted({ name: `${PREFIX}Blaster` });
+    as(member(MEMBER));
+    expect(await saveProductChoice({ productIds: [id], mode: "all" })).toEqual({ ok: true });
+
+    const listed = {
+      name: `${PREFIX}mine-2`,
+      memberId: MEMBER,
+      member: `${PREFIX}${MEMBER.slice(-2)}`,
+      billing: "9 Elm St, Norman, OK 73069",
+      productIds: [id],
+    };
+    // Not the one turned off: no file takes it.
+    const everyone = await getBillsElsewhere(TOPPS_SITE);
+    expect(everyone.filter((p) => p.name.startsWith(PREFIX))).toMatchObject([listed]);
+
+    const shareOf = (viewer: Asking) => vaultScopeFor({ ...viewer, coveringSites: [] }).scope;
+    expect(await getBillsElsewhere(TOPPS_SITE, shareOf(runner))).toMatchObject([listed]);
+    expect(
+      await getBillsElsewhere(TOPPS_SITE, shareOf({ ...runner, discordUserId: OTHER_RUNNER })),
+    ).toEqual([]);
     await prisma.dropProduct.deleteMany({ where: { id: { in: [id, unwanted] } } });
   });
 });
