@@ -11,6 +11,7 @@
  * Pure and forgiving: it never throws on bad input, and it caps how deep and how many parts it
  * will look at, because the input comes from a third party.
  */
+import { decodeEntities } from "@/lib/entities";
 
 export type ParsedMail = {
   /** With its angle brackets, as the header has it. */
@@ -224,41 +225,6 @@ function transferDecode(body: string, encoding: string | undefined): Buffer {
   if (name === "base64") return Buffer.from(body.replace(/[^A-Za-z0-9+/=]/g, ""), "base64");
   if (name === "quoted-printable") return qpBytes(body);
   return Buffer.from(body, "latin1");
-}
-
-const ENTITIES = new Map<string, string>([
-  ["nbsp", " "],
-  ["amp", "&"],
-  ["lt", "<"],
-  ["gt", ">"],
-  ["quot", '"'],
-  ["apos", "'"],
-  ["rsquo", "’"],
-  ["lsquo", "‘"],
-  ["rdquo", "”"],
-  ["ldquo", "“"],
-  ["ndash", "–"],
-  ["mdash", "—"],
-  ["hellip", "…"],
-  ["trade", "™"],
-  ["reg", "®"],
-  ["copy", "©"],
-  ["bull", "•"],
-  ["middot", "·"],
-  ["eacute", "é"],
-  ["zwnj", ""],
-  ["zwj", ""],
-  ["shy", ""],
-]);
-
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (whole, name: string) => {
-    if (name.startsWith("#")) {
-      const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : whole;
-    }
-    return ENTITIES.get(name.toLowerCase()) ?? whole;
-  });
 }
 
 /** HTML to readable lines, plus its links. Tables come out a row per line. */

@@ -78,6 +78,13 @@ describe("normalizeProfile", () => {
 });
 
 describe("normalizeProduct", () => {
+  it("keeps an HTML code in the key, so what's already priced still matches", () => {
+    expect(normalizeProduct("Pok&#233;mon Booster Bundle")).toMatchObject({
+      productKey: "pok&#233;mon booster bundle",
+      label: "Pokémon Booster Bundle",
+    });
+  });
+
   it("preserves non-ASCII exactly", () => {
     const raw = "Pokémon Trading Card Game: First Partner Illustration Collection—Series 3";
     const result = normalizeProduct(raw);
@@ -155,6 +162,21 @@ describe("productLabel", () => {
     }
   });
 
+  it("turns HTML codes back into characters", () => {
+    expect(productLabel("Pok&#233;mon Mega Evolution S2.5 Ascended Heroes Tech Sticker")).toBe(
+      "Pokémon Mega Evolution S2.5 Ascended Heroes Tech Sticker",
+    );
+    // Before the phrase is dropped, or it wouldn't be recognised.
+    expect(
+      productLabel("Pok&#233;mon Trading Card Game: Unova Heavy Hitters Premium Collection"),
+    ).toBe("Unova Heavy Hitters Premium Collection");
+    expect(productLabel("Disney&#8482; Lorcana&nbsp;Gift Set &amp; Playmat")).toBe(
+      "Disney™ Lorcana Gift Set & Playmat",
+    );
+    // Not codes.
+    expect(productLabel("Dungeons & Dragons; Starter Set")).toBe("Dungeons & Dragons; Starter Set");
+  });
+
   it("keeps the phrase when it is most of the name", () => {
     expect(productLabel("Pokémon Trading Card Game Classic")).toBe(
       "Pokémon Trading Card Game Classic",
@@ -179,6 +201,8 @@ describe("productLabel", () => {
     );
     expect(once).toBe("30th Celebration Booster Bundle (6 Packs)");
     expect(productLabel(once)).toBe(once);
+    // Encoded twice over.
+    expect(productLabel("Pok&amp;#233;mon Booster Bundle")).toBe("Pokémon Booster Bundle");
   });
 });
 
@@ -334,7 +358,15 @@ describe.skipIf(!botAvailable)("parity with okie-aco-mirror", () => {
       "95120834",
       "12345",
       "ALLCAPS NAME",
+      "Pok&#233;mon Trading Card Game: Unova Heavy Hitters Premium Collection",
     ];
+    // Every named code, and ones neither side should touch.
+    for (const code of [
+      ..."nbsp amp lt gt quot apos rsquo lsquo rdquo ldquo ndash mdash hellip trade".split(" "),
+      ..."reg copy bull middot eacute zwnj zwj shy unknown #xE9 #0 #99999999".split(" "),
+    ]) {
+      edges.push(`Box&${code};Set`);
+    }
     for (const raw of edges) {
       expect(normalizeProfile(raw as string), `profile: ${JSON.stringify(raw)}`).toEqual(
         bot.normalizeProfile(raw),
@@ -423,6 +455,15 @@ describe.skipIf(!botAvailable)("parity with okie-aco-mirror", () => {
       "\u2010",
       " : ",
       "Booster Bundle",
+      // HTML codes, whole and in pieces that can meet to make one.
+      "Pok&#233;mon ",
+      "&amp;",
+      "&eacute;",
+      "&#x2122;",
+      "&",
+      "#233;",
+      "&#",
+      ";",
     ];
 
     for (let i = 0; i < 5000; i++) {

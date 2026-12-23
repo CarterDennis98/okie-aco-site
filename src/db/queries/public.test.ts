@@ -21,6 +21,8 @@ const MESSAGES = [
   "999900000000000202",
   "999900000000000203",
   "999900000000000204",
+  "999900000000000205",
+  "999900000000000206",
 ];
 
 describe.skipIf(!canConnect)("getRecentDrops", () => {
@@ -31,6 +33,12 @@ describe.skipIf(!canConnect)("getRecentDrops", () => {
       { site: "Topps US", quantity: 2 },
       { site: "Target", quantity: 1 },
       { site: "Target", quantity: 9, productRaw: "1011209279" },
+      { site: "Costco", quantity: 3, productRaw: "Pokémon TCG: Heavy Hitters Collection" },
+      {
+        site: "Costco",
+        quantity: 2,
+        productRaw: "Pok&#233;mon Trading Card Game: Heavy Hitters Collection",
+      },
     ];
     await prisma.checkout.createMany({
       data: rows.map((row, i) => ({
@@ -67,7 +75,14 @@ describe.skipIf(!canConnect)("getRecentDrops", () => {
     expect(target).toHaveLength(1);
     expect(target[0]).toMatchObject({ topItems: [{ id: "test-recent-drops", units: 1 }] });
 
-    expect(drops).toHaveLength(2);
+    expect(drops).toHaveLength(3);
+  });
+
+  it("adds up one product that two bots spell differently", async () => {
+    const costco = (await getRecentDrops(Number.MAX_SAFE_INTEGER)).find(
+      (drop) => drop.startedAt.getUTCFullYear() === 2001 && drop.id.endsWith("-costco"),
+    );
+    expect(costco?.topItems).toMatchObject([{ label: "Heavy Hitters Collection", units: 5 }]);
   });
 
   it("leaves out a product known only by its item number", async () => {

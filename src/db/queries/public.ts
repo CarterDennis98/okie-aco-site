@@ -143,20 +143,24 @@ export async function getRecentDrops(limit = MAX_DROPS): Promise<Drop[]> {
   const byId = new Map(items.map((item) => [item.id, item]));
 
   return wanted.map(({ key, site, rows: cluster }) => {
+    // By name, not by item: two bots spelling one product differently makes two items, and
+    // they read the same here.
     const products = new Map<string, DropItem>();
     for (const row of cluster) {
+      const item = row.itemId ? byId.get(row.itemId) : undefined;
       // A checkout not matched to an item yet still counts, under the name its bot gave it.
-      const id = row.itemId ?? row.productKey;
-      const product = products.get(id);
+      const label = productLabel(item?.label ?? row.productRaw ?? row.productKey);
+      const imageUrl = item?.imageUrl ?? row.imageUrl;
+      const product = products.get(label);
       if (product) {
         product.units += row.quantity;
+        product.imageUrl ??= imageUrl;
         continue;
       }
-      const item = row.itemId ? byId.get(row.itemId) : undefined;
-      products.set(id, {
-        id,
-        label: productLabel(item?.label ?? row.productRaw ?? row.productKey),
-        imageUrl: item?.imageUrl ?? row.imageUrl,
+      products.set(label, {
+        id: row.itemId ?? row.productKey,
+        label,
+        imageUrl,
         units: row.quantity,
       });
     }

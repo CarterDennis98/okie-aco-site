@@ -13,6 +13,8 @@
  * If you change anything here, change it in the bot in the same commit.
  */
 
+import { decodeEntities } from "./entities";
+
 /** "carter - 2" is carter's second profile, not a different person. */
 const PROFILE_SUFFIX_RE = /\s*-\s*(\d+)\s*$/;
 
@@ -64,6 +66,7 @@ export function normalizeProfile(raw: string | null | undefined): NormalizedProf
  *     Best Buy's "6673600"
  *   - "Pokémon Trading Card Game" ahead of nearly every Pokémon product, in all its spellings:
  *     "Pokemon TCG:", "Pokémon Trading Card Game :", "Pokemon Trading Card Games"
+ *   - HTML codes in place of characters, as some of Target's names arrive: "Pok&#233;mon"
  *
  * DISPLAY ONLY. The product key is still built from the raw string, so every fee, alias and
  * item already keyed off it keeps matching -- this changes what is read, never what joins.
@@ -77,8 +80,14 @@ const STORE_ID_PREFIX_RE = /^\(\s*(?:\d+(?:-\d+)+|\d{5,})\s*\)\s*/;
 const TCG_PREFIX_RE =
   /^pok(?:é|e\u0301?)mon\s+(?:trading\s+card\s+games?|tcg)\b\s*[:\-\u2010-\u2015]?\s*/i;
 
+/** Until there is nothing left to decode, so a second run never changes the name again. */
+function decoded(text: string): string {
+  const next = decodeEntities(text);
+  return next === text ? text : decoded(next);
+}
+
 export function productLabel(text: string): string {
-  const unlinked = String(text)
+  const unlinked = decoded(String(text))
     .replace(MARKDOWN_LINK_RE, "$1")
     .replace(/\*\*/g, "")
     .replace(/\s+/g, " ")
