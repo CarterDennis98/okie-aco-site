@@ -26,9 +26,9 @@ import type { Prisma } from "@/generated/prisma/client";
 
 const REAL_RUNS = { run: { dryRun: false } } as const;
 
-export type ChargeFilter = "claimed" | "unpaid" | "paid" | "all";
+export type ChargeFilter = "claimed" | "unpaid" | "paid";
 
-/** Rows per page. Big enough that a normal drop fits on one. */
+/** Rows read at first, and added by each "Show more". Big enough that a normal drop fits. */
 export const PAGE_SIZE = 50;
 
 export type ChargeQuery = {
@@ -37,60 +37,46 @@ export type ChargeQuery = {
   payeeId?: string;
   /** Matches the member's username or display name, case-insensitively. */
   search?: string;
-  /** Inclusive bounds on the drop's window start, as YYYY-MM-DD. */
-  from?: string;
-  to?: string;
-  page?: number;
+  /** Only this drop's, by its name. */
+  drop?: string;
+  /** How many rows to read. */
+  show?: number;
 };
 
 export type AdminChargeRow = {
   id: string;
-  discordUserId: string;
   /** Who the member pays for this charge. */
   payeeId: string;
   username: string;
   displayName: string;
   dropLabel: string;
-  windowStart: Date;
   totalCents: number;
   /** Recorded as received so far. Below the total on an unpaid row means part-paid. */
   paidCents: number;
   paidAt: Date | null;
+  /** How the last payment recorded on it came. */
+  paidMethod: string | null;
   paidClaimedAt: Date | null;
   /** What they said they sent, when less than the whole balance. */
   paidClaimedCents: number | null;
   paidClaimedMethod: string | null;
   paidClaimedNote: string | null;
-  markedPaidBy: string | null;
-  lineCount: number;
   /** Issued by hand on this site rather than by /pas run, so there are no checkouts behind it. */
   adHoc: boolean;
 };
 
 export type AdminChargePage = {
   rows: AdminChargeRow[];
-  /** Rows matching the filter, ignoring paging. */
+  /** How many match, read or not. */
   total: number;
-  /** Sum of `totalCents` across the whole match, not just this page. */
-  totalCents: number;
-  page: number;
-  pageCount: number;
-};
-
-export type AdminChargeTotals = {
-  claimedCount: number;
-  claimedCents: number;
-  outstandingCount: number;
-  outstandingCents: number;
-  paidCount: number;
-  paidCents: number;
+  /** What is still owed across every match, not just the rows read. */
+  owedCents: number;
 };
 
 const STATUS: Record<ChargeFilter, Prisma.PasBillWhereInput> = {
   claimed: { paidAt: null, paidClaimedAt: { not: null } },
   unpaid: { paidAt: null },
   paid: { paidAt: { not: null } },
-  all: {},
 };
 
 /** The payee predicate, or nothing. One helper so no read can spell it differently. */
@@ -98,25 +84,13 @@ function owedTo(payeeId: string | undefined): Prisma.PasBillWhereInput {
   return payeeId ? { payeeId } : {};
 }
 
-/** End of the given day, so `to=2026-08-07` includes that day's drops. */
-function endOfDay(date: string): Date {
-  const parsed = new Date(`${date}T00:00:00.000Z`);
-  parsed.setUTCDate(parsed.getUTCDate() + 1);
-  return parsed;
-}
-
 function buildWhere(query: ChargeQuery): Prisma.PasBillWhereInput {
-  const windowStart: Prisma.DateTimeFilter = {};
-  if (query.from) windowStart.gte = new Date(`${query.from}T00:00:00.000Z`);
-  if (query.to) windowStart.lt = endOfDay(query.to);
-  const hasDates = Object.keys(windowStart).length > 0;
-
   const search = query.search?.trim();
 
   return {
     ...STATUS[query.filter],
     ...owedTo(query.payeeId),
-    run: { dryRun: false, ...(hasDates ? { windowStart } : {}) },
+    run: { dryRun: false, ...(query.drop ? { dropLabel: query.drop } : {}) },
     ...(search
       ? {
           member: {
@@ -139,7 +113,6 @@ function buildWhere(query: ChargeQuery): Prisma.PasBillWhereInput {
  *   unpaid   claims first (oldest waiting), then newest drop. `nulls: "last"` does the
  *            grouping: every unclaimed row has a null `paidClaimedAt`, so they tie on
  *            that key and fall through to the drop date.
- *   all      unpaid before paid, then the same rules within each.
  *
  * The last key is always the drop date descending, which is what makes the grouping
  * readable -- within any status band, the newest drop is on top.
@@ -157,28 +130,20 @@ function orderFor(filter: ChargeFilter): Prisma.PasBillOrderByWithRelationInput[
       return byDrop;
     case "unpaid":
       return [{ paidClaimedAt: { sort: "asc", nulls: "last" } }, ...byDrop];
-    case "all":
-      // Nulls first puts everything still owed above everything settled.
-      return [
-        { paidAt: { sort: "desc", nulls: "first" } },
-        { paidClaimedAt: { sort: "asc", nulls: "last" } },
-        ...byDrop,
-      ];
   }
 }
 
 export async function getAdminCharges(query: ChargeQuery): Promise<AdminChargePage> {
   const where = buildWhere(query);
-  const page = Math.max(1, query.page ?? 1);
 
   const [total, aggregate, bills] = await Promise.all([
     prisma.pasBill.count({ where }),
-    prisma.pasBill.aggregate({ where, _sum: { totalCents: true } }),
+    // Both columns, because what is owed is the DIFFERENCE: half of $42 paid is $21 still to chase.
+    prisma.pasBill.aggregate({ where, _sum: { totalCents: true, paidCents: true } }),
     prisma.pasBill.findMany({
       where,
       select: {
         id: true,
-        discordUserId: true,
         payeeId: true,
         totalCents: true,
         paidCents: true,
@@ -187,94 +152,52 @@ export async function getAdminCharges(query: ChargeQuery): Promise<AdminChargePa
         paidClaimedCents: true,
         paidClaimedMethod: true,
         paidClaimedNote: true,
-        markedPaidBy: true,
         member: { select: { username: true, globalName: true } },
-        run: { select: { dropLabel: true, windowStart: true, adHoc: true } },
-        _count: { select: { lines: true } },
+        run: { select: { dropLabel: true, adHoc: true } },
+        payments: { orderBy: { recordedAt: "desc" }, take: 1, select: { method: true } },
       },
       orderBy: orderFor(query.filter),
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      take: query.show ?? PAGE_SIZE,
     }),
   ]);
 
   return {
     rows: bills.map((b) => ({
       id: b.id,
-      discordUserId: b.discordUserId,
       payeeId: b.payeeId,
       username: b.member.username,
       displayName: b.member.globalName ?? b.member.username,
       dropLabel: b.run.dropLabel,
-      windowStart: b.run.windowStart,
       totalCents: b.totalCents,
       paidCents: b.paidCents,
       paidAt: b.paidAt,
+      paidMethod: b.payments[0]?.method ?? null,
       paidClaimedAt: b.paidClaimedAt,
       paidClaimedCents: b.paidClaimedCents,
       paidClaimedMethod: b.paidClaimedMethod,
       paidClaimedNote: b.paidClaimedNote,
-      markedPaidBy: b.markedPaidBy,
-      lineCount: b._count.lines,
       adHoc: b.run.adHoc,
     })),
     total,
-    totalCents: aggregate._sum.totalCents ?? 0,
-    page,
-    pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+    owedCents: Math.max(0, (aggregate._sum.totalCents ?? 0) - (aggregate._sum.paidCents ?? 0)),
   };
 }
 
-export async function getAdminChargeTotals(payeeId?: string): Promise<AdminChargeTotals> {
-  const scope = { ...REAL_RUNS, ...owedTo(payeeId) };
-  const [claimed, outstanding, paid] = await Promise.all([
-    prisma.pasBill.aggregate({
-      where: { ...scope, paidAt: null, paidClaimedAt: { not: null } },
-      _count: { _all: true },
-      // Both columns, because what the operator is owed is the DIFFERENCE. Summing each
-      // and subtracting is the same as summing the differences, and stays one aggregate.
-      _sum: { totalCents: true, paidCents: true },
-    }),
-    prisma.pasBill.aggregate({
-      where: { ...scope, paidAt: null },
-      _count: { _all: true },
-      _sum: { totalCents: true, paidCents: true },
-    }),
-    prisma.pasBill.aggregate({
-      where: { ...scope, paidAt: { not: null } },
-      _count: { _all: true },
-      _sum: { totalCents: true },
-    }),
-  ]);
-
-  // What is STILL OWED on the two unsettled buckets, not what was originally billed:
-  // a member who has paid half of $42 is $21 outstanding, and reporting $42 would have
-  // the operator chasing money already in hand.
-  const stillOwed = (a: { _sum: { totalCents: number | null; paidCents: number | null } }) =>
-    Math.max(0, (a._sum.totalCents ?? 0) - (a._sum.paidCents ?? 0));
-
-  return {
-    claimedCount: claimed._count._all,
-    claimedCents: stillOwed(claimed),
-    outstandingCount: outstanding._count._all,
-    outstandingCents: stillOwed(outstanding),
-    paidCount: paid._count._all,
-    // Settled bills: what actually came in, which by the invariant is the full total.
-    paidCents: paid._sum.totalCents ?? 0,
-  };
-}
-
-/** Every drop that has produced a real bill, newest first, for the date presets. */
-export async function getDropDates(payeeId?: string): Promise<{ label: string; date: Date }[]> {
+/**
+ * The newest drops that have produced a real bill, by name, for the drop filter. One name for
+ * every fee issued by hand on the same retailer and day, though each has a run of its own.
+ */
+export async function getDropLabels(payeeId?: string): Promise<string[]> {
   const runs = await prisma.pasRun.findMany({
-    // A drop only counts when it billed something owed to this payee -- otherwise Chess's
-    // "latest drop" shortcut would jump to a Target night he has no charges in.
+    // A drop only counts when it billed something owed to this payee -- otherwise Chess would be
+    // offered a Target night he has no charges in.
     where: { dryRun: false, bills: { some: owedTo(payeeId) } },
-    select: { dropLabel: true, windowStart: true },
+    select: { dropLabel: true },
+    distinct: ["dropLabel"],
     orderBy: { windowStart: "desc" },
-    take: 24,
+    take: 50,
   });
-  return runs.map((r) => ({ label: r.dropLabel, date: r.windowStart }));
+  return runs.map((run) => run.dropLabel);
 }
 
 /**

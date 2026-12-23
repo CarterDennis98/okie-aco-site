@@ -104,10 +104,6 @@ export const FIELD_SM =
 export const BUTTON_PRIMARY =
   "rounded-control bg-[var(--color-brand)] px-4 py-2 text-sm font-semibold text-[var(--color-on-brand)] transition hover:bg-[var(--color-brand-dark)] motion-safe:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60";
 
-/** BUTTON_PRIMARY for a dense row. */
-export const BUTTON_PRIMARY_SM =
-  "rounded-control bg-[var(--color-brand)] px-3 py-1.5 text-sm font-semibold text-[var(--color-on-brand)] transition hover:bg-[var(--color-brand-dark)] motion-safe:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60";
-
 /**
  * Every other boxed button: Cancel, row actions like Edit, and the tools that open an editor
  * (New raffle, Arrange sets, Add products). Outlined and never filled, so the red button stays
@@ -201,9 +197,6 @@ export const COUNT =
 
 /** The amber count on anything waiting for an admin: pending changes, claimed payments. */
 export const COUNT_WARN = `${COUNT} bg-[var(--color-warn)] text-[var(--color-ink)]`;
-
-/** A count that's only a tally, with nothing to act on. */
-export const COUNT_NEUTRAL = `${COUNT} bg-[var(--color-elevated)] text-[var(--color-fg)]`;
 
 /**
  * What a status means. The DOT always carries the colour; the WORD takes it only where that

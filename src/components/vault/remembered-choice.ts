@@ -2,9 +2,10 @@ import { useMemo, useSyncExternalStore } from "react";
 
 /**
  * A choice remembered PER RETAILER, in this browser, and shared by every control on the page
- * that reads it: the accounts line shape (AccountsExport) and the profile file format
- * (ProfilesExport). A retailer's file goes onto the same bot every time, so the shape picked
- * once is the one wanted next time, and every link for that retailer follows the same choice.
+ * that reads it: how each file in the admin's Download is written (admin-download.tsx), and which
+ * bot a seller's is for (claims-export.tsx). A retailer's file goes onto the same bot every time,
+ * so the shape picked once is the one wanted next time, and every link for that retailer follows
+ * the same choice.
  *
  * Browser storage rather than the database: it is a convenience for whoever is downloading,
  * and a lost choice falls back to the default -- the file every link gave before there was a

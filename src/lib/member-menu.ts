@@ -73,8 +73,8 @@ export function memberMenu(
       link("/admin/charges", "Charges", counts.payments, "payment"),
       link("/admin/profiles", "Profiles", counts.changes, "change"),
     );
-    // Mailboxes serve every retailer, so a runner has no share of them.
-    if (viewer.isAdmin) admin.push(link("/admin/imap", "Mailboxes"));
+    // One serves every retailer its inbox is used on, so a runner has no share of them.
+    if (viewer.isAdmin) admin.push(link("/admin/imap", "App passwords"));
     // Exports load the operator's own bots.
     if (operator !== null && viewer.discordUserId === operator) {
       admin.push(link("/admin/export", "Export"));

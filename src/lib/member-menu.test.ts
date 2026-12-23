@@ -39,7 +39,7 @@ describe("memberMenu", () => {
     expect(labels(memberMenu(fullAdmin, NONE, OPERATOR)).admin).toEqual([
       "Charges",
       "Profiles",
-      "Mailboxes",
+      "App passwords",
     ]);
     expect(labels(memberMenu(operator, NONE, OPERATOR)).admin).toContain("Export");
     // No operator configured at all: nobody's page.

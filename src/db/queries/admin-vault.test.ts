@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/db/client";
 import {
+  getMailboxesForAdmin,
   getMemberVaultForAdmin,
   getMembersForSite,
   getPendingChangeCount,
@@ -67,6 +68,8 @@ async function profile(owner: string, runner: string, name: string, site = SITE)
   });
 }
 
+afterAll(() => prisma.$disconnect());
+
 describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
   beforeAll(async () => {
     await cleanup();
@@ -100,10 +103,7 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
     });
   });
 
-  afterAll(async () => {
-    await cleanup();
-    await prisma.$disconnect();
-  });
+  afterAll(cleanup);
 
   it("puts a member on a runner's roster only for the profiles that runner holds", async () => {
     const hers = await getMembersForSite(SITE, undefined, alice);
@@ -119,13 +119,11 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
     const row = everyone.find((m) => m.discordUserId === MEMBER);
     // Most-held first.
     expect(row).toMatchObject({ profileCount: 8, runners: [ALICE, BOB] });
-    // Two over alice's main bot; bob's single profile is on his main bot.
-    expect(row?.onBackup).toBe(2);
   });
 
   it("opens a member's table on the runner's share only, with the slots counted per runner", async () => {
-    const hers = await getMemberVaultForAdmin(SITE, MEMBER, undefined, alice);
-    expect(hers.total).toBe(7);
+    const hers = await getMemberVaultForAdmin(SITE, MEMBER, alice);
+    expect(hers.rows).toHaveLength(7);
     expect(hers.rows.every((row) => row.assigneeId === ALICE)).toBe(true);
     expect(hers.rows.filter((row) => row.onBackup).map((row) => row.name)).toEqual([
       `${PREFIX}m6`,
@@ -133,17 +131,16 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
     ]);
 
     // Bob's one profile of this member is first on HIS main bot, whatever alice holds.
-    const his = await getMemberVaultForAdmin(SITE, MEMBER, undefined, bob);
+    const his = await getMemberVaultForAdmin(SITE, MEMBER, bob);
     expect(his.rows.map((row) => [row.name, row.onBackup])).toEqual([[`${PREFIX}m8`, false]]);
   });
 
   /**
    * What the per-member Mattel buttons are enabled by: the halves of the membership split,
-   * counted exactly as the export reads -- active only, the runner's share only, and
-   * regardless of the search, which the export ignores. The site here is Target, but the
+   * counted exactly as the export reads -- active only, the runner's share only. The site here is Target, but the
    * count doesn't care which retailer it is; only the page decides whether to split.
    */
-  it("counts a member's active profiles in the share by membership, ignoring the search", async () => {
+  it("counts a member's active profiles in the share by membership", async () => {
     const names = (list: string[]) => list.map((name) => `${PREFIX}${name}`);
     const marked = { account: { select: { id: true } } } as const;
     const withIt = await prisma.vaultProfile.findMany({
@@ -162,21 +159,11 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
       });
 
       // m1 and m2 have it; m3 does too but is switched off; m4-m7 don't.
-      const hers = await getMemberVaultForAdmin(SITE, MEMBER, undefined, alice);
+      const hers = await getMemberVaultForAdmin(SITE, MEMBER, alice);
       expect(hers.membership).toEqual({ with: 2, without: 4 });
 
-      // A search showing one row leaves the halves as they were.
-      const searched = await getMemberVaultForAdmin(
-        SITE,
-        MEMBER,
-        { terms: [`${PREFIX}m5`], status: "all" },
-        alice,
-      );
-      expect(searched.rows).toHaveLength(1);
-      expect(searched.membership).toEqual({ with: 2, without: 4 });
-
       // Bob's share of the same member is m8 alone.
-      const his = await getMemberVaultForAdmin(SITE, MEMBER, undefined, bob);
+      const his = await getMemberVaultForAdmin(SITE, MEMBER, bob);
       expect(his.membership).toEqual({ with: 1, without: 0 });
     } finally {
       await prisma.vaultAccount.updateMany({
@@ -280,8 +267,8 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
       runners: [ALICE, BOB],
     });
 
-    expect((await getMemberVaultForAdmin(SITE, MEMBER, undefined, covering)).total).toBe(8);
-    expect((await getMemberVaultForAdmin(SITE, OTHER, undefined, covering)).total).toBe(1);
+    expect((await getMemberVaultForAdmin(SITE, MEMBER, covering)).rows).toHaveLength(8);
+    expect((await getMemberVaultForAdmin(SITE, OTHER, covering)).rows).toHaveLength(1);
 
     // The tab counts the whole retailer, exactly as a full admin's everyone-view does.
     const count = async (scope: VaultScope) =>
@@ -310,7 +297,104 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
   });
 });
 
+describe.skipIf(!canRun)("app passwords, across every retailer", () => {
+  const at = (name: string) => `${PREFIX}${name}@example.com`;
+
+  beforeAll(async () => {
+    await cleanup();
+    await prisma.discordMember.createMany({
+      data: [
+        { discordUserId: MEMBER, username: `${PREFIX}rowan`, globalName: "Rowan", roles: [] },
+        { discordUserId: OTHER, username: `${PREFIX}orla`, roles: [] },
+      ],
+    });
+    const login = (owner: string, email: string, siteKey: string, active = true) =>
+      prisma.vaultAccount.create({
+        data: { siteKey, email, discordUserId: owner, assigneeId: ALICE, active },
+      });
+    // Rowan's inbox reads its own codes on two retailers and one forwarded address's.
+    await login(MEMBER, at("inbox"), "target");
+    await login(MEMBER, at("inbox"), "walmart");
+    await login(MEMBER, at("forwarded"), "target");
+    // Nothing reads these. The retailer that emails no code, and the login that's off, don't count.
+    await login(MEMBER, at("bare"), "walmart");
+    await login(MEMBER, at("guest"), "pokemon-center");
+    await login(MEMBER, at("off"), "target", false);
+    await login(OTHER, at("orla-bare"), "target");
+
+    const password = (owner: string, email: string, lastError: string | null) =>
+      prisma.emailCredential.create({
+        data: { discordUserId: owner, email, appPasswordEnc: "not-a-real-ciphertext", lastError },
+      });
+    const inbox = await password(MEMBER, at("inbox"), null);
+    await password(OTHER, at("orla"), "Invalid credentials");
+    await prisma.emailAlias.createMany({
+      data: ["forwarded", "unused"].map((name) => ({
+        email: at(name),
+        discordUserId: MEMBER,
+        credentialId: inbox.id,
+      })),
+    });
+  });
+  afterAll(cleanup);
+
+  // Filtered to this test's rows, because the database it runs against may hold others.
+  const read = async (options?: Parameters<typeof getMailboxesForAdmin>[0]) => {
+    const view = await getMailboxesForAdmin(options);
+    return {
+      mailboxes: view.mailboxes.filter((m) => m.email.startsWith(PREFIX)),
+      missing: view.missing.filter((m) => [MEMBER, OTHER].includes(m.memberId)),
+    };
+  };
+
+  it("lists what each one covers, the ones that couldn't be signed in to first", async () => {
+    const { mailboxes } = await read();
+    expect(mailboxes.map((m) => [m.member, m.email])).toEqual([
+      [`${PREFIX}orla`, at("orla")],
+      ["Rowan", at("inbox")],
+    ]);
+    expect(mailboxes[1].covers).toEqual([
+      { email: at("forwarded"), siteKeys: ["target"] },
+      { email: at("inbox"), siteKeys: ["target", "walmart"] },
+      { email: at("unused"), siteKeys: [] },
+    ]);
+  });
+
+  it("lists the addresses with nowhere to read a code from, by member", async () => {
+    const { missing } = await read();
+    expect(missing).toEqual([
+      {
+        memberId: MEMBER,
+        member: "Rowan",
+        addresses: [{ email: at("bare"), siteKeys: ["walmart"] }],
+      },
+      {
+        memberId: OTHER,
+        member: `${PREFIX}orla`,
+        addresses: [{ email: at("orla-bare"), siteKeys: ["target"] }],
+      },
+    ]);
+  });
+
+  it("finds one by its member, its address or an address it covers", async () => {
+    const found = async (...terms: string[]) =>
+      (await read({ terms })).mailboxes.map((m) => m.email);
+    expect(await found("rowan", PREFIX)).toEqual([at("inbox")]);
+    expect(await found(at("forwarded"))).toEqual([at("inbox")]);
+    expect(await found("rowan", at("orla"))).toEqual([]);
+  });
+
+  it("keeps to one member, and counts only theirs", async () => {
+    const view = await getMailboxesForAdmin({ discordUserId: MEMBER });
+    expect(view.mailboxes.map((m) => m.email)).toEqual([at("inbox")]);
+    expect(view.missing.map((m) => m.memberId)).toEqual([MEMBER]);
+    expect([view.failingCount, view.missingCount]).toEqual([0, 1]);
+  });
+});
+
 async function cleanup() {
+  await prisma.emailAlias.deleteMany({ where: { email: { startsWith: PREFIX } } });
+  await prisma.emailCredential.deleteMany({ where: { email: { startsWith: PREFIX } } });
   await prisma.vaultChange.deleteMany({ where: { label: { startsWith: PREFIX } } });
   await prisma.vaultProfile.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await prisma.vaultAccount.deleteMany({ where: { email: { startsWith: PREFIX } } });

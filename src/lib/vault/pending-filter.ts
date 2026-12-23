@@ -11,7 +11,3 @@
  * and "" already means "everything".
  */
 export const EMAIL_BUCKET = "__email__";
-
-/** The query param the queue filter travels in. Deliberately not `site`, which the profile
- *  table below the queue already owns -- filtering the queue must not switch that table. */
-export const CHANGE_FILTER_PARAM = "changes";

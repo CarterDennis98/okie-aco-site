@@ -3,12 +3,7 @@
 import { useState, useTransition } from "react";
 import type { EmailCredentialSummary } from "@/db/queries/vault";
 import { count, plural, relativeTime } from "@/lib/format";
-import {
-  deleteEmailAlias,
-  deleteEmailCredential,
-  saveEmailCredential,
-  testOwnEmailCredential,
-} from "@/lib/vault/actions";
+import { deleteEmailAlias, deleteEmailCredential, saveEmailCredential } from "@/lib/vault/actions";
 import { Field } from "@/components/ui/field";
 import { OpenRow } from "@/components/ui/open-row";
 import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
@@ -16,7 +11,7 @@ import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import { BUTTON_PRIMARY, BUTTON_QUIET, SECTION_TITLE } from "@/components/ui/styles";
 import { AppPasswordHelp } from "@/components/vault/app-password-help";
-import { TestButton } from "@/components/vault/imap-test-controls";
+import { CheckButton } from "@/components/vault/check-button";
 import { UncoveredAddresses } from "@/components/vault/uncovered-addresses";
 
 /**
@@ -137,7 +132,7 @@ function Inbox({ credential, onOpen }: { credential: EmailCredentialSummary; onO
       }
       end={
         <div className="max-sm:py-3">
-          <TestButton email={email} action={testOwnEmailCredential} resultBelow />
+          <CheckButton email={email} />
         </div>
       }
       onOpen={onOpen}

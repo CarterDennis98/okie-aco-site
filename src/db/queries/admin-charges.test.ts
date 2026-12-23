@@ -11,10 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/db/client";
 import { PasRunStatus } from "@/generated/prisma/enums";
 import {
-  getAdminChargeTotals,
   getAdminCharges,
   getChargePayees,
-  getDropDates,
+  getDropLabels,
   getPendingConfirmationCount,
 } from "@/db/queries/admin-charges";
 import { getBillCheckouts } from "@/db/queries/drop-checkouts";
@@ -138,33 +137,37 @@ describe.skipIf(!canRun)("charges scoped by payee", () => {
   });
 
   it("lists only the charges owed to the payee asked for", async () => {
-    const mine = await getAdminCharges({ filter: "all", payeeId: RUNNER });
+    const mine = await getAdminCharges({ filter: "unpaid", payeeId: RUNNER });
     expect(mine.rows.map((row) => row.id)).toEqual([runnerBill]);
+    expect(mine.owedCents).toBe(1200);
 
-    const theirs = await getAdminCharges({ filter: "all", payeeId: OPERATOR });
+    const theirs = await getAdminCharges({ filter: "unpaid", payeeId: OPERATOR });
     expect(theirs.rows.map((row) => row.id)).toEqual([operatorBill]);
   });
 
   it("lists everyone's when no payee is given -- the full admin's view", async () => {
-    const all = await getAdminCharges({ filter: "all", search: "scope-test-member" });
+    const all = await getAdminCharges({ filter: "unpaid", search: "scope-test-member" });
     expect(all.rows.map((row) => row.id).sort()).toEqual(
       [operatorBill, runnerBill, chessBill].sort(),
     );
   });
 
-  it("scopes the totals and the badge the same way", async () => {
-    const totals = await getAdminChargeTotals(RUNNER);
-    expect(totals.claimedCount).toBe(1);
-    expect(totals.claimedCents).toBe(1200);
-    expect(totals.outstandingCents).toBe(1200);
-
+  it("counts what's waiting to be confirmed the same way", async () => {
     expect(await getPendingConfirmationCount(RUNNER)).toBe(1);
     expect(await getPendingConfirmationCount(OPERATOR)).toBe(1);
   });
 
   it("offers a drop only to a payee it billed something for", async () => {
-    expect((await getDropDates(RUNNER)).map((d) => d.label)).toContain("Scope test drop");
-    expect(await getDropDates("999900000000000079")).toEqual([]);
+    expect(await getDropLabels(RUNNER)).toContain("Scope test drop");
+    expect(await getDropLabels("999900000000000079")).toEqual([]);
+  });
+
+  it("narrows to one drop by its name, and reads as many rows as asked", async () => {
+    const drop = "Scope test drop";
+    const all = await getAdminCharges({ filter: "unpaid", drop });
+    expect(all).toMatchObject({ total: 3, owedCents: 2500 });
+    expect((await getAdminCharges({ filter: "unpaid", drop, show: 1 })).rows).toHaveLength(1);
+    expect((await getAdminCharges({ filter: "unpaid", drop: "Another drop" })).total).toBe(0);
   });
 
   it("names every payee a real bill is owed to", async () => {

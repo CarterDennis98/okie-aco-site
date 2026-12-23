@@ -29,9 +29,7 @@ type RevealResult = { ok: true; value: string; email: string } | { ok: false; er
 export function RevealAppPassword({
   email,
   mailbox,
-  usesEmailCodes = true,
   action,
-  compact = false,
 }: {
   /** The retailer account address this control sits next to. */
   email: string;
@@ -41,14 +39,7 @@ export function RevealAppPassword({
    * password either way -- that is the one that opens the inbox holding the code.
    */
   mailbox: string | null;
-  /**
-   * False when the retailer never emails a verification code -- Pokémon Center checks
-   * out as a guest. Renders nothing at all: a "no app password" warning there is telling
-   * the member to fix something that was never broken.
-   */
-  usesEmailCodes?: boolean;
   action: (form: FormData) => Promise<RevealResult>;
-  compact?: boolean;
 }) {
   const [value, setValue] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,17 +63,9 @@ export function RevealAppPassword({
     };
   }, [value]);
 
-  if (!usesEmailCodes) return null;
-
   // A warning, so the style guide's warning shape: a 12px sentence-case word beside an amber
   // dot. It used to be a 10px uppercase pill, the same shape as the row's buttons.
-  if (mailbox === null) {
-    return (
-      <Status tone="warn" className={compact ? "mt-1" : ""}>
-        No app password
-      </Status>
-    );
-  }
+  if (mailbox === null) return <Status tone="warn">No app password</Status>;
 
   const forwarded = mailbox.toLowerCase() !== email.toLowerCase();
 
@@ -111,14 +94,8 @@ export function RevealAppPassword({
 
   if (value !== null) {
     return (
-      <span
-        className={
-          // Fades in: the password replacing its button is the moment to notice.
-          (compact
-            ? "mt-1 flex flex-wrap items-center gap-1.5"
-            : "flex flex-wrap items-center gap-2") + " motion-safe:animate-fade-in"
-        }
-      >
+      // Fades in: the password replacing its button is the moment to notice.
+      <span className="flex flex-wrap items-center gap-2 motion-safe:animate-fade-in">
         {forwarded && (
           <span className="max-w-full truncate text-xs text-[var(--color-muted)]">{mailbox}</span>
         )}
@@ -144,11 +121,7 @@ export function RevealAppPassword({
   }
 
   return (
-    <span
-      className={
-        compact ? "mt-1 flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-2"
-      }
-    >
+    <span className="flex flex-wrap items-center gap-2">
       {forwarded && (
         // max-w-full + a truncating inner span: a mailbox address is a single unbreakable
         // token, and left to size itself this pill was 379px wide. On a 375px screen that

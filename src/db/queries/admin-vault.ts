@@ -8,7 +8,6 @@ import { loadMailboxCoverage, mailboxFor } from "@/db/queries/email-coverage";
 // module exports a const and a matching type under each name, so this covers both uses.
 import { VaultEntity, type VaultAction } from "@/generated/prisma/enums";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
-import { providerForEmail } from "@/lib/vault/email-providers";
 import { OPEN_ERROR } from "@/lib/vault/profile-errors";
 import { normalizePhone } from "@/lib/vault/profile-input";
 import {
@@ -19,11 +18,7 @@ import {
   siteUsesProfiles,
 } from "@/lib/sites";
 import { EMAIL_BUCKET } from "@/lib/vault/pending-filter";
-import {
-  isProfileFilterActive,
-  matchesProfileFilter,
-  type ProfileFilter,
-} from "@/lib/vault/profile-filter";
+import { matchesSearch } from "@/lib/vault/profile-search";
 
 /**
  * Admin reads over the whole vault.
@@ -119,8 +114,8 @@ export type AdminMemberRow = {
   displayName: string;
   profileCount: number;
   activeCount: number;
-  onBackup: number;
   expiredCards: number;
+  /** Active profiles, or logins, whose sign-in codes go somewhere we can't read. */
   missingAppPasswords: number;
   /**
    * Profiles with no USABLE phone number, on a retailer that cannot check out without one.
@@ -152,14 +147,8 @@ export type AdminMemberRow = {
    * their owner changes them. Always 0 on a login-only retailer, which has no profiles to flag.
    */
   errorCount: number;
-  /**
-   * How many of this member's profiles match the search / active filter.
-   *
-   * Equal to `profileCount` when no filter is set. The counts above stay UNFILTERED on
-   * purpose -- "3 match · 18/24 active" is the useful line, and recomputing "active" over
-   * a search result would make the roster's own numbers change meaning as you type.
-   */
-  matchCount: number;
+  /** Whether the search finds any of their profiles. Always, when nothing was typed. */
+  matches: boolean;
   /**
    * Who holds this member's rows in scope, most first. One entry on a runner's own roster;
    * on a full admin's everyone-view, two or more means the member is split between bots.
@@ -177,10 +166,8 @@ function runnersOf(rows: { assigneeId: string }[]): string[] {
 /**
  * Every member holding at least one profile on a site, for the picker.
  *
- * Returns EVERY member in scope regardless of the filter, with `matchCount` per row.
- * Dropping non-matching members here would close whoever was already open the moment a
- * search excluded them -- the page validates `?member=` against this list, so it has to
- * stay the full roster and the display filtering happens in the picker.
+ * Returns EVERY member in scope whatever is searched for, and says of each whether it finds a
+ * profile of theirs: the page looks for the words in their own name too (lib/vault/roster.ts).
  *
  * `scope` narrows the roster to one runner's profiles, and a member with none of theirs is
  * not on it. The counts on each row are over the same slice, so a runner reads "3/4 active"
@@ -188,12 +175,12 @@ function runnersOf(rows: { assigneeId: string }[]): string[] {
  */
 export async function getMembersForSite(
   siteKey: string,
-  filter?: ProfileFilter,
+  terms: string[] = [],
   scope?: VaultScope,
 ): Promise<AdminMemberRow[]> {
   // A login-only retailer has no profiles to count, so the roster is built from its
   // accounts instead. Same row shape either way -- see membersWithLogins.
-  if (!siteUsesProfiles(siteKey)) return membersWithLogins(siteKey, filter, scope);
+  if (!siteUsesProfiles(siteKey)) return membersWithLogins(siteKey, terms, scope);
 
   const [profiles, members, coverage] = await Promise.all([
     prisma.vaultProfile.findMany({
@@ -206,15 +193,12 @@ export async function getMembersForSite(
         phone: true,
         cardExpMonth: true,
         cardExpYear: true,
-        // Selected for the search, not for the roster's own display: the matcher looks at
-        // the same fields here as it does in the profile table, so a member counted as
-        // matching always has a row to show.
+        // For the search.
         firstName: true,
         lastName: true,
         shipCity: true,
         shipState: true,
         account: { select: { email: true, assigneeId: true } },
-        // Whether it's flagged with an error: counted, and left out of the main-bot slots.
         errors: { where: { clearedAt: null }, select: { id: true }, take: 1 },
       },
     }),
@@ -226,9 +210,6 @@ export async function getMembersForSite(
 
   const nameById = new Map(members.map((m) => [m.discordUserId, m]));
 
-  const cap = siteStyle(siteKey).profileSoftCap;
-  const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-
   const byMember = new Map<string, typeof profiles>();
   for (const profile of profiles) {
     const list = byMember.get(profile.discordUserId) ?? [];
@@ -238,40 +219,17 @@ export async function getMembersForSite(
 
   const rows: AdminMemberRow[] = [];
   for (const [discordUserId, list] of byMember) {
-    list.sort((a, b) => collator.compare(a.name, b.name));
-
     const active = list.filter((p) => p.active);
-    // What the exports take: active, and not flagged with an error. The main-bot slots are
-    // filled from these, so a flagged profile gives its slot to the next one, as a switched-off
-    // one does.
-    const running = active.filter((p) => p.errors.length === 0);
     const member = nameById.get(discordUserId);
-    const runners = runnersOf(list.map((p) => p.account));
 
     rows.push({
-      matchCount:
-        filter && isProfileFilterActive(filter)
-          ? list.filter((p) => matchesProfileFilter({ ...p, email: p.account.email }, filter))
-              .length
-          : list.length,
+      matches: list.some((p) => matchesSearch({ ...p, email: p.account.email }, terms)),
       discordUserId,
       username: member?.username ?? discordUserId,
       displayName: member?.globalName ?? member?.username ?? discordUserId,
       profileCount: list.length,
       activeCount: active.length,
-      runners,
-      // Per RUNNER: each one's bot has its own main/backup split, so a member whose profiles
-      // are shared between two runners fills each runner's main bot separately. Counted the
-      // way the export splits them -- see onBackup on the profile rows.
-      onBackup:
-        cap === undefined
-          ? 0
-          : runners.reduce(
-              (sum, runner) =>
-                sum +
-                Math.max(0, running.filter((p) => p.account.assigneeId === runner).length - cap),
-              0,
-            ),
+      runners: runnersOf(list.map((p) => p.account)),
       expiredCards: list.filter((p) => isExpired(p.cardExpMonth, p.cardExpYear)).length,
       errorCount: list.filter((p) => p.errors.length > 0).length,
       // Counted over ACTIVE profiles only: a disabled one isn't running, so it isn't
@@ -282,40 +240,30 @@ export async function getMembersForSite(
       // A profile always carries a CVV -- the form has required one since the first
       // version -- so this is only ever a login-only retailer's gap. See membersWithLogins.
       missingCvv: 0,
-      // Counts addresses with nowhere to read a code from. An address that forwards into
-      // a mailbox with a password is covered, so it is not missing one -- and a retailer
-      // that never sends a code has nothing to miss.
+      // An address that forwards into a mailbox with a password is covered, so it is not
+      // missing one -- and a retailer that never sends a code has nothing to miss.
       missingAppPasswords:
         siteStyle(siteKey).usesEmailCodes === false
           ? 0
-          : new Set(
-              list
-                .map((p) => p.account.email.toLowerCase())
-                .filter((e) => mailboxFor(coverage, e) === null),
-            ).size,
+          : active.filter((p) => mailboxFor(coverage, p.account.email) === null).length,
     });
   }
-
-  return rows.sort((a, b) => collator.compare(a.username, b.username));
+  return rows;
 }
 
 /**
  * The roster on a login-only retailer, in the AdminMemberRow shape.
  *
- * `profileCount` and `activeCount` count LOGINS. The picker's line reads "2/3 active"
- * either way, so a parallel type carrying the same two numbers under different names
- * would only fork the component that renders them.
- *
- * The profile-shaped counts are zero because they cannot apply, not because they are
- * unknown: a login has no card to expire, no phone to be missing, and no soft cap to run
- * past -- nothing about a login belongs to one bot instance. `missingAppPasswords` is the
- * one that still means something, and it means MORE here than elsewhere: where the
+ * `profileCount` and `activeCount` count LOGINS. The profile-shaped counts are zero because
+ * they cannot apply, not because they are unknown: a login has no card to expire and no phone
+ * to be missing. `missingAppPasswords` is the one that still means something, and it means
+ * MORE here than elsewhere: where the
  * operator signs in by hand, as on Costco while it was login-only, an address with nowhere
  * to read a code from is a login somebody has to chase mid-drop.
  */
 async function membersWithLogins(
   siteKey: string,
-  filter?: ProfileFilter,
+  terms: string[],
   scope?: VaultScope,
 ): Promise<AdminMemberRow[]> {
   const [accounts, cvvless, members, coverage] = await Promise.all([
@@ -350,38 +298,30 @@ async function membersWithLogins(
   }
 
   const usesEmailCodes = siteStyle(siteKey).usesEmailCodes !== false;
-  const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
   const rows: AdminMemberRow[] = [];
   for (const [discordUserId, list] of byMember) {
     const member = nameById.get(discordUserId);
+    const active = list.filter((a) => a.active);
     rows.push({
-      // The email stands in for the name: it is the only text a login has, and the same
-      // matcher then searches both surfaces identically -- see getMemberLoginsForAdmin.
-      matchCount:
-        filter && isProfileFilterActive(filter)
-          ? list.filter((a) => matchesProfileFilter({ name: a.email, ...a }, filter)).length
-          : list.length,
+      // The email is the only text a login has.
+      matches: list.some((a) => matchesSearch({ name: "", email: a.email }, terms)),
       discordUserId,
       username: member?.username ?? discordUserId,
       displayName: member?.globalName ?? member?.username ?? discordUserId,
       profileCount: list.length,
-      activeCount: list.filter((a) => a.active).length,
+      activeCount: active.length,
       runners: runnersOf(list),
-      onBackup: 0,
       expiredCards: 0,
       missingPhone: 0,
       missingCvv: cvvlessByMember.get(discordUserId) ?? 0,
       errorCount: 0,
       missingAppPasswords: usesEmailCodes
-        ? new Set(
-            list.map((a) => a.email.toLowerCase()).filter((e) => mailboxFor(coverage, e) === null),
-          ).size
+        ? active.filter((a) => mailboxFor(coverage, a.email) === null).length
         : 0,
     });
   }
-
-  return rows.sort((a, b) => collator.compare(a.username, b.username));
+  return rows;
 }
 
 export type AdminProfileRow = {
@@ -420,17 +360,10 @@ function formatAddress(parts: (string | null)[]): string {
 /**
  * One member's full picture for a site. Still no secrets.
  *
- * `total` is the unfiltered count, so the table can say "showing 3 of 27" rather than
- * silently presenting a search result as everything the member owns.
- *
- * The bot split is computed BEFORE the filter is applied. A profile's slot on the main bot
- * depends on where it falls in the member's whole active list, so filtering first would
- * have a search for one profile report it as running on the main bot when it doesn't.
- *
- * And it is counted PER RUNNER, because that is how each runner's export splits it: a
+ * The bot split is counted PER RUNNER, because that is how each runner's export splits it: a
  * member with four profiles on one runner and three on another fills two separate main
- * bots. `scope` is applied after that count for the same reason as the search is -- a
- * runner's view of their share must not renumber the slots.
+ * bots. `scope` is applied after that count: a runner's view of their share must not renumber
+ * the slots.
  *
  * Only what the exports take holds a slot: active, and not flagged with an error. A flagged
  * profile gives its slot to the next one in line, as a switched-off one does, so the "Backup
@@ -439,11 +372,9 @@ function formatAddress(parts: (string | null)[]): string {
 export async function getMemberVaultForAdmin(
   siteKey: string,
   discordUserId: string,
-  filter?: ProfileFilter,
   scope?: VaultScope,
 ): Promise<{
   rows: AdminProfileRow[];
-  total: number;
   /** Exported profiles in the share, by the retailer's membership. See below. */
   membership: { with: number; without: number };
 }> {
@@ -503,27 +434,17 @@ export async function getMemberVaultForAdmin(
     };
   });
 
-  // The runner's slice, then the search -- both after the slots were counted, and both
-  // paired by index against the raw rows, which carry the columns the matcher reads. Doing
-  // it here rather than in the `where` above is what keeps `onBackup` and `total` honest.
-  const inScope = all
-    .map((row, i) => ({ row, raw: profiles[i] }))
-    .filter(({ row }) => holdsRow(scope, siteKey, row.assigneeId));
-  const shown = filter
-    ? inScope.filter(({ raw }) =>
-        matchesProfileFilter({ ...raw, email: raw.account.email }, filter),
-      )
-    : inScope;
+  const rows = all.filter((row) => holdsRow(scope, siteKey, row.assigneeId));
 
   // What each half of a membership split holds for this member: ACTIVE rows in the share with
-  // no open error, counted before the search, because that is exactly what the export reads.
-  // Lets the page disable the half that would come out empty. See membership in sites.ts.
+  // no open error, because that is exactly what the export reads. Lets the page leave out the
+  // half that would come out empty. See membership in sites.ts.
   const membership = { with: 0, without: 0 };
-  for (const { row } of inScope) {
+  for (const row of rows) {
     if (row.active && !row.error) membership[row.hasMembership ? "with" : "without"] += 1;
   }
 
-  return { rows: shown.map(({ row }) => row), total: inScope.length, membership };
+  return { rows, membership };
 }
 
 export type AdminLoginRow = {
@@ -561,16 +482,12 @@ export type AdminLoginRow = {
  * The counterpart to `getMemberVaultForAdmin`, and deliberately a separate function
  * rather than a mode of it: there is no card, no address, no name and no bot split here,
  * so every column that one computes would be a null this one has to explain.
- *
- * `total` is the unfiltered count, so the table can say "showing 2 of 7" rather than
- * presenting a search result as everything the member holds.
  */
 export async function getMemberLoginsForAdmin(
   siteKey: string,
   discordUserId: string,
-  filter?: ProfileFilter,
   scope?: VaultScope,
-): Promise<{ rows: AdminLoginRow[]; total: number }> {
+): Promise<AdminLoginRow[]> {
   // No bot split to protect here, so the runner's slice can go straight into the query.
   const mine: Prisma.VaultAccountWhereInput = {
     AND: [accountsIn(scope), { siteKey, discordUserId }],
@@ -594,7 +511,7 @@ export async function getMemberLoginsForAdmin(
 
   const missing = new Set(passwordless.map((a) => a.id));
   const missingCvv = new Set(cvvless.map((a) => a.id));
-  const rows = accounts.map((account) => ({
+  return accounts.map((account) => ({
     id: account.id,
     assigneeId: account.assigneeId,
     email: account.email,
@@ -604,14 +521,6 @@ export async function getMemberLoginsForAdmin(
     hasCvv: !missingCvv.has(account.id),
     updatedAt: account.updatedAt,
   }));
-
-  // The same matcher the roster's counts come from, with the email standing in for the
-  // name. A row counted as matching there has to be a row that shows up here.
-  const shown = filter
-    ? rows.filter((row) => matchesProfileFilter({ name: row.email, ...row }, filter))
-    : rows;
-
-  return { rows: shown, total: rows.length };
 }
 
 export type AdminUnfinishedLoginRow = {
@@ -706,174 +615,46 @@ async function profileLessLogins(
 }
 
 // ---------------------------------------------------------------------------
-// One member's mailboxes
+// App passwords
 // ---------------------------------------------------------------------------
 
-export type AdminMailboxRow = {
+export type AdminMailbox = {
   id: string;
   email: string;
-  verifiedAt: Date | null;
-  lastError: string | null;
-  /** When a check last ran, pass or fail. Null means nobody has ever tested it. */
-  lastCheckedAt: Date | null;
-  updatedAt: Date;
-  /** Addresses that forward into this mailbox, so one password covers all of them. */
-  aliases: string[];
-  /** Retailer accounts whose verification codes land here, and where each is used. */
-  covers: { email: string; siteKeys: string[] }[];
-};
-
-export type AdminMemberEmails = {
-  mailboxes: AdminMailboxRow[];
-  /**
-   * Retailer accounts with nowhere to read a code from. Restricted to retailers that
-   * actually email one -- Pokémon Center checks out as a guest, so an uncovered address
-   * there is not a gap.
-   */
-  uncovered: { email: string; siteKeys: string[] }[];
-};
-
-/**
- * Every mailbox one member holds an app password for, ACROSS ALL RETAILERS.
- *
- * Deliberately not site-scoped, unlike everything else on the admin profiles page. A
- * mailbox is not a per-retailer thing -- one Gmail commonly covers a member's Target,
- * Walmart and Pokémon Center accounts at once -- and the question this answers is "what
- * are this person's app passwords", which has no site in it. Reaching it by picking a
- * member under one retailer was the only path before, and it showed a third of the answer.
- *
- * Reads no ciphertext. `app_password_enc` is not selected at all; the reveal action
- * fetches it one row at a time and audits each read.
- */
-export async function getMemberEmailsForAdmin(discordUserId: string): Promise<AdminMemberEmails> {
-  const [credentials, accounts, coverage] = await Promise.all([
-    prisma.emailCredential.findMany({
-      where: { discordUserId },
-      orderBy: { email: "asc" },
-      select: {
-        id: true,
-        email: true,
-        verifiedAt: true,
-        lastError: true,
-        lastCheckedAt: true,
-        updatedAt: true,
-        aliases: { select: { email: true }, orderBy: { email: "asc" } },
-      },
-    }),
-    prisma.vaultAccount.findMany({
-      where: { discordUserId, active: true },
-      select: { email: true, siteKey: true },
-    }),
-    loadMailboxCoverage(discordUserId),
-  ]);
-
-  // One account address can appear on several retailers, so collapse to address -> sites
-  // before resolving coverage. Otherwise a member with the same email on Target and
-  // Walmart shows the address twice under the same mailbox.
-  //
-  // RETAILERS THAT EMAIL A CODE, ONLY. This whole panel is about reading verification
-  // codes, so listing a Pokémon Center account here says an app password serves it -- and
-  // nothing does, because guest checkout never sends one. An address used on both Pokémon
-  // Center and Walmart keeps only the Walmart chip; one used solely on Pokémon Center
-  // drops out entirely rather than appearing as a gap somebody should go and fix.
-  const sitesByEmail = new Map<string, Set<string>>();
-  for (const account of accounts) {
-    if (siteStyle(account.siteKey).usesEmailCodes === false) continue;
-    const key = account.email.toLowerCase();
-    const set = sitesByEmail.get(key) ?? new Set<string>();
-    set.add(account.siteKey);
-    sitesByEmail.set(key, set);
-  }
-
-  const coversByMailbox = new Map<string, { email: string; siteKeys: string[] }[]>();
-  const uncovered: { email: string; siteKeys: string[] }[] = [];
-
-  for (const [email, siteSet] of sitesByEmail) {
-    const siteKeys = [...siteSet].sort();
-    const mailbox = mailboxFor(coverage, email);
-
-    if (mailbox === null) {
-      uncovered.push({ email, siteKeys });
-      continue;
-    }
-    const key = mailbox.toLowerCase();
-    coversByMailbox.set(key, [...(coversByMailbox.get(key) ?? []), { email, siteKeys }]);
-  }
-
-  const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-
-  return {
-    mailboxes: credentials.map((credential) => ({
-      id: credential.id,
-      email: credential.email,
-      verifiedAt: credential.verifiedAt,
-      lastError: credential.lastError,
-      lastCheckedAt: credential.lastCheckedAt,
-      updatedAt: credential.updatedAt,
-      aliases: credential.aliases.map((a) => a.email),
-      covers: (coversByMailbox.get(credential.email.toLowerCase()) ?? []).sort((a, b) =>
-        collator.compare(a.email, b.email),
-      ),
-    })),
-    uncovered: uncovered.sort((a, b) => collator.compare(a.email, b.email)),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Every mailbox, across every member
-// ---------------------------------------------------------------------------
-
-export type AdminImapRow = {
-  id: string;
-  email: string;
-  ownerDiscordId: string;
-  /** globalName when they have one, so the roster reads like Discord does. */
-  ownerName: string;
-  ownerUsername: string;
-  /** The provider we recognized the domain as, or null for one saved before it was known. */
-  provider: string | null;
+  memberId: string;
+  member: string;
   imapHost: string | null;
   imapPort: number | null;
-  verifiedAt: Date | null;
+  /** The mail server's own words, when the last check didn't get in. */
   lastError: string | null;
   /** When a check last ran, pass or fail. Null means nobody has ever tested it. */
   lastCheckedAt: Date | null;
-  updatedAt: Date;
-  /** When the oldest unconfirmed change to this mailbox was made. Null when nothing waits. */
+  /** When the oldest unconfirmed change to it was made. Null when nothing waits. */
   pendingSince: Date | null;
-  /** Addresses that forward in here, so one password covers all of them. */
-  aliases: string[];
-  /** Retailer accounts whose verification codes land here, and where each is used. */
-  covers: { email: string; siteKeys: string[] }[];
+  /** The addresses whose codes land here, and the retailers each is used on: none, for one that
+   *  only forwards. */
+  covers: Address[];
 };
 
-export type AdminImapView = {
-  rows: AdminImapRow[];
-  /** Every mailbox on file, ignoring the search. */
-  total: number;
-  /** How many matched the search. Can exceed `rows.length` -- see IMAP_LIMIT. */
-  shown: number;
-  /** Distinct members holding at least one mailbox. */
-  memberCount: number;
-  /** Mailboxes whose last IMAP check failed. */
+type Address = { email: string; siteKeys: string[] };
+
+export type AdminMailboxes = {
+  /** The ones that couldn't be signed in to first, then by address. */
+  mailboxes: AdminMailbox[];
+  /** Retailer accounts with nowhere to read a code from, by member. */
+  missing: { memberId: string; member: string; addresses: Address[] }[];
+  /** Both before the search, for the tabs. */
   failingCount: number;
-  /** Retailer accounts with nowhere to read a code from, by owner. */
-  uncovered: {
-    discordUserId: string;
-    username: string;
-    accounts: { email: string; siteKeys: string[] }[];
-  }[];
-  /** Total uncovered addresses, which is what the headline number should say. */
-  uncoveredCount: number;
+  missingCount: number;
 };
 
 /**
  * One member's name, for a page reached by `?member=<id>` alone.
  *
- * Exists so a member with no mailboxes still renders as themselves -- "no app passwords on
- * file" against their name is a real and actionable state, and deriving the name from the
- * mailbox rows would 404 exactly the people worth looking at. Null means the id is not a
- * member, which is a typed URL rather than a state to render.
+ * Exists so a member with no mailboxes still renders as themselves -- "No app passwords yet"
+ * under their name is a real and actionable state, and deriving the name from the mailbox rows
+ * would 404 exactly the people worth looking at. Null means the id is not a member, which is a
+ * typed URL rather than a state to render.
  */
 export async function getMemberIdentity(
   discordUserId: string,
@@ -887,52 +668,37 @@ export async function getMemberIdentity(
 }
 
 /**
- * Cap on rendered mailbox rows. Each one carries its aliases and every account it covers,
- * so a few hundred is already a long page; the search is how you get to a specific one,
- * and `shown` reports what the cap left out.
- */
-const IMAP_LIMIT = 300;
-
-/**
- * Every app password on file, with who owns it and what it covers.
+ * Every app password on file, with who owns it and what it covers, and every address that needs
+ * one: everybody's, or one member's.
  *
  * NOT SITE-SCOPED, and that is the whole point. A mailbox belongs to a person: one Gmail
  * routinely serves the same member's Target, Walmart and Pokémon Center accounts, so
- * "what app passwords do we hold" is a question with no retailer in it. Reaching these
- * through a retailer picker showed a slice of the answer and produced one export file per
- * retailer for a credential set that does not split that way.
+ * "what app passwords do we hold" is a question with no retailer in it.
  *
  * Reads no ciphertext. `app_password_enc` is not selected; the reveal action fetches one
  * row at a time and audits each read.
  */
-export async function getAllMailboxesForAdmin(options?: {
-  search?: string;
+export async function getMailboxesForAdmin(options?: {
+  /** Lowercase words, every one of which has to match. See searchTerms. */
+  terms?: string[];
   /** Restrict to one member, for the per-member view. */
   discordUserId?: string;
-}): Promise<AdminImapView> {
+}): Promise<AdminMailboxes> {
   const scope = options?.discordUserId ? { discordUserId: options.discordUserId } : {};
-  const terms = (options?.search ?? "")
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 10);
+  const terms = options?.terms ?? [];
 
   const [credentials, accounts, members, coverage, pendingChanges] = await Promise.all([
     prisma.emailCredential.findMany({
       where: scope,
-      orderBy: { email: "asc" },
       select: {
         id: true,
         email: true,
         discordUserId: true,
         imapHost: true,
         imapPort: true,
-        verifiedAt: true,
         lastError: true,
         lastCheckedAt: true,
-        updatedAt: true,
-        aliases: { select: { email: true }, orderBy: { email: "asc" } },
+        aliases: { select: { email: true } },
       },
     }),
     prisma.vaultAccount.findMany({
@@ -940,6 +706,7 @@ export async function getAllMailboxesForAdmin(options?: {
       select: { email: true, siteKey: true, discordUserId: true },
     }),
     prisma.discordMember.findMany({
+      where: scope,
       select: { discordUserId: true, username: true, globalName: true },
     }),
     // Coverage is deliberately UNSCOPED even for one member: an alias row is unique
@@ -954,6 +721,18 @@ export async function getAllMailboxesForAdmin(options?: {
   ]);
 
   const memberById = new Map(members.map((m) => [m.discordUserId, m]));
+  // Falls back to the id: a mailbox belonging to someone who has left the server is still a
+  // live credential on the bot, and a blank name would read as a broken row.
+  const nameOf = (id: string) =>
+    memberById.get(id)?.globalName ?? memberById.get(id)?.username ?? id;
+  // Every term has to match something, same rule as the profile search: "carter gmail" means
+  // that person's Gmail, not everyone's.
+  const matches = (memberId: string, emails: string[]) => {
+    const haystack = [nameOf(memberId), memberById.get(memberId)?.username ?? "", ...emails]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  };
 
   // Oldest unconfirmed change per mailbox: "waiting since this morning" is the useful
   // sentence, not "since ten minutes ago". Same rule as the member-facing pages.
@@ -978,78 +757,58 @@ export async function getAllMailboxesForAdmin(options?: {
   }
 
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-  const coversByMailbox = new Map<string, { email: string; siteKeys: string[] }[]>();
-  const uncoveredByMember = new Map<string, { email: string; siteKeys: string[] }[]>();
+  const byEmail = (a: { email: string }, b: { email: string }) =>
+    collator.compare(a.email, b.email);
+  const coversByMailbox = new Map<string, Address[]>();
+  const missingByMember = new Map<string, Address[]>();
 
   for (const [email, { sites, owner }] of sitesByEmail) {
-    const siteKeys = [...sites].sort();
-    const mailbox = mailboxFor(coverage, email);
-    if (mailbox === null) {
-      uncoveredByMember.set(owner, [...(uncoveredByMember.get(owner) ?? []), { email, siteKeys }]);
-      continue;
-    }
-    const key = mailbox.toLowerCase();
-    coversByMailbox.set(key, [...(coversByMailbox.get(key) ?? []), { email, siteKeys }]);
+    const address = { email, siteKeys: [...sites].sort() };
+    const mailbox = mailboxFor(coverage, email)?.toLowerCase();
+    const [map, key] = mailbox ? [coversByMailbox, mailbox] : [missingByMember, owner];
+    map.set(key, [...(map.get(key) ?? []), address]);
   }
 
-  const all: AdminImapRow[] = credentials.map((credential) => {
-    const owner = memberById.get(credential.discordUserId);
+  const mailboxes: AdminMailbox[] = credentials.map((credential) => {
+    const covers = coversByMailbox.get(credential.email.toLowerCase()) ?? [];
+    const used = new Set(covers.map((address) => address.email));
+    const unused = credential.aliases
+      .map((alias) => alias.email.toLowerCase())
+      .filter((email) => !used.has(email))
+      .map((email) => ({ email, siteKeys: [] }));
     return {
       id: credential.id,
       email: credential.email,
-      ownerDiscordId: credential.discordUserId,
-      // Falls back to the id: a mailbox belonging to someone who has left the server is
-      // still a live credential on the bot, and a blank name would read as a broken row.
-      ownerName: owner?.globalName ?? owner?.username ?? credential.discordUserId,
-      ownerUsername: owner?.username ?? credential.discordUserId,
-      provider: providerForEmail(credential.email)?.label ?? null,
+      memberId: credential.discordUserId,
+      member: nameOf(credential.discordUserId),
       imapHost: credential.imapHost,
       imapPort: credential.imapPort,
-      verifiedAt: credential.verifiedAt,
       lastError: credential.lastError,
       lastCheckedAt: credential.lastCheckedAt,
-      updatedAt: credential.updatedAt,
       pendingSince: pending.get(credential.id) ?? null,
-      aliases: credential.aliases.map((a) => a.email),
-      covers: (coversByMailbox.get(credential.email.toLowerCase()) ?? []).sort((a, b) =>
-        collator.compare(a.email, b.email),
-      ),
+      covers: [...covers.sort(byEmail), ...unused.sort(byEmail)],
     };
   });
 
-  // Every term has to match something, same rule as the profile search: "carter gmail"
-  // means that person's Gmail, not everyone's.
-  const matches = (row: AdminImapRow) => {
-    if (terms.length === 0) return true;
-    const haystack = [
-      row.email,
-      row.ownerName,
-      row.ownerUsername,
-      row.provider ?? "",
-      ...row.aliases,
-      ...row.covers.map((c) => c.email),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return terms.every((term) => haystack.includes(term));
-  };
-
-  const matched = all.filter(matches);
-
   return {
-    rows: matched.slice(0, IMAP_LIMIT),
-    total: all.length,
-    shown: matched.length,
-    memberCount: new Set(all.map((r) => r.ownerDiscordId)).size,
-    failingCount: all.filter((r) => r.lastError !== null).length,
-    uncovered: [...uncoveredByMember.entries()]
-      .map(([discordUserId, list]) => ({
-        discordUserId,
-        username: memberById.get(discordUserId)?.username ?? discordUserId,
-        accounts: list.sort((a, b) => collator.compare(a.email, b.email)),
+    mailboxes: mailboxes
+      .filter((m) => matches(m.memberId, [m.email, ...m.covers.map((c) => c.email)]))
+      .sort((a, b) => +(b.lastError !== null) - +(a.lastError !== null) || byEmail(a, b)),
+    missing: [...missingByMember]
+      .map(([memberId, addresses]) => ({
+        memberId,
+        member: nameOf(memberId),
+        addresses: addresses.sort(byEmail),
       }))
-      .sort((a, b) => collator.compare(a.username, b.username)),
-    uncoveredCount: [...uncoveredByMember.values()].reduce((sum, list) => sum + list.length, 0),
+      .filter((m) =>
+        matches(
+          m.memberId,
+          m.addresses.map((address) => address.email),
+        ),
+      )
+      .sort((a, b) => collator.compare(a.member, b.member)),
+    failingCount: mailboxes.filter((m) => m.lastError !== null).length,
+    missingCount: [...missingByMember.values()].reduce((sum, list) => sum + list.length, 0),
   };
 }
 
@@ -1064,7 +823,6 @@ export type PendingChangeRow = {
   username: string;
   /** Who made it: the member for an edit, a full admin for a move between runners. */
   actorDiscordId: string;
-  actorName: string;
   /** Whose bot it has to reach. Null for a mailbox change, which is a full admin's. */
   assigneeId: string | null;
   siteKey: string | null;
@@ -1188,7 +946,7 @@ export async function getPendingChanges(
 
   // One lookup for the names rather than a join per row: `vault_changes.owner_discord_id`
   // is a plain column, not a relation, precisely so a change survives a member leaving.
-  const people = [...new Set(changes.flatMap((c) => [c.ownerDiscordId, c.actorDiscordId]))];
+  const people = [...new Set(changes.map((c) => c.ownerDiscordId))];
   const members = await prisma.discordMember.findMany({
     where: { discordUserId: { in: people } },
     select: { discordUserId: true, username: true, globalName: true },
@@ -1201,7 +959,6 @@ export async function getPendingChanges(
       // Falls back to the id: a change by someone who has since left the server still has
       // to be markable, and showing a blank name would read as a broken row.
       username: nameById.get(change.ownerDiscordId) ?? change.ownerDiscordId,
-      actorName: nameById.get(change.actorDiscordId) ?? change.actorDiscordId,
       siteLabel: change.siteKey ? siteStyle(change.siteKey).label : "Email",
     })),
     groups: grouped

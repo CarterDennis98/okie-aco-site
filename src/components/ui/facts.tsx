@@ -13,7 +13,9 @@ export function Facts({
   className?: string;
 }) {
   return (
-    <dl className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 ${className}`}>
+    <dl
+      className={`grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 ${className}`}
+    >
       {children}
     </dl>
   );

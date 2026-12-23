@@ -1,7 +1,5 @@
 import { prisma } from "@/db/client";
-import { marketSiteLabel, productTitle } from "@/lib/marketplace/listing-input";
-import { fromZonedInput } from "@/lib/raffles/time";
-import { requestSummary } from "@/lib/services/messages";
+import { productTitle } from "@/lib/marketplace/listing-input";
 
 /**
  * Generation and Marketplace fees, as the Charges lists show them beside the PAS charges: the
@@ -25,8 +23,6 @@ export type FeeRow = {
   href: string;
   /** "Account request #12", "2 wins of 30th Celebration ETB" */
   title: string;
-  /** "10 iCloud HMEs + Target accounts", "Marketplace · Target" */
-  detail: string;
   /** Marketplace: where the win was. Null for generation, which can be for several. */
   site: string | null;
   memberId: string;
@@ -54,8 +50,6 @@ type Scope = {
   memberId?: string;
   /** Fees owed to this person. */
   payeeId?: string;
-  /** How a request's own emails are said: "your own" to the member, "their own" to the team. */
-  whose: "your" | "their";
 };
 
 async function readFees(scope: Scope): Promise<FeeRow[]> {
@@ -74,10 +68,6 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
         number: true,
         discordUserId: true,
         kind: true,
-        emailSource: true,
-        emailCount: true,
-        wantsTarget: true,
-        wantsPkc: true,
         totalCents: true,
         status: true,
         claimedBy: true,
@@ -102,7 +92,16 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
         feePaidAt: true,
         buyerPaidAt: true,
         createdAt: true,
-        listing: { select: { sellerId: true, siteKey: true, name: true, setName: true, qty: true, deadline: true } },
+        listing: {
+          select: {
+            sellerId: true,
+            siteKey: true,
+            name: true,
+            setName: true,
+            qty: true,
+            deadline: true,
+          },
+        },
       },
     }),
   ]);
@@ -130,8 +129,10 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
       kind: "generation",
       id: r.id,
       href: `/dashboard/services/${r.id}`,
-      title: r.kind === "BANDAI" ? `Premium Bandai request #${r.number}` : `Account request #${r.number}`,
-      detail: requestSummary(r, scope.whose),
+      title:
+        r.kind === "BANDAI"
+          ? `Premium Bandai request #${r.number}`
+          : `Account request #${r.number}`,
       site: null,
       memberId: r.discordUserId,
       memberName: nameOf(r.discordUserId),
@@ -157,7 +158,6 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
       id: batchId,
       href: `/dashboard/marketplace/claims/${batchId}`,
       title: `${list.length > 1 ? `${list.length} wins of ` : ""}${listing.qty > 1 ? `${listing.qty} × ` : ""}${productTitle(listing)}`,
-      detail: `Marketplace · ${marketSiteLabel(listing.siteKey)}`,
       site: listing.siteKey,
       memberId: first.buyerId,
       memberName: nameOf(first.buyerId),
@@ -177,94 +177,35 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
 
 /** A member's own Generation and Marketplace fees, newest first. */
 export async function getMemberFees(discordUserId: string): Promise<FeeRow[]> {
-  return readFees({ memberId: discordUserId, whose: "your" });
+  return readFees({ memberId: discordUserId });
 }
 
 /** The PAS list's filter keys, read the same way: "claimed" is the ones marked sent. */
-export type FeeFilter = "claimed" | "unpaid" | "paid" | "all";
+export type FeeFilter = "claimed" | "unpaid" | "paid";
 
 const FILTER_STATUSES: Record<FeeFilter, FeeStatus[]> = {
   claimed: ["sent"],
   unpaid: ["unpaid", "sent"],
   paid: ["paid"],
-  all: ["unpaid", "sent", "paid"],
-};
-
-export type FeeTotals = {
-  /** Still owed, marked sent or not. */
-  owedCents: number;
-  owedCount: number;
-  /** Of those, the ones the buyer marked sent. */
-  sentCents: number;
-  sentCount: number;
-  paidCents: number;
-  paidCount: number;
-};
-
-/** Fees owed to someone, as a list shows them: the admin section's, or a seller's own. */
-export type FeeList = {
-  rows: FeeRow[];
-  /** How many match the filters, before the list's cap. */
-  matching: number;
-  /** Over everything in scope, whatever the filters: the PAS tiles work the same way. */
-  totals: FeeTotals;
-};
-
-/** Either list shows this many, newest first, and says when there are more. */
-export const FEE_LIST_LIMIT = 100;
-
-/** Midnight in Central at the start of a "YYYY-MM-DD" day, the zone every date on the site is in. */
-function centralDayStart(day: string): Date | null {
-  return fromZonedInput(`${day}T00:00`);
-}
-
-function nextDay(day: string): string {
-  const date = new Date(`${day}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
-}
-
-type ListQuery = {
-  filter: FeeFilter;
-  /** Any part of the owing member's name or Discord username. */
-  search?: string;
-  /** "YYYY-MM-DD", inclusive: the day it became owed, in Central. */
-  from?: string;
-  to?: string;
 };
 
 /**
- * The team's view: fees owed to `payeeId`, or everyone's for a full admin (undefined), with the
- * Charges page's own filters -- status, member, and dates (the day it became owed, in Central).
+ * The team's view, newest first: fees owed to `payeeId`, or everyone's for a full admin
+ * (undefined), with the Charges page's own filters.
  */
-export async function getAdminFees(query: ListQuery & { payeeId?: string }): Promise<FeeList> {
-  const all = await readFees({ payeeId: query.payeeId, whose: "their" });
-  // Totals over every row in scope, then the rows the filters keep, newest first, capped.
-  const totals: FeeTotals = { owedCents: 0, owedCount: 0, sentCents: 0, sentCount: 0, paidCents: 0, paidCount: 0 };
-  for (const row of all) {
-    if (row.status === "paid") {
-      totals.paidCents += row.totalCents;
-      totals.paidCount += 1;
-      continue;
-    }
-    totals.owedCents += row.owedCents;
-    totals.owedCount += 1;
-    if (row.status === "sent") {
-      totals.sentCents += row.owedCents;
-      totals.sentCount += 1;
-    }
-  }
-
+export async function getAdminFees(query: {
+  filter: FeeFilter;
+  payeeId?: string;
+  /** Any part of the owing member's name or Discord username. */
+  search?: string;
+}): Promise<FeeRow[]> {
   const statuses = FILTER_STATUSES[query.filter];
   const needle = query.search?.trim().toLowerCase();
-  const start = query.from ? centralDayStart(query.from) : null;
-  const end = query.to ? centralDayStart(nextDay(query.to)) : null;
-  const matching = all.filter(
+  return (await readFees({ payeeId: query.payeeId })).filter(
     (row) =>
       statuses.includes(row.status) &&
-      (!needle || row.memberName.toLowerCase().includes(needle) || row.memberUsername.toLowerCase().includes(needle)) &&
-      (!start || row.date >= start) &&
-      (!end || row.date < end),
+      (!needle ||
+        row.memberName.toLowerCase().includes(needle) ||
+        row.memberUsername.toLowerCase().includes(needle)),
   );
-  return { rows: matching.slice(0, FEE_LIST_LIMIT), matching: matching.length, totals };
 }

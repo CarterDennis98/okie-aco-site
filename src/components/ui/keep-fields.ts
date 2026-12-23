@@ -13,7 +13,7 @@ import { startTransition, type FormEvent } from "react";
  * balance.
  *
  * Nothing is cleared after a save either. A form that stays open then has to clear what it needs
- * to: see ImportProfiles and ConfirmPayment.
+ * to: see ImportProfiles.
  *
  * `action` stays on the form for a press that lands before the page has finished loading. Without
  * it, the browser would send the form itself, with every field in the address bar.

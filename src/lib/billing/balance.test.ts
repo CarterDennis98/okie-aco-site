@@ -30,7 +30,6 @@ function fee(id: string, over: Partial<FeeRow> = {}): FeeRow {
     id,
     href: `/dashboard/marketplace/claims/${id}`,
     title: "ETB",
-    detail: "",
     site: "pokemon-center",
     memberId: "1",
     memberName: "Member",

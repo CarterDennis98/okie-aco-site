@@ -1,6 +1,5 @@
 "use client";
 
-import { ExportPicker } from "@/components/vault/export-picker";
 import { rememberedPerSite } from "@/components/vault/remembered-choice";
 import { plural } from "@/lib/format";
 import {
@@ -8,7 +7,6 @@ import {
   exportHref,
   isSellerFormat,
   SELLER_FORMATS,
-  type SellerFormat,
 } from "@/lib/marketplace/claim-export";
 
 /**
@@ -17,6 +15,12 @@ import {
  *
  * REMEMBERED PER RETAILER, in this browser, and shared by both pages: a seller runs a retailer's
  * wins on the same bot every time. See remembered-choice.ts.
+ *
+ * Drawn as one outlined button with the select as a segment of it behind a divider. Each half
+ * rounds its own outer corners rather than the box clipping them with overflow-hidden, which
+ * also clipped the focus ring off both halves.
+ *
+ * Nothing here decides what may be exported: the route checks who is asking.
  */
 
 const { useChoice: useSellerFormat, save: saveSellerFormat } = rememberedPerSite(
@@ -24,10 +28,8 @@ const { useChoice: useSellerFormat, save: saveSellerFormat } = rememberedPerSite
   isSellerFormat,
 );
 
-const CHOICES = (Object.keys(SELLER_FORMATS) as SellerFormat[]).map((key) => ({
-  key,
-  label: SELLER_FORMATS[key],
-}));
+const HALF =
+  "inline-flex min-h-11 items-center rounded-l-control px-3 py-1.5 text-sm font-semibold text-[var(--color-fg)] sm:min-h-0";
 
 export function ClaimsExport({
   siteKey,
@@ -41,20 +43,41 @@ export function ClaimsExport({
   profiles: number;
 }) {
   const format = useSellerFormat(siteKey, DEFAULT_SELLER_FORMAT);
+  const label =
+    profiles > 0 ? `Export ${profiles} ${plural(profiles, "profile")}` : "Export profiles";
   return (
-    <ExportPicker
-      href={batchIds.length > 0 ? exportHref(batchIds, format) : null}
-      label={profiles > 0 ? `Export ${profiles} ${plural(profiles, "profile")}` : "Export profiles"}
-      choice={format}
-      choices={CHOICES}
-      onChoose={(next) => {
-        if (isSellerFormat(next)) saveSellerFormat(siteKey, next);
-      }}
-      selectLabel="Export profiles: which bot they're for"
-      title="Which bot loads the file. Remembered for this retailer, in this browser."
-      compact
-      // A refusal here is worth reading: whose card couldn't be opened, or that it's all ordered.
-      download={false}
-    />
+    <span className="inline-flex items-stretch rounded-control border border-[var(--color-edge-strong)]">
+      {batchIds.length === 0 ? (
+        <button type="button" disabled className={`${HALF} cursor-not-allowed opacity-60`}>
+          {label}
+        </button>
+      ) : (
+        <a
+          // A file, not another page. With no `download` on it, because a refusal is worth
+          // reading (whose card couldn't be opened, or that it's all ordered) and the browser
+          // would show one as a failed download. The file downloads by its own header.
+          href={exportHref(batchIds, format)}
+          className={`${HALF} transition-colors hover:bg-[var(--color-elevated)] hover:text-white`}
+        >
+          {label}
+        </a>
+      )}
+      {/* A field, so 16px on a phone like every other (FIELD). */}
+      <select
+        aria-label="Bot"
+        value={format}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          if (isSellerFormat(next)) saveSellerFormat(siteKey, next);
+        }}
+        className="rounded-r-control border-l border-[var(--color-edge-strong)] bg-[var(--color-ink)] px-2 text-base font-medium text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)] focus:text-[var(--color-fg)] sm:text-sm"
+      >
+        {Object.entries(SELLER_FORMATS).map(([key, name]) => (
+          <option key={key} value={key}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }

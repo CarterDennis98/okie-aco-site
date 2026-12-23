@@ -40,6 +40,14 @@ export function listNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+/**
+ * "Target 12/18/2026": a drop as it's shown. Its stored name, which Discord's messages use too,
+ * has a dot in the middle.
+ */
+export function dropName(label: string): string {
+  return label.replace(" · ", " ");
+}
+
 /** Thousands separators, for the headline counters. */
 export function count(n: number): string {
   return n.toLocaleString("en-US");

@@ -20,7 +20,9 @@ async function cleanup() {
   await prisma.discordMember.deleteMany({ where: { discordUserId: { in: IDS } } });
 }
 
-function request(patch: Partial<Prisma.GenRequestUncheckedCreateInput> = {}): Prisma.GenRequestUncheckedCreateInput {
+function request(
+  patch: Partial<Prisma.GenRequestUncheckedCreateInput> = {},
+): Prisma.GenRequestUncheckedCreateInput {
   return {
     discordUserId: MEMBER,
     emailSource: "HME",
@@ -59,9 +61,15 @@ describe.skipIf(!canRun)("Generation fees on the Charges lists", () => {
       prisma.genRequest.create({ data: request() }),
       prisma.genRequest.create({ data: request({ status: "CLAIMED", ...taken }) }),
       prisma.genRequest.create({ data: request({ status: "PAID", ...taken, paidAt: now }) }),
-      prisma.genRequest.create({ data: request({ status: "COMPLETED", ...taken, paidAt: now, completedAt: now }) }),
-      prisma.genRequest.create({ data: request({ status: "CANCELLED", ...taken, cancelledAt: now }) }),
-      prisma.genRequest.create({ data: request({ status: "CLAIMED", ...taken, totalCents: 0, discountCents: 1500 }) }),
+      prisma.genRequest.create({
+        data: request({ status: "COMPLETED", ...taken, paidAt: now, completedAt: now }),
+      }),
+      prisma.genRequest.create({
+        data: request({ status: "CANCELLED", ...taken, cancelledAt: now }),
+      }),
+      prisma.genRequest.create({
+        data: request({ status: "CLAIMED", ...taken, totalCents: 0, discountCents: 1500 }),
+      }),
     ]);
 
     const fees = new Map((await getMemberFees(MEMBER)).map((fee) => [fee.id, fee]));
@@ -72,7 +80,6 @@ describe.skipIf(!canRun)("Generation fees on the Charges lists", () => {
     expect(fees.get(claimed.id)).toMatchObject({
       kind: "generation",
       title: `Account request #${claimed.number}`,
-      detail: "10 iCloud HMEs with Target accounts",
       href: `/dashboard/services/${claimed.id}`,
       memberName: "Fee Member",
       payeeId: STAFF,
@@ -87,17 +94,12 @@ describe.skipIf(!canRun)("Generation fees on the Charges lists", () => {
 
     // The staffer's section: theirs, with the Charges page's filters.
     const owed = await getAdminFees({ payeeId: STAFF, filter: "unpaid" });
-    expect(owed.rows.map((fee) => fee.id)).toEqual([claimed.id]);
-    expect(owed.rows[0].detail).toBe("10 iCloud HMEs with Target accounts");
-    expect(owed.totals).toMatchObject({ owedCents: 1500, owedCount: 1, sentCount: 0, paidCents: 3000, paidCount: 2 });
+    expect(owed.map((fee) => fee.id)).toEqual([claimed.id]);
     // Nothing on a generation request is ever "sent": only a Marketplace buyer can say that.
-    expect((await getAdminFees({ payeeId: STAFF, filter: "claimed" })).rows).toEqual([]);
-    expect((await getAdminFees({ payeeId: STAFF, filter: "all", search: "fee mem" })).matching).toBe(3);
-    expect((await getAdminFees({ payeeId: STAFF, filter: "all", search: "feespec-member" })).matching).toBe(3);
-    expect((await getAdminFees({ payeeId: STAFF, filter: "all", search: "somebody else" })).rows).toEqual([]);
-    // Dates are whole days in Central: none of these were claimed the day after tomorrow.
-    const later = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
-    expect((await getAdminFees({ payeeId: STAFF, filter: "all", from: later })).rows).toEqual([]);
-    expect((await getAdminFees({ payeeId: STAFF, filter: "all", to: later })).matching).toBe(3);
+    expect(await getAdminFees({ payeeId: STAFF, filter: "claimed" })).toEqual([]);
+    const settled = (search: string) => getAdminFees({ payeeId: STAFF, filter: "paid", search });
+    expect(await settled("fee mem")).toHaveLength(2);
+    expect(await settled("feespec-member")).toHaveLength(2);
+    expect(await settled("somebody else")).toEqual([]);
   });
 });

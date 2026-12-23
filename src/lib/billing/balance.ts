@@ -1,6 +1,7 @@
 import type { FeeRow } from "@/db/queries/fees";
 import type { MemberChargeSummary } from "@/db/queries/member";
 import { otherPayee, payHint } from "@/lib/billing/payees";
+import { dropName } from "@/lib/format";
 import { money } from "@/lib/money";
 
 /**
@@ -117,7 +118,7 @@ export function chargeRows(
     ...charges.map((charge) => ({
       key: charge.id,
       href: `/dashboard/charges/${charge.id}`,
-      title: charge.dropLabel,
+      title: dropName(charge.dropLabel),
       site: charge.site,
       date: charge.windowStart,
       status: chargeStatus(charge),

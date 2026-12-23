@@ -157,6 +157,29 @@ export function PanelBody({ children }: { children: ReactNode }) {
   );
 }
 
+/** A panel with nothing to save, and one thing that can be undone, after asking. */
+export function PanelUndo({ children, ...undo }: Remove & { children: ReactNode }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <PanelBody>{children}</PanelBody>
+      {asking ? (
+        <Removing {...undo} className={FOOTER} onKeep={() => setAsking(false)} />
+      ) : (
+        <div className={FOOTER}>
+          <button
+            type="button"
+            onClick={() => setAsking(true)}
+            className={`${BUTTON_OUTLINE} ${TALL}`}
+          >
+            {undo.label}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 type Result = { ok: true } | { ok: false; error: string };
 type Remove = {
   label: string;

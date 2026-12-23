@@ -7,6 +7,7 @@ import { SiteLogo } from "@/components/site-logo";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import { LIST_ROW, LIST_ROW_OFF, SECTION_TITLE } from "@/components/ui/styles";
+import { Tick } from "@/components/ui/tick";
 import { MAX_EXPORT_CLAIMS } from "@/lib/marketplace/claim-export";
 import { isDue } from "@/lib/marketplace/deadline";
 import type { OpenClaim } from "@/lib/marketplace/open-claims";
@@ -121,23 +122,16 @@ function SiteClaims({
       <div
         className={`flex h-11 items-center gap-x-3 text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
       >
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 has-disabled:cursor-not-allowed">
-          <input
-            type="checkbox"
-            aria-label="Select all"
-            disabled={exportable.length === 0}
-            checked={allTicked}
-            ref={(box) => {
-              if (box) box.indeterminate = ticked.length > 0 && !allTicked;
-            }}
-            onChange={(event) => {
-              const on = event.currentTarget.checked;
-              setPicked(Object.fromEntries(exportable.map((claim) => [claim.batchId, on])));
-            }}
-            className="size-4 accent-[var(--color-brand)]"
-          />
-          <span className="lg:hidden">Select all</span>
-        </label>
+        <Tick
+          label="Select all"
+          disabled={exportable.length === 0}
+          checked={allTicked}
+          some={ticked.length > 0 && !allTicked}
+          onChange={(on) =>
+            setPicked(Object.fromEntries(exportable.map((claim) => [claim.batchId, on])))
+          }
+        />
+        <span className="lg:hidden">Select all</span>
         <span className="hidden lg:block">Buyer</span>
         <span className="hidden lg:block">Product</span>
         <span className="hidden text-right lg:block">Wins</span>
@@ -204,17 +198,12 @@ function Row({
       className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-[4.75rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
     >
       {onTick ? (
-        // Its own 44px above the row's link, so ticking never opens the claim.
-        <label className="relative z-10 -m-3.5 flex size-11 shrink-0 cursor-pointer items-center justify-center has-disabled:cursor-not-allowed">
-          <input
-            type="checkbox"
-            aria-label={`Export ${claim.buyerName}: ${claim.product}`}
-            disabled={profiles === 0}
-            checked={ticked}
-            onChange={(event) => onTick(event.currentTarget.checked)}
-            className="size-4 accent-[var(--color-brand)] disabled:opacity-40"
-          />
-        </label>
+        <Tick
+          label={`Export ${claim.buyerName}: ${claim.product}`}
+          disabled={profiles === 0}
+          checked={ticked}
+          onChange={onTick}
+        />
       ) : (
         <span className="hidden lg:block" />
       )}
