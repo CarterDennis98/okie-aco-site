@@ -27,6 +27,8 @@ export type ProgressChange = {
   /** When it happened: now for the seller's click, the email's date for one read from mail. */
   at: Date;
   orderNumber?: string | null;
+  /** What the order came to, tax and shipping included. */
+  orderTotalCents?: number | null;
   carrier?: string | null;
   trackingNumber?: string | null;
   trackingUrl?: string | null;
@@ -40,6 +42,7 @@ export type ProgressOutcome =
 type Locked = {
   status: string;
   order_number: string | null;
+  order_total_cents: number | null;
   carrier: string | null;
   tracking_number: string | null;
   tracking_url: string | null;
@@ -55,7 +58,7 @@ export async function progressClaim(
   change: ProgressChange,
 ): Promise<ProgressOutcome> {
   const [row] = await tx.$queryRaw<Locked[]>`
-    SELECT status, order_number, carrier, tracking_number, tracking_url,
+    SELECT status, order_number, order_total_cents, carrier, tracking_number, tracking_url,
            ordered_at, shipped_at, delivered_at, card_erased_at
     FROM market_claims WHERE id = ${claimId}
     FOR UPDATE`;
@@ -76,6 +79,9 @@ export async function progressClaim(
   const trackingNumber = fill(row.tracking_number, change.trackingNumber);
   const trackingUrl = fill(row.tracking_url, change.trackingUrl);
   if (orderNumber) data.orderNumber = orderNumber;
+  if (change.orderTotalCents && (change.overwrite || row.order_total_cents === null)) {
+    data.orderTotalCents = change.orderTotalCents;
+  }
   if (carrier) data.carrier = carrier;
   if (trackingNumber) data.trackingNumber = trackingNumber;
   if (trackingUrl) data.trackingUrl = trackingUrl;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   arrival,
   claimSummary,
+  ordersTotal,
   retailPrice,
   sourceName,
   winsLine,
@@ -51,6 +52,25 @@ describe("wins claimed together", () => {
       owedCents: 3500,
       feeCents: 7000,
     });
+  });
+});
+
+describe("what the orders came to together", () => {
+  const order = (orderTotalCents: number | null, status: Win["status"] = "ORDERED") => ({
+    status,
+    orderTotalCents,
+  });
+
+  it("adds up every order, cancelled ones aside", () => {
+    expect(ordersTotal([order(10523), order(5262, "DELIVERED"), order(9999, "CANCELLED")])).toBe(
+      15785,
+    );
+  });
+
+  it("says nothing for one order, or until each one's total is known", () => {
+    expect(ordersTotal([order(10523)])).toBeNull();
+    expect(ordersTotal([order(10523), order(5262, "CANCELLED")])).toBeNull();
+    expect(ordersTotal([order(10523), order(null, "CLAIMED")])).toBeNull();
   });
 });
 

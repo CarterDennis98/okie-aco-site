@@ -9,6 +9,7 @@ import {
   CheckoutFields,
   useCheckoutPicker,
 } from "@/components/marketplace/checkout-picker";
+import { priceText } from "@/components/products/product-form";
 import { Field, SelectField } from "@/components/ui/field";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import { BUTTON_OUTLINE_SM, BUTTON_PRIMARY, BUTTON_QUIET } from "@/components/ui/styles";
@@ -114,6 +115,7 @@ export function UpdateOrder({
     id: string;
     status: ClaimStatus;
     orderNumber: string | null;
+    orderTotalCents: number | null;
     carrier: string | null;
     trackingNumber: string | null;
     feePaidAt: Date | null;
@@ -123,9 +125,11 @@ export function UpdateOrder({
   const router = useRouter();
   const [open, setOpen] = useState<"update" | "cancel" | null>(null);
   const [message, setMessage] = useState<Message>(null);
-  // A step it's already at can be saved again, to correct a number.
+  // Opens on the step it's at, which can be saved again to add or correct a number: there's no
+  // going back from the next one.
   const at = STEPS.indexOf(claim.status as Step);
-  const [status, setStatus] = useState<Step>(STEPS[Math.min(at + 1, STEPS.length - 1)]);
+  const current = STEPS[Math.max(at, 0)];
+  const [status, setStatus] = useState<Step>(current);
 
   if (claim.status === "CANCELLED" || claim.status === "DELIVERED") {
     return <MessageLine message={message} />;
@@ -144,7 +148,7 @@ export function UpdateOrder({
       <button
         type="button"
         onClick={() => {
-          setStatus(STEPS[Math.min(at + 1, STEPS.length - 1)]);
+          setStatus(current);
           setOpen("update");
         }}
         className={tool}
@@ -167,6 +171,7 @@ export function UpdateOrder({
                   claimId: claim.id,
                   status,
                   orderNumber: text(form, "orderNumber"),
+                  orderTotal: text(form, "orderTotal"),
                   carrier: text(form, "carrier"),
                   trackingNumber: text(form, "trackingNumber"),
                 }).catch(() => OFFLINE)
@@ -192,6 +197,13 @@ export function UpdateOrder({
                   label="Order number (optional)"
                   defaultValue={claim.orderNumber ?? ""}
                   maxLength={60}
+                />
+                <Field
+                  name="orderTotal"
+                  label="Order total with tax and shipping (optional)"
+                  inputMode="decimal"
+                  defaultValue={priceText(claim.orderTotalCents)}
+                  maxLength={20}
                 />
                 {status !== "ORDERED" && (
                   <div className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3">

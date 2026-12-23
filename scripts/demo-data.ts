@@ -516,6 +516,7 @@ type ClaimDef = {
   /** A released claim's listing goes back on the market. */
   relist?: boolean;
   orderNumber?: string;
+  orderTotal?: number;
   carrier?: string;
   tracking?: string;
   trackingUrl?: string;
@@ -665,6 +666,7 @@ async function seedMarketplace(you: string) {
         cardErasedAt: cardKept ? null : atOrNull(erased),
         status: def.status,
         orderNumber: def.orderNumber ?? null,
+        orderTotalCents: def.orderTotal ?? null,
         orderedAt: atOrNull(def.ordered),
         shippedAt: atOrNull(def.shipped),
         deliveredAt: atOrNull(def.delivered),
@@ -707,6 +709,7 @@ async function seedMarketplace(you: string) {
     status: "ORDERED",
     ordered: -6 * DAY + 3 * HOUR,
     orderNumber: "102003900000123",
+    orderTotal: 10823,
     preorder: true,
     estimate: `Releases ${dayLabel(15 * DAY)}`,
     lastChecked: -40 * MIN,
@@ -735,6 +738,7 @@ async function seedMarketplace(you: string) {
     ordered: -4 * DAY + 3 * HOUR,
     shipped: -6 * HOUR,
     orderNumber: "102003900000456",
+    orderTotal: 17318,
     carrier: "UPS",
     tracking: "1Z999AA10123456784",
     trackingUrl: "https://www.ups.com/track?loc=en_US&tracknum=1Z999AA10123456784",
@@ -761,6 +765,7 @@ async function seedMarketplace(you: string) {
     shipped: -3 * DAY,
     delivered: -DAY,
     orderNumber: "P0040000123",
+    orderTotal: 17615,
     carrier: "FedEx",
     tracking: "770000000456",
     lastChecked: -40 * MIN,

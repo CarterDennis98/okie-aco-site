@@ -36,6 +36,7 @@ describe("readOrderEmail: Target", () => {
       tracking: [],
       preorder: false,
       estimate: "Arrives Tue, Dec 8",
+      totalCents: 10523,
       messageId: "<order-1@oe.target.com>",
       recipients: ["win1@icloud.com", "seller@gmail.com"],
     });
@@ -120,6 +121,25 @@ describe("readOrderEmail: Pokémon Center", () => {
     expect(delivered).toMatchObject({ siteKey: "pokemon-center", kind: "delivered", orderNumbers: [PKC_ORDER] });
     expect(delivered?.haystack).toContain("1 main st");
     expect(read(pokemonCenterCancelled({ order: PKC_ORDER }))).toMatchObject({ kind: "cancelled", orderNumbers: [PKC_ORDER] });
+  });
+});
+
+describe("readOrderEmail: what an order came to", () => {
+  const total = (html: string) =>
+    read(retailerEmail({ subject: `Thanks for shopping with us! Here's your order #:${ORDER}.`, html }))?.totalCents;
+
+  it("takes the confirmation's order total, never a subtotal", () => {
+    expect(read(pokemonCenterPlaced({ order: PKC_ORDER }))?.totalCents).toBe(17615);
+    expect(total("<p>Subtotal (2 items)</p><p>$1,099.98</p><p>Order total:</p><p>$1,187.42</p>")).toBe(118742);
+    expect(total("<p>Order Subtotal: $14.99</p>")).toBeNull();
+    expect(total("<p>Order total</p><p>See order details</p>")).toBeNull();
+    expect(total("<p>Order total $0.00</p>")).toBeNull();
+  });
+
+  it("takes none from the emails after it, whose amounts can be for part of an order", () => {
+    expect(read(targetShipping({ order: ORDER, tracking: "770000000001" }))?.totalCents).toBeNull();
+    expect(read(targetPaymentSoon({ order: ORDER }))?.totalCents).toBeNull();
+    expect(read(pokemonCenterShipped({ order: PKC_ORDER, tracking: "770000000005" }))?.totalCents).toBeNull();
   });
 });
 

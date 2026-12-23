@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { carrierOf, guessCarrier } from "@/lib/marketplace/carriers";
 import type { TRACKED_SITES } from "@/lib/marketplace/listing-input";
 import type { ParsedMail } from "@/lib/marketplace/mime";
+import { parseCents } from "@/lib/money";
 import { matchesMailHost } from "@/lib/vault/email-providers";
 
 /**
- * What a retailer's email says about an order: which order, how far along it is, and when it's
- * due.
+ * What a retailer's email says about an order: which order, how far along it is, when it's due,
+ * and what it came to.
  *
  * Built on the real thing (December 2026): Target's order placed, about to ship, delivered,
  * delayed and cancelled emails and its three preorder ones, and Pokémon Center's placed, on its
@@ -55,6 +56,8 @@ export type OrderEmail = {
   preorder: boolean;
   /** When it's due, as the email has it: "Arrives Thu, Nov 12", "Releases Fri, Dec 11". */
   estimate: string | null;
+  /** What the order came to, tax and shipping included. Only its confirmation says. */
+  totalCents: number | null;
   recipients: string[];
   /** Subject and body, lowercased with whitespace collapsed: what a shipping address is looked for in. */
   haystack: string;
@@ -274,6 +277,16 @@ function estimateIn(words: string): string | null {
   return null;
 }
 
+/**
+ * The "Order total" on a confirmation: Target's "Order total $105.23", Pokémon Center's "Order
+ * Total $176.15". Never a subtotal, and never the payment in a shipping email, which can be for
+ * part of an order.
+ */
+function totalIn(words: string): number | null {
+  const found = /\border\s+total\s*:?\s*\$\s*(\d[\d,]{0,8}\.\d{2})(?!\d)/i.exec(words);
+  return (found && parseCents(found[1])) || null;
+}
+
 const TRACKING_KEYS = /^(?:tracknum|tlabels|trknbr|tracknumbers?|tracking[_-]?(?:numbers?|id)?|inquirynumber\d?|number|tn)$/i;
 
 const CARRIER_HOSTS: [string, string][] = [
@@ -392,6 +405,7 @@ export function readOrderEmail(mail: ParsedMail, receivedAt?: Date): OrderEmail 
     tracking,
     preorder: preorderIn(siteKey, kind, words),
     estimate: NO_ESTIMATE.has(kind) ? null : estimateIn(words),
+    totalCents: kind === "ordered" ? totalIn(words) : null,
     recipients: mail.recipients,
     haystack: words.toLowerCase().replace(/\s+/g, " "),
   };

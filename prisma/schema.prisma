@@ -1859,6 +1859,9 @@ model MarketClaim {
 
   status         ClaimStatus @default(CLAIMED)
   orderNumber    String?     @map("order_number")
+  // What the retailer charges the buyer's card for the whole order, tax and shipping included:
+  // the "Order total" on its confirmation email, or what the seller typed. Null until known.
+  orderTotalCents Int?       @map("order_total_cents")
   orderedAt      DateTime?   @map("ordered_at") @db.Timestamptz(3)
   shippedAt      DateTime?   @map("shipped_at") @db.Timestamptz(3)
   deliveredAt    DateTime?   @map("delivered_at") @db.Timestamptz(3)

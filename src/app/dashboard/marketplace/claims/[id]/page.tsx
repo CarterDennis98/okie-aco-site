@@ -42,6 +42,7 @@ import {
   arrival,
   claimSummary,
   ORDER_WORDS,
+  ordersTotal,
   retailPrice,
   sourceName,
   winsLine,
@@ -116,6 +117,7 @@ export default async function ClaimPage({
   const now = new Date();
   const { listing } = batch.claims[0];
   const { fee, feeCents, wins } = claimSummary(batch.claims);
+  const total = isBuyer ? ordersTotal(batch.claims) : null;
   // Not ordered yet; and of those, the ones whose card the seller still holds. A card erased
   // after 14 days unordered can be picked again.
   const pending = batch.claims.filter((c) => c.status === "CLAIMED");
@@ -252,6 +254,14 @@ export default async function ClaimPage({
                 batch={batch}
               />
             ))}
+            {total !== null && (
+              <li
+                className={`flex gap-x-10 py-4 text-sm font-semibold text-white ${LIST_PAD} ${LIST_LINE}`}
+              >
+                <span className="sm:w-12">Total</span>
+                <span className="tabular-nums">{money(total)}</span>
+              </li>
+            )}
           </ul>
         </section>
 
@@ -350,6 +360,10 @@ function Order({ claim, win, batch }: { claim: ClaimRow; win: string | null; bat
                 {claim.cardLabel})
               </>
             ) : null,
+          "Order total":
+            isBuyer && claim.status !== "CANCELLED" && claim.orderTotalCents !== null
+              ? money(claim.orderTotalCents)
+              : null,
           "Why it was cancelled": claim.cancelReason,
           Note: claim.checkNote,
         }}

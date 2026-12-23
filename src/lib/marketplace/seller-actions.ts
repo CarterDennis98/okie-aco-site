@@ -13,6 +13,7 @@ import { MIN_DEADLINE_LEAD_MS, parseListingInput, parseListingTerms } from "@/li
 import { announceListing, listingFieldsInput } from "@/lib/marketplace/listing-post";
 import { progressClaim } from "@/lib/marketplace/progress";
 import { claimCancelledDm, orderedDm } from "@/lib/marketplace/messages";
+import { money, parseCents } from "@/lib/money";
 import { fromZonedInput } from "@/lib/raffles/time";
 import { hasConfirmedPaymentInfo, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
 import { openCard } from "@/lib/vault/card-secrets";
@@ -234,11 +235,15 @@ export async function markFeesPaid(raw: unknown): Promise<SellerResult> {
   return { ok: true };
 }
 
+/** Past any one order: a total over it is a slip of the decimal point. */
+const MAX_ORDER_CENTS = 10_000_000;
+
 const progressInput = z
   .object({
     claimId: z.uuid(),
     status: z.enum(["ORDERED", "SHIPPED", "DELIVERED"]),
     orderNumber: z.string().max(60).default(""),
+    orderTotal: z.string().max(20).default(""),
     carrier: z.string().max(40).default(""),
     trackingNumber: z.string().max(60).default(""),
   })
@@ -258,12 +263,22 @@ export async function updateClaimProgress(raw: unknown): Promise<SellerResult> {
   const orderNumber = clean(parsed.data.orderNumber);
   const carrier = clean(parsed.data.carrier);
   const trackingNumber = clean(parsed.data.trackingNumber);
+  const typedTotal = clean(parsed.data.orderTotal);
+  const orderTotalCents = typedTotal && parseCents(typedTotal);
+  if (typedTotal && !(orderTotalCents && orderTotalCents <= MAX_ORDER_CENTS)) {
+    return { ok: false, error: "That order total isn’t an amount." };
+  }
 
   const [claim] = await ownClaims(viewer.discordUserId, [claimId]);
   if (!claim) return { ok: false, error: "That claim isn't on one of your listings." };
 
   const now = new Date();
-  const detail = [orderNumber && `order ${orderNumber}`, carrier, trackingNumber && `tracking ${trackingNumber}`]
+  const detail = [
+    orderNumber && `order ${orderNumber}`,
+    orderTotalCents && `order total ${money(orderTotalCents)}`,
+    carrier,
+    trackingNumber && `tracking ${trackingNumber}`,
+  ]
     .filter(Boolean)
     .join(" · ");
   const moved = await prisma.$transaction(async (tx) => {
@@ -271,13 +286,21 @@ export async function updateClaimProgress(raw: unknown): Promise<SellerResult> {
       to: status,
       at: now,
       orderNumber,
+      orderTotalCents: orderTotalCents || null,
       carrier,
       trackingNumber,
       overwrite: true,
     });
     if (outcome.ok) {
       await tx.marketClaimEvent.create({
-        data: { claimId, at: now, kind: status.toLowerCase(), detail: detail || null, source: "seller" },
+        data: {
+          claimId,
+          at: now,
+          // Saved on the step it was already at, it's a correction, not a second "Shipped".
+          kind: outcome.from === outcome.to ? "status" : status.toLowerCase(),
+          detail: detail || null,
+          source: "seller",
+        },
       });
     }
     return outcome;

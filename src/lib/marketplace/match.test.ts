@@ -37,6 +37,7 @@ function email(over: Partial<OrderEmail> = {}): OrderEmail {
     preorder: false,
     estimate: null,
     recipients: [],
+    totalCents: null,
     haystack: "order #912000000000001 shipping to bea buyer 1 main st tulsa, ok 74103",
     ...over,
   };

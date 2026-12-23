@@ -70,7 +70,7 @@ export const metadata: Metadata = {
  */
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy" lastUpdated="22 December 2026">
+    <LegalPage title="Privacy" lastUpdated="23 December 2026">
       <p>
         Okie ACO is a small, Oklahoma-run Discord community. This page describes exactly what the
         website and the Discord bot store about you, how it is protected, and what they deliberately
@@ -276,8 +276,8 @@ export default function PrivacyPage() {
         To tell which claim an email is
         about, it compares it with the claim&rsquo;s order and tracking numbers, the winning account,
         and the ship-to last name, house number, and ZIP code. From each email it keeps the order
-        number, carrier, tracking number and link, the subject line, the date, how far the order has
-        got, when it&rsquo;s due (&ldquo;Arrives Thu, Nov 12&rdquo;), and whether Target called it a
+        number, what the order came to, carrier, tracking number and link, the subject line, the
+        date, how far the order has got, when it&rsquo;s due (&ldquo;Arrives Thu, Nov 12&rdquo;), and whether Target called it a
         preorder — never the email itself. To pick up where it left off, it also keeps how far into
         each mailbox&rsquo;s inbox and spam folder it has read. That history is visible to you, the
         seller, and Okie admins.

@@ -303,6 +303,7 @@ const CLAIM_SELECT = {
   buyerPaidAt: true,
   status: true,
   orderNumber: true,
+  orderTotalCents: true,
   orderedAt: true,
   shippedAt: true,
   deliveredAt: true,
@@ -353,6 +354,8 @@ export type ClaimRow = {
   buyerPaidAt: Date | null;
   status: ClaimStatus;
   orderNumber: string | null;
+  /** What the order came to, tax and shipping included. Null until known. */
+  orderTotalCents: number | null;
   orderedAt: Date | null;
   shippedAt: Date | null;
   deliveredAt: Date | null;
@@ -399,6 +402,7 @@ type RawClaim = {
   buyerPaidAt: Date | null;
   status: ClaimStatus;
   orderNumber: string | null;
+  orderTotalCents: number | null;
   orderedAt: Date | null;
   shippedAt: Date | null;
   deliveredAt: Date | null;

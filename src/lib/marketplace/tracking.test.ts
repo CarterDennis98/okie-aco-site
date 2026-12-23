@@ -224,7 +224,8 @@ describe.skipIf(!canRun)("order tracking", () => {
       },
     });
     claims.first = await listingAndClaim("w1@icloud.com");
-    claims.second = await listingAndClaim("w2@icloud.com");
+    // Its total typed in by the seller, before the email that has one is read.
+    claims.second = await listingAndClaim("w2@icloud.com", { orderTotalCents: 9000 });
   });
 
   beforeEach(() => {
@@ -255,6 +256,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(first).toMatchObject({
       status: "SHIPPED",
       orderNumber: "102003900000101",
+      orderTotalCents: 10523,
       carrier: "FedEx",
       trackingNumber: "770000000101",
       preorder: false,
@@ -266,7 +268,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(first.orderedAt!.getTime()).toBeLessThan(first.shippedAt!.getTime());
     expect(first.lastCheckedAt).not.toBeNull();
     const second = await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.second } });
-    expect(second).toMatchObject({ status: "ORDERED", orderNumber: "102003900000102", cardNumberEnc: null });
+    expect(second).toMatchObject({ status: "ORDERED", orderNumber: "102003900000102", orderTotalCents: 9000, cardNumberEnc: null });
 
     const events = await prisma.marketClaimEvent.findMany({ where: { claimId: claims.first }, orderBy: { at: "asc" } });
     expect(events.map((e) => [e.kind, e.source, e.emailMessageId])).toEqual([
@@ -386,6 +388,7 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: claims.pokemon } })).toMatchObject({
       status: "DELIVERED",
       orderNumber: "P0040000201",
+      orderTotalCents: 17615,
       carrier: "FedEx",
       trackingNumber: "770000000201",
       preorder: false,

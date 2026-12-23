@@ -55,6 +55,24 @@ export function claimSummary(wins: readonly Win[]) {
 }
 
 /**
+ * What the retailer charges for every order together, tax and shipping included. Null for a
+ * single order, whose own total says it, and until each one's total is known: a sum of some of
+ * them would read as all.
+ */
+export function ordersTotal(
+  wins: readonly { status: ClaimStatus; orderTotalCents: number | null }[],
+): number | null {
+  const live = wins.filter((win) => win.status !== "CANCELLED");
+  if (live.length < 2) return null;
+  let total = 0;
+  for (const win of live) {
+    if (win.orderTotalCents === null) return null;
+    total += win.orderTotalCents;
+  }
+  return total;
+}
+
+/**
  * How many wins, and what each one buys: "2 wins", "2 wins, 2 units each", "2 units". Empty for
  * one win of one unit, which goes without saying.
  */

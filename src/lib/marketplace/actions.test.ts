@@ -830,12 +830,21 @@ describe.skipIf(!canRun)("the Marketplace", () => {
     });
 
     expect(
-      await updateClaimProgress({ claimId: first.id, status: "ORDERED", orderNumber: "912000123" }),
+      await updateClaimProgress({ claimId: first.id, status: "ORDERED", orderTotal: "about 100" }),
+    ).toEqual({ ok: false, error: "That order total isn’t an amount." });
+    expect(
+      await updateClaimProgress({
+        claimId: first.id,
+        status: "ORDERED",
+        orderNumber: "912000123",
+        orderTotal: "$1,105.23",
+      }),
     ).toMatchObject({ ok: true });
     const ordered = await prisma.marketClaim.findUniqueOrThrow({ where: { id: first.id } });
     expect(ordered).toMatchObject({
       status: "ORDERED",
       orderNumber: "912000123",
+      orderTotalCents: 110523,
       cardNumberEnc: null,
       cardCvvEnc: null,
     });
@@ -855,9 +864,37 @@ describe.skipIf(!canRun)("the Marketplace", () => {
         trackingNumber: "1Z999AA10123456784",
       }),
     ).toMatchObject({ ok: true });
+    // A total left blank stays; the buyer reads it on their claim.
+    expect(
+      (await getClaimBatchFor(claimBatchId, { discordUserId: BUYER, isAdmin: false }))?.claims,
+    ).toContainEqual(expect.objectContaining({ id: first.id, orderTotalCents: 110523 }));
     expect(await updateClaimProgress({ claimId: first.id, status: "ORDERED" })).toMatchObject({
       ok: false,
     });
+    // Saved again on the step it's at, a total is an update, not a second "Shipped".
+    expect(
+      await updateClaimProgress({ claimId: first.id, status: "SHIPPED", orderTotal: "98.76" }),
+    ).toMatchObject({ ok: true });
+    expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({
+      status: "SHIPPED",
+      orderTotalCents: 9876,
+      trackingNumber: "1Z999AA10123456784",
+    });
+    expect(
+      await prisma.marketClaimEvent.findMany({
+        where: {
+          claimId: first.id,
+          source: "seller",
+          kind: { in: ["ordered", "shipped", "status"] },
+        },
+        orderBy: { at: "asc" },
+        select: { kind: true, detail: true },
+      }),
+    ).toEqual([
+      { kind: "ordered", detail: "order 912000123 · order total $1105.23" },
+      { kind: "shipped", detail: "UPS · tracking 1Z999AA10123456784" },
+      { kind: "status", detail: "order total $98.76" },
+    ]);
 
     const cancelled = await cancelClaim({
       claimId: second.id,
@@ -887,6 +924,7 @@ describe.skipIf(!canRun)("the Marketplace", () => {
       "fee_paid",
       "ordered",
       "shipped",
+      "status",
     ]);
   });
 

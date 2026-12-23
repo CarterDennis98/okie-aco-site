@@ -52,9 +52,10 @@ import { decrypt } from "@/lib/vault/crypto";
  * Claims on a retailer whose order emails aren't read (Premium Bandai: TRACKED_SITES) are left
  * out altogether: their sellers update them by hand.
  *
- * What it keeps from an email: the order number, carrier, tracking number and link, the step,
- * whether Target called it a preorder and when it's due, the date, and the subject line in the
- * history. Nothing else is stored, and the reader never asks the server for any other mail.
+ * What it keeps from an email: the order number, what the order came to, carrier, tracking
+ * number and link, the step, whether Target called it a preorder and when it's due, the date,
+ * and the subject line in the history. Nothing else is stored, and the reader never asks the
+ * server for any other mail.
  *
  * The buyer hears about it in one DM per claim batch and step, and the same way about a delay,
  * a new release date, or a preorder's card about to be charged. A cancellation the retailer
@@ -488,6 +489,7 @@ export async function checkSellerMail(
         to: step,
         at: email.at,
         orderNumber,
+        orderTotalCents: email.totalCents,
         carrier: tracking?.carrier ?? null,
         trackingNumber: tracking?.number ?? null,
         trackingUrl: tracking?.url ?? null,
