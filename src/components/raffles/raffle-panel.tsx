@@ -76,6 +76,7 @@ export function RafflePanel({
   return (
     <SidePanel
       title={raffle.name}
+      over={raffle.setName ?? undefined}
       lead={<ProductImage src={raffle.imageUrl} size="size-12" />}
       onClose={onClose}
     >

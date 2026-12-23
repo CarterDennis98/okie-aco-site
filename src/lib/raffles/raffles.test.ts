@@ -57,6 +57,7 @@ describe("parseRaffleInput", () => {
     url: "https://www.target.com/p/pokemon-prismatic-evolutions-elite-trainer-box/-/A-1012850572?preselect=1#lnk=x",
     sku: "",
     name: "",
+    setName: "",
     price: "$59.99",
     pasFee: "",
     imageUrl: "",
@@ -72,6 +73,7 @@ describe("parseRaffleInput", () => {
       value: {
         sku: "1012850572",
         name: "Pokemon Prismatic Evolutions Elite Trainer Box",
+        setName: null,
         url: "https://www.target.com/p/pokemon-prismatic-evolutions-elite-trainer-box/-/A-1012850572?preselect=1",
         imageUrl: null,
         priceCents: 5999,
@@ -93,6 +95,17 @@ describe("parseRaffleInput", () => {
     expect(fee("12.50")).toBe(1250);
     expect(fee("0")).toBe(0);
     expect(fee("a lot")).toBe("That PAS fee isn't a number.");
+  });
+
+  it("takes a set by a product's rules, or none", () => {
+    const set = (setName: string) => {
+      const parsed = parseRaffleInput(fields({ setName }), { now: NOW, isNew: true });
+      return parsed.ok ? parsed.value.setName : parsed.error;
+    };
+    expect(set("")).toBeNull();
+    expect(set("  ")).toBeNull();
+    expect(set(" 30th  Celebration ")).toBe("30th Celebration");
+    expect(set("x".repeat(81))).toBe("That set name is too long.");
   });
 
   it("holds the product to a listed product's rules", () => {
@@ -297,6 +310,7 @@ describe("raffle entries", () => {
         id: "r1",
         sku: "1012850572",
         name: "Elite Trainer Box",
+        setName: "30th Celebration",
         url: "https://www.target.com/p/x/-/A-1012850572",
         imageUrl: null,
         priceCents: 5999,
@@ -307,6 +321,7 @@ describe("raffle entries", () => {
       new Date("2026-11-19T18:00:00.000Z"),
     );
     expect(view).toMatchObject({
+      setName: "30th Celebration",
       pasFeeCents: 1500,
       phase: "upcoming",
       startsInput: "2026-11-21T09:00",

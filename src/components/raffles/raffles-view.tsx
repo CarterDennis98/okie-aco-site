@@ -226,6 +226,11 @@ function RaffleRow({
         )}
         <ProductImage src={raffle.imageUrl} size="size-12 sm:size-14" />
         <span className="min-w-0 flex-1">
+          {raffle.setName && (
+            <span className="block text-xs [overflow-wrap:anywhere] text-[var(--color-muted)]">
+              {raffle.setName}
+            </span>
+          )}
           <button
             type="button"
             onClick={onOpen}

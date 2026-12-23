@@ -26,6 +26,7 @@ const fields = z
     url: z.string().max(2000),
     sku: z.string().max(40),
     name: z.string().max(400),
+    setName: z.string().max(400),
     price: z.string().max(40),
     pasFee: z.string().max(40),
     imageUrl: z.string().max(2000),
@@ -120,6 +121,7 @@ export async function updateRaffle(raw: unknown): Promise<RaffleResult> {
       select: {
         sku: true,
         name: true,
+        setName: true,
         url: true,
         imageUrl: true,
         priceCents: true,
@@ -171,6 +173,7 @@ export async function deleteRaffle(raw: unknown): Promise<DeleteRaffleResult> {
     select: {
       sku: true,
       name: true,
+      setName: true,
       url: true,
       imageUrl: true,
       priceCents: true,
@@ -192,6 +195,7 @@ export async function deleteRaffle(raw: unknown): Promise<DeleteRaffleResult> {
   const before = {
     sku: raffle.sku,
     name: raffle.name,
+    setName: raffle.setName,
     url: raffle.url,
     imageUrl: raffle.imageUrl,
     priceCents: raffle.priceCents,

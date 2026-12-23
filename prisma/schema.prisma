@@ -1395,6 +1395,9 @@ model Raffle {
   // copy, so a raffle stands on its own: editing or retiring the listed product changes none.
   sku         String
   name        String
+  // The product's set -- "30th Celebration" -- since a name like "ETB" means little without it.
+  // Shown over the name. Null: none given.
+  setName     String? @map("set_name")
   url         String
   imageUrl    String? @map("image_url")
   // Retail price, shown to members deciding whether to enter. Never a fee.

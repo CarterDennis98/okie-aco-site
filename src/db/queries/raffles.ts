@@ -20,6 +20,8 @@ export type RaffleRow = {
   id: string;
   sku: string;
   name: string;
+  /** Null for none given. */
+  setName: string | null;
   url: string;
   imageUrl: string | null;
   priceCents: number | null;
@@ -34,6 +36,7 @@ const RAFFLE_SELECT = {
   id: true,
   sku: true,
   name: true,
+  setName: true,
   url: true,
   imageUrl: true,
   priceCents: true,

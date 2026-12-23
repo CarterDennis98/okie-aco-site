@@ -17,6 +17,8 @@ export type RaffleFields = {
   url: string;
   sku: string;
   name: string;
+  /** The product's set, as typed. Blank for none. */
+  setName: string;
   price: string;
   /** The PAS fee per unit on a win, as typed. Blank for none. See Raffle.pasFeeCents. */
   pasFee: string;
@@ -30,6 +32,7 @@ export type RaffleFields = {
 export type RaffleInput = {
   sku: string;
   name: string;
+  setName: string | null;
   url: string;
   imageUrl: string | null;
   priceCents: number | null;
@@ -42,6 +45,7 @@ export const EMPTY_RAFFLE: RaffleFields = {
   url: "",
   sku: "",
   name: "",
+  setName: "",
   price: "",
   pasFee: "",
   imageUrl: "",
@@ -60,10 +64,12 @@ export function parseRaffleInput(
   fields: RaffleFields,
   { now = new Date(), isNew }: { now?: Date; isNew: boolean },
 ): { ok: true; value: RaffleInput } | { ok: false; error: string } {
+  const hasSet = fields.setName.trim() !== "";
   const product = parseProductInput({
-    // A product's own check, less the parts a raffle doesn't have: no set or limit. The fee is
-    // a product's rule too -- blank lists none, $0 says a win is free.
-    setName: "Raffle",
+    // A product's own check, but for its set, which a raffle can go without, and its limit,
+    // which a raffle doesn't have. The fee is a product's rule too -- blank lists none, $0 says
+    // a win is free.
+    setName: hasSet ? fields.setName : "None",
     name: fields.name,
     url: fields.url,
     sku: fields.sku,
@@ -88,8 +94,9 @@ export function parseRaffleInput(
   }
 
   const { sku, name, url, imageUrl, priceCents, pasFeeCents } = product.value;
+  const setName = hasSet ? product.value.setName : null;
   return {
     ok: true,
-    value: { sku, name, url, imageUrl, priceCents, pasFeeCents, startsAt, dueAt },
+    value: { sku, name, setName, url, imageUrl, priceCents, pasFeeCents, startsAt, dueAt },
   };
 }

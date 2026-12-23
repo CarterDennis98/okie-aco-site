@@ -106,6 +106,7 @@ function fields(sku: string, dueInDays = 3, name = `${PREFIX}raffle ${sku}`) {
     url: `https://www.target.com/p/x/-/A-${sku}`,
     sku: "",
     name,
+    setName: "",
     price: "",
     pasFee: "",
     imageUrl: "",
@@ -141,7 +142,9 @@ describe.skipIf(!canRun)("raffles", () => {
 
   it("lists a raffle once per product, never already due, and audits it", async () => {
     as(ALICE);
-    const made = await createRaffle({ fields: { ...fields(SKU), pasFee: "$15" } });
+    const made = await createRaffle({
+      fields: { ...fields(SKU), setName: "30th Celebration", pasFee: "$15" },
+    });
     expect(made).toMatchObject({ ok: true });
     raffleId = made.ok ? made.id : "";
     expect(await createRaffle({ fields: fields(SKU) })).toEqual({
@@ -156,9 +159,10 @@ describe.skipIf(!canRun)("raffles", () => {
       where: { action: "raffle.create", entityId: raffleId },
     });
     expect(audit?.actorDiscordId).toBe(ALICE);
-    // A win's PAS fee is saved, audited, and read back as the page reads it.
-    expect(audit?.after).toMatchObject({ pasFeeCents: 1500 });
-    expect((await getRaffles(SITE)).find((r) => r.id === raffleId)?.pasFeeCents).toBe(1500);
+    // Its set and a win's PAS fee are saved, audited, and read back as the page reads them.
+    const saved = { setName: "30th Celebration", pasFeeCents: 1500 };
+    expect(audit?.after).toMatchObject(saved);
+    expect((await getRaffles(SITE)).find((r) => r.id === raffleId)).toMatchObject(saved);
   });
 
   it("enters every profile, or only the ones picked, and reads back as the export will", async () => {

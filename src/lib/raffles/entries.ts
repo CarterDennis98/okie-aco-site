@@ -130,6 +130,8 @@ export type RaffleView = {
   id: string;
   sku: string;
   name: string;
+  /** The product's set, shown over its name; null for none given. */
+  setName: string | null;
   url: string;
   imageUrl: string | null;
   priceCents: number | null;
@@ -156,6 +158,7 @@ export function toRaffleView(
     id: string;
     sku: string;
     name: string;
+    setName: string | null;
     url: string;
     imageUrl: string | null;
     priceCents: number | null;
@@ -169,6 +172,7 @@ export function toRaffleView(
     id: raffle.id,
     sku: raffle.sku,
     name: raffle.name,
+    setName: raffle.setName,
     url: raffle.url,
     imageUrl: raffle.imageUrl,
     priceCents: raffle.priceCents,

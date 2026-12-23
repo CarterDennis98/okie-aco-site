@@ -850,7 +850,7 @@ export async function getBuyerShipments(buyerId: string, since: Date): Promise<S
 export type ProductChoice = {
   siteKey: string;
   name: string;
-  /** Its set on the SKU list -- "30th Celebration". A raffle has one only if its SKU is there too. */
+  /** Its set: "30th Celebration". */
   setName: string | null;
   sku: string;
   url: string;
@@ -871,7 +871,7 @@ export async function getProductChoices(now: Date = new Date()): Promise<Product
     prisma.raffle.findMany({
       where: { siteKey: { in: sites }, dueAt: { gt: recent } },
       orderBy: { dueAt: "desc" },
-      select: { siteKey: true, name: true, sku: true, url: true, imageUrl: true, priceCents: true },
+      select: { siteKey: true, name: true, setName: true, sku: true, url: true, imageUrl: true, priceCents: true },
     }),
     prisma.dropProduct.findMany({
       where: { siteKey: { in: sites } },
@@ -880,12 +880,12 @@ export async function getProductChoices(now: Date = new Date()): Promise<Product
       select: { siteKey: true, name: true, setName: true, sku: true, url: true, imageUrl: true, priceCents: true },
     }),
   ]);
-  // A raffle names no set; one for a product on the SKU list takes that product's.
+  // A raffle given no set takes the one its product has on the SKU list.
   const setOf = new Map(products.map((p) => [`${p.siteKey}:${p.sku}`, p.setName]));
   const seen = new Set<string>();
   const choices: ProductChoice[] = [];
   for (const [from, rows] of [
-    ["raffle", raffles.map((row) => ({ ...row, setName: setOf.get(`${row.siteKey}:${row.sku}`) ?? null }))],
+    ["raffle", raffles.map((row) => ({ ...row, setName: row.setName ?? setOf.get(`${row.siteKey}:${row.sku}`) ?? null }))],
     ["sku", products],
   ] as const) {
     for (const row of rows) {

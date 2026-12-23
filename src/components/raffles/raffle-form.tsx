@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ImageField, priceText } from "@/components/products/product-form";
+import { ImageField, priceText, SetField } from "@/components/products/product-form";
 import { ProductSearch } from "@/components/products/product-search";
 import { Field } from "@/components/ui/field";
 import { PanelForm } from "@/components/ui/side-panel";
@@ -16,6 +16,7 @@ function fieldsOf(raffle: RaffleView): RaffleFields {
     url: raffle.url,
     sku: raffle.sku,
     name: raffle.name,
+    setName: raffle.setName ?? "",
     price: priceText(raffle.priceCents),
     pasFee: priceText(raffle.pasFeeCents),
     imageUrl: raffle.imageUrl ?? "",
@@ -52,6 +53,8 @@ export function RaffleForm({
   // and one cleared by hand is filled from the link again.
   const [guessed, setGuessed] = useState({ sku: !raffle, name: !raffle });
 
+  const sets = [...new Set(products.map((p) => p.setName).filter(Boolean))].sort();
+
   const bind = (key: keyof RaffleFields) => ({
     value: fields[key],
     onChange: (event: { currentTarget: { value: string } }) => {
@@ -75,6 +78,7 @@ export function RaffleForm({
       url: product.url ?? "",
       sku: product.sku,
       name: product.name,
+      setName: product.setName,
       price: priceText(product.priceCents),
       imageUrl: product.imageUrl ?? "",
     }));
@@ -109,6 +113,7 @@ export function RaffleForm({
         {!raffle && <ProductSearch products={products} onPick={pick} />}
         <Field label="Target link" inputMode="url" {...bind("url")} />
         <Field label="Name" maxLength={PRODUCT_NAME_LIMIT} {...bind("name")} />
+        <SetField label="Set (optional)" sets={sets} {...bind("setName")} />
         <div className="grid grid-cols-2 gap-3">
           <Field label="SKU" inputMode="numeric" {...bind("sku")} />
           <Field label="Price" inputMode="decimal" {...bind("price")} />
