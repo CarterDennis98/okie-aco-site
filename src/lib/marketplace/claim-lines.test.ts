@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { arrival, claimSummary, sourceName, winsLine } from "@/lib/marketplace/claim-lines";
+import {
+  arrival,
+  claimSummary,
+  retailPrice,
+  sourceName,
+  winsLine,
+} from "@/lib/marketplace/claim-lines";
 
 const AT = new Date("2026-12-15T18:00:00Z");
 type Win = Parameters<typeof claimSummary>[0][number];
@@ -56,6 +62,11 @@ describe("a claim's lines", () => {
     [2, 2, "2 wins, 2 units each"],
   ])("%i win(s) of %i unit(s) read %j", (wins, qty, line) => {
     expect(winsLine(wins, qty)).toBe(line);
+  });
+
+  it("says the retail price is for one unit only where there are more", () => {
+    expect(retailPrice(4999, 1)).toBe("$49.99");
+    expect(retailPrice(4999, 2)).toBe("$49.99 per unit");
   });
 
   it("leaves the retailer off a profile's label where it's the listing's own", () => {

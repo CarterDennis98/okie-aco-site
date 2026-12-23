@@ -1,6 +1,7 @@
 import type { FeeStatus } from "@/db/queries/fees";
 import type { ClaimStatus } from "@/generated/prisma/enums";
 import { unitCount } from "@/lib/marketplace/listing-input";
+import { money } from "@/lib/money";
 
 /** How a claim is worded wherever it's listed: My claims, Selling, All claims and its own page. */
 
@@ -60,6 +61,11 @@ export function claimSummary(wins: readonly Win[]) {
 export function winsLine(wins: number, qty: number): string {
   if (wins <= 1) return qty > 1 ? unitCount(qty) : "";
   return qty > 1 ? `${wins} wins, ${unitCount(qty)} each` : `${wins} wins`;
+}
+
+/** What the retailer charges the buyer's card, before tax and shipping: "$49.99 per unit". */
+export function retailPrice(priceCents: number, units: number): string {
+  return units > 1 ? `${money(priceCents)} per unit` : money(priceCents);
 }
 
 /**

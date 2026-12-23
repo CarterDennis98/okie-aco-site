@@ -42,6 +42,7 @@ import {
   arrival,
   claimSummary,
   ORDER_WORDS,
+  retailPrice,
   sourceName,
   winsLine,
 } from "@/lib/marketplace/claim-lines";
@@ -165,6 +166,9 @@ export default async function ClaimPage({
                   facts={{
                     Seller: isSeller ? null : person(batch.sellerName, batch.sellerUsername),
                     Buyer: isBuyer ? null : person(batch.buyerName, batch.buyerUsername),
+                    "Retail price": isBuyer
+                      ? retailPrice(listing.priceCents, (wins || batch.claims.length) * listing.qty)
+                      : null,
                     Fee: fee === "paid" ? `${money(feeCents)}, paid` : null,
                     "Order by":
                       !isBuyer && pending.length > 0 ? (

@@ -4,7 +4,13 @@ import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import { LIST_HEAD, LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
 import type { ClaimRow } from "@/db/queries/marketplace";
-import { arrival, claimSummary, ORDER_WORDS, winsLine } from "@/lib/marketplace/claim-lines";
+import {
+  arrival,
+  claimSummary,
+  ORDER_WORDS,
+  retailPrice,
+  winsLine,
+} from "@/lib/marketplace/claim-lines";
 import { productTitle } from "@/lib/marketplace/listing-input";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
@@ -13,7 +19,7 @@ import { raffleTimeLabel } from "@/lib/raffles/time";
 const FIRST = 20;
 
 const COLUMNS =
-  "lg:grid lg:grid-cols-[3rem_minmax(14rem,2.6fr)_minmax(6rem,.8fr)_minmax(14rem,1.6fr)_minmax(8rem,.9fr)_minmax(8rem,1fr)_1rem] lg:gap-x-4";
+  "lg:grid lg:grid-cols-[3rem_minmax(11rem,2.6fr)_minmax(7rem,.8fr)_minmax(5rem,.8fr)_minmax(10rem,1.6fr)_minmax(7.5rem,.9fr)_minmax(7rem,1fr)_1rem] lg:gap-x-4";
 
 /**
  * The buyer's claims, a row for each: what was claimed, the fee, and where the order is. The ones
@@ -38,6 +44,7 @@ export function ClaimList({ claims }: { claims: ClaimRow[] }) {
         head={
           <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
             <span className="col-start-2">Product</span>
+            <span>Retail price</span>
             <span>Seller</span>
             <span>Fee</span>
             <span>Order</span>
@@ -59,7 +66,8 @@ function Row({ wins, summary }: { wins: ClaimRow[]; summary: ReturnType<typeof c
   const { batchId, sellerName, listing } = wins[0];
   const { status, fee, owedCents } = summary;
   const live = wins.filter((win) => win.status !== "CANCELLED");
-  const count = winsLine(live.length || wins.length, listing.qty);
+  const held = live.length || wins.length;
+  const count = winsLine(held, listing.qty);
   // Due by the listing's deadline, while the seller still has an order to place.
   const pay =
     fee === "unpaid" &&
@@ -95,6 +103,9 @@ function Row({ wins, summary }: { wins: ClaimRow[]; summary: ReturnType<typeof c
           )}
         </p>
       </div>
+      <span className="hidden tabular-nums lg:block">
+        {retailPrice(listing.priceCents, held * listing.qty)}
+      </span>
       <span className="hidden truncate lg:block">{sellerName}</span>
       <span className={`hidden lg:block ${pay ? "text-[var(--color-warn)]" : ""}`}>
         {pay || (fee === "sent" ? "Sent" : fee === "paid" ? "Paid" : "")}
