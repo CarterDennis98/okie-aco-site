@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { MemberHeader } from "@/components/member-header";
 import { AccountRequests } from "@/components/services/account-requests";
-import { GenRequestList } from "@/components/services/gen-request-list";
+import { RequestTable } from "@/components/services/request-table";
 import { SiteFooter } from "@/components/site-shell";
 import type { PageTab } from "@/components/ui/page-tabs";
 import { MEMBER_PAGE } from "@/components/ui/styles";
@@ -150,7 +150,17 @@ async function requestsTab(viewer: Viewer, tabs: PageTab[], credentials: EmailCr
       prices={prices}
       specials={specials}
       inboxes={credentials.map((c) => ({ email: c.email, failing: Boolean(c.lastError) }))}
-      list={requests.length > 0 && <GenRequestList rows={requests} viewpoint="member" />}
+      list={
+        requests.length > 0 && (
+          <RequestTable
+            rows={requests}
+            mine
+            columns={["claimer", "sent"]}
+            first={20}
+            now={new Date()}
+          />
+        )
+      }
     />
   );
 }

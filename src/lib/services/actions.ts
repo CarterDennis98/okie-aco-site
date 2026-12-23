@@ -18,7 +18,7 @@ import { decrypt } from "@/lib/vault/crypto";
 
 /**
  * A member's side of generation services: asking -- the Services team for HMEs, Target accounts
- * and Pokémon Center sign-ups, or peacemaker for Premium Bandai accounts -- withdrawing an
+ * and Pokémon Center sign-ups, or peacemaker for Premium Bandai accounts -- cancelling an
  * unclaimed request, and collecting what was made.
  *
  * Every write is the signed-in member's own -- the id comes from the guard, never the request.
@@ -109,7 +109,7 @@ export async function submitGenRequest(raw: unknown): Promise<SubmitResult> {
   if (priced.totalCents !== parsed.data.expectedTotalCents) {
     return {
       ok: false,
-      error: `The price changed while this page was open — it's ${money(priced.totalCents)} now. Check it and send again.`,
+      error: `The price changed to ${money(priced.totalCents)} while this page was open. Check it and send again.`,
       totalCents: priced.totalCents,
     };
   }
@@ -212,7 +212,7 @@ export async function submitBandaiRequest(raw: unknown): Promise<SubmitResult> {
   if (priced.totalCents !== parsed.data.expectedTotalCents) {
     return {
       ok: false,
-      error: `The price changed while this page was open — it's ${money(priced.totalCents)} now. Check it and send again.`,
+      error: `The price changed to ${money(priced.totalCents)} while this page was open. Check it and send again.`,
       totalCents: priced.totalCents,
     };
   }
@@ -266,9 +266,9 @@ export async function submitBandaiRequest(raw: unknown): Promise<SubmitResult> {
 
 const idInput = z.object({ id: z.uuid() }).strict();
 
-export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
+export type ActionResult = { ok: true } | { ok: false; error: string };
 
-/** Withdrawing a request nobody has claimed yet. Once someone has, it's theirs to sort out. */
+/** Cancelling their own request, while nobody has claimed it. Once someone has, it's theirs to sort out. */
 export async function cancelMyGenRequest(raw: unknown): Promise<ActionResult> {
   const viewer = await requireMember();
   const parsed = idInput.safeParse(raw);
@@ -280,13 +280,12 @@ export async function cancelMyGenRequest(raw: unknown): Promise<ActionResult> {
       status: "CANCELLED",
       cancelledAt: new Date(),
       cancelledBy: viewer.discordUserId,
-      cancelReason: "Withdrawn by the member before anyone claimed it.",
     },
   });
   if (count === 0) {
     return {
       ok: false,
-      error: "It's already been claimed, so it can't be withdrawn here — DM whoever claimed it.",
+      error: "Someone has claimed it, so message them to cancel it.",
     };
   }
   revalidatePath("/dashboard/profiles");
@@ -354,7 +353,7 @@ export async function revealGenResults(raw: unknown): Promise<ResultsReveal> {
     try {
       opened[field] = decrypt(envelope, { entity: "gen_request", field });
     } catch {
-      return { ok: false, error: `The saved ${what} couldn't be decrypted. Ask whoever made them to re-enter them.` };
+      return { ok: false, error: `The saved ${what} couldn't be opened. Message an Okie admin.` };
     }
   }
   return {

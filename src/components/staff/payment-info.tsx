@@ -28,17 +28,6 @@ import {
  * or when they claim one of this person's wins. One for each person, wherever they save it.
  */
 
-/** The button and its panel, for a page that has no panel of its own to put it in. */
-export function PaymentInfo({ info }: { info: StaffPaymentInfo | null }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <PaymentInfoButton info={info} onOpen={() => setOpen(true)} />
-      {open && <PaymentInfoPanel info={info} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
 /** The page's main button until there's some, since nothing can be claimed or listed before it. */
 export function PaymentInfoButton({
   info,

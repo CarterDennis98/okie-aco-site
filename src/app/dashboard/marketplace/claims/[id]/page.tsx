@@ -13,8 +13,8 @@ import { MemberHeader } from "@/components/member-header";
 import { ProductImage } from "@/components/products/product-image";
 import { SiteLogo } from "@/components/site-logo";
 import { SiteFooter } from "@/components/site-shell";
-import { Chevron } from "@/components/ui/chevron";
 import { PanelFacts } from "@/components/ui/facts";
+import { History } from "@/components/ui/history";
 import { MEMBER_PAGE, PAGE_TITLE, SECTION_TITLE } from "@/components/ui/styles";
 import {
   getCheckoutChoices,
@@ -28,7 +28,7 @@ import {
 import { getStaffPayment } from "@/db/queries/staff";
 import { operatorId } from "@/lib/auth/admin-scope";
 import { requireMember } from "@/lib/auth/guard";
-import { listNames, relativeTime } from "@/lib/format";
+import { listNames, person, relativeTime } from "@/lib/format";
 import { WINS_PER_ADDRESS } from "@/lib/marketplace/address-limit";
 import { trackingLink } from "@/lib/marketplace/carriers";
 import {
@@ -47,15 +47,6 @@ import { resolveSiteLogo } from "@/lib/site-logo";
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const WHEN: Intl.DateTimeFormatOptions = {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "America/Chicago",
-};
-const when = (date: Date) => new Intl.DateTimeFormat("en-US", WHEN).format(date);
 
 const EVENT_WORDS: Record<string, string> = {
   claimed: "Claimed",
@@ -284,40 +275,25 @@ export default async function ClaimPage({
           </section>
         )}
 
-        {/* <details>, so opening it needs no JavaScript. */}
-        <details className="group mt-10">
-          <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 text-xl font-bold tracking-tight text-white [&::-webkit-details-marker]:hidden">
-            History
-            <Chevron className="text-[var(--color-muted)] transition-transform group-open:rotate-90" />
-          </summary>
-          <ol className="text-sm">
-            {batch.events.map((event, index) => (
-              <li
-                key={index}
-                className="flex flex-wrap gap-x-6 gap-y-0.5 border-b border-[var(--color-edge)] py-2.5"
-              >
-                <span className="w-32 shrink-0 text-[var(--color-muted)]">{when(event.at)}</span>
+        <History
+          rows={batch.events.map((event) => ({
+            at: event.at,
+            what: (
+              <>
                 {several && <span className="w-14 shrink-0">Win {winOf.get(event.claimId)}</span>}
                 <span className="text-white">
                   {EVENT_WORDS[event.kind] ?? event.kind} {SOURCE_WORDS[event.source]}
                 </span>
                 {event.detail && <span className="min-w-0 break-words">{event.detail}</span>}
-              </li>
-            ))}
-          </ol>
-        </details>
+              </>
+            ),
+          }))}
+        />
       </main>
 
       <SiteFooter />
     </>
   );
-}
-
-/** "Rook (@rook.sells)": the username too, when it isn't just the display name again. */
-function person(name: string, username: string | null): string {
-  return username && username.toLowerCase() !== name.toLowerCase()
-    ? `${name} (@${username})`
-    : name;
 }
 
 /** "Win 2", "Wins 1 and 3", "Wins 1, 2 and 4". */

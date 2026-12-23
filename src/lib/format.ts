@@ -44,3 +44,10 @@ export function listNames(names: readonly string[]): string {
 export function count(n: number): string {
   return n.toLocaleString("en-US");
 }
+
+/** "Rook (@rook.sells)": the username too, when it isn't just the display name again. */
+export function person(name: string, username: string | null): string {
+  return username && username.toLowerCase() !== name.toLowerCase()
+    ? `${name} (@${username})`
+    : name;
+}

@@ -17,13 +17,20 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
-import { getGenPricing, getGenRequestFor, getGenRequestMailboxes, getGenSpecials } from "@/db/queries/services";
+import {
+  getGenPricing,
+  getGenQueue,
+  getGenRequestFor,
+  getGenRequestMailboxes,
+  getGenSpecials,
+} from "@/db/queries/services";
 import {
   cancelMyGenRequest,
   revealGenResults,
   submitBandaiRequest,
   submitGenRequest,
 } from "@/lib/services/actions";
+import type { GenKind } from "@/generated/prisma/enums";
 import { quote, type GenSelection } from "@/lib/services/pricing";
 import {
   cancelGenRequest,
@@ -462,7 +469,7 @@ describe.skipIf(!canRun)("generation requests", () => {
     expect(await getGenRequestFor(id, people[CHESS])).not.toBeNull();
   });
 
-  it("puts a released request back in the queue and lets the member withdraw only an open one", async () => {
+  it("puts a released request back in the queue and lets the member cancel only an open one", async () => {
     as(MEMBER);
     const id = await hmeRequest(2);
     as(NAMI);
@@ -617,7 +624,7 @@ describe.skipIf(!canRun)("generation requests", () => {
     // Nothing in #aco-notifications: the Services team doesn't work these.
     expect(posts.sent.length).toBe(before);
 
-    // Withdrawn like any other, while nobody has it.
+    // Cancelled like any other, while nobody has it.
     expect(await cancelMyGenRequest({ id })).toMatchObject({ ok: true });
   });
 
@@ -636,6 +643,13 @@ describe.skipIf(!canRun)("generation requests", () => {
     as(MEMBER);
     const bandai = await bandaiRequest(3);
     const hmes = await hmeRequest(2);
+
+    // Each queue holds the kinds asked for; a full admin's holds both.
+    const waiting = async (kinds: GenKind[]) =>
+      (await getGenQueue(ADMIN, kinds)).open.map((row) => row.id).filter((id) => id === bandai || id === hmes);
+    expect(await waiting(["SERVICES"])).toEqual([hmes]);
+    expect(await waiting(["BANDAI"])).toEqual([bandai]);
+    expect((await waiting(["SERVICES", "BANDAI"])).sort()).toEqual([bandai, hmes].sort());
 
     // The Services team neither sees, claims nor cancels a Bandai request.
     as(NAMI);
@@ -685,7 +699,7 @@ describe.skipIf(!canRun)("generation requests", () => {
     expect(await markGenPaid({ id })).toMatchObject({ ok: true });
     expect(await completeGenRequest({ id })).toEqual({
       ok: false,
-      error: "Save the Premium Bandai logins and the email accounts before closing it.",
+      error: "Save the Premium Bandai logins and the email account logins first.",
     });
 
     // A Services worker can't save into it; nor does the Services editor's action.
@@ -699,7 +713,7 @@ describe.skipIf(!canRun)("generation requests", () => {
     // A bad line is named by list and line, never echoed whole.
     const bad = await saveBandaiWork({ id, emails: "", logins: "gundam.fan01@example.com\nnot-an-email:pw", mode: "append" });
     expect(bad).toMatchObject({ ok: false });
-    expect(bad.ok ? "" : bad.error).toContain("In the Bandai logins, not email:password — line 1");
+    expect(bad.ok ? "" : bad.error).toContain("In the Premium Bandai logins, not email:password: line 1");
 
     // The email accounts first, then the logins: an empty list leaves what's saved alone.
     expect(await saveBandaiWork({ id, emails, logins: "", mode: "append" })).toMatchObject({ ok: true });

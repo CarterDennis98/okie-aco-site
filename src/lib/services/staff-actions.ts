@@ -7,8 +7,9 @@ import { getStaffPayment } from "@/db/queries/staff";
 import type { Viewer } from "@/lib/auth/guard";
 import { requireGenWorker, requireServices } from "@/lib/auth/guard";
 import { claimableKindsOf, genKindsOf } from "@/lib/auth/staff";
-import { outcomeSentence, sendRecordedDm } from "@/lib/discord/dm";
+import { sendRecordedDm } from "@/lib/discord/dm";
 import { siteUrl } from "@/lib/discord/webhook";
+import { listNames } from "@/lib/format";
 import { parseCents } from "@/lib/money";
 import {
   cancelledDm,
@@ -35,7 +36,7 @@ import { revealCredential, type RevealResult } from "@/lib/vault/reveal";
  * Who may do what, always within the kinds of request they work (auth/staff.ts):
  *   - anyone with the Services role claims an OPEN Services request, cancels one nobody has
  *     claimed, and edits prices and specials;
- *   - peacemaker alone claims an OPEN Premium Bandai request, and he cancels one nobody has
+ *   - peacemaker alone claims an OPEN Premium Bandai request, and cancels one nobody has
  *     claimed; a full admin can cancel one too, but never claims one;
  *   - only whoever claimed it (or a full admin) releases it, marks it paid, saves work, closes
  *     it, or cancels it once it's claimed.
@@ -44,7 +45,7 @@ import { revealCredential, type RevealResult } from "@/lib/vault/reveal";
  * Claim at once can't both have it -- the second update matches nothing and says so.
  */
 
-export type StaffResult = { ok: true; message?: string } | { ok: false; error: string };
+export type StaffResult = { ok: true } | { ok: false; error: string };
 
 const TARGET_BINDING = { entity: "gen_request", field: "target_accounts" } as const;
 const BANDAI_EMAILS_BINDING = { entity: "gen_request", field: "bandai_emails" } as const;
@@ -86,13 +87,13 @@ export async function claimGenRequest(raw: unknown): Promise<StaffResult> {
     where: { id, status: "OPEN", kind: { in: claimableKindsOf(viewer) } },
     data: { status: "CLAIMED", claimedBy: viewer.discordUserId, claimedAt: now },
   });
-  if (count === 0) return { ok: false, error: "Someone else claimed it first, or it was withdrawn." };
+  if (count === 0) return { ok: false, error: "Someone else claimed it first, or it was cancelled." };
 
   const request = await prisma.genRequest.findUniqueOrThrow({
     where: { id },
     select: { kind: true, number: true, discordUserId: true, totalCents: true },
   });
-  const outcome = await sendRecordedDm({
+  await sendRecordedDm({
     recipientId: request.discordUserId,
     kind: "gen_claimed",
     entityId: id,
@@ -109,7 +110,7 @@ export async function claimGenRequest(raw: unknown): Promise<StaffResult> {
   });
 
   refresh(id);
-  return { ok: true, message: `It's yours. ${outcomeSentence(outcome, "the member")}` };
+  return { ok: true };
 }
 
 /** Handing a claimed request back to the queue, before any money has moved. */
@@ -124,7 +125,7 @@ export async function releaseGenRequest(raw: unknown): Promise<StaffResult> {
     select: { kind: true, number: true, discordUserId: true, claimedBy: true },
   });
   if (!before) {
-    return { ok: false, error: "Only a claimed request that hasn't been paid can go back to the queue." };
+    return { ok: false, error: "Only a claimed request that hasn't been paid can be unclaimed." };
   }
   const { count } = await prisma.genRequest.updateMany({
     where: { id, status: "CLAIMED", claimedBy: before.claimedBy },
@@ -136,7 +137,7 @@ export async function releaseGenRequest(raw: unknown): Promise<StaffResult> {
     where: { discordUserId: before.claimedBy ?? "" },
     select: { username: true, globalName: true },
   });
-  const outcome = await sendRecordedDm({
+  await sendRecordedDm({
     recipientId: before.discordUserId,
     kind: "gen_released",
     entityId: id,
@@ -149,7 +150,7 @@ export async function releaseGenRequest(raw: unknown): Promise<StaffResult> {
   });
 
   refresh(id);
-  return { ok: true, message: `Back in the queue. ${outcomeSentence(outcome, "the member")}` };
+  return { ok: true };
 }
 
 /** "The money arrived" -- the member sees it on their request, and work can start. */
@@ -215,7 +216,7 @@ export async function saveGenWork(raw: unknown): Promise<StaffResult> {
   const added = parseAccountLines(parsed.data.targetAccounts);
   if (added.invalid.length > 0) {
     const lines = added.invalid.slice(0, 5).map((bad) => `line ${bad.line} (${bad.text})`);
-    return { ok: false, error: `Not email:password — ${lines.join(", ")}` };
+    return { ok: false, error: `Not email:password: ${lines.join(", ")}` };
   }
   if (!request.wantsTarget && added.accounts.length > 0) {
     return { ok: false, error: "This request didn't ask for Target accounts." };
@@ -227,7 +228,7 @@ export async function saveGenWork(raw: unknown): Promise<StaffResult> {
     try {
       saved = decrypt(request.targetAccountsEnc, TARGET_BINDING);
     } catch {
-      return { ok: false, error: "The saved logins couldn't be decrypted. Use Replace and paste them all again." };
+      return { ok: false, error: "The saved logins couldn't be opened. Message an Okie admin." };
     }
     accounts = mergeAccounts(parseAccountLines(saved).accounts, added.accounts);
   }
@@ -249,13 +250,7 @@ export async function saveGenWork(raw: unknown): Promise<StaffResult> {
   });
 
   refresh(id);
-  const counts = [
-    request.emailSource === "HME" ? `${hmes.emails.length} HMEs` : null,
-    request.wantsTarget
-      ? `${keepTargets ? "Target logins unchanged" : `${accounts.length} Target logins`}`
-      : null,
-  ].filter(Boolean);
-  return { ok: true, message: `Saved${counts.length ? ` — ${counts.join(", ")}` : ""}.` };
+  return { ok: true };
 }
 
 const bandaiWorkInput = z
@@ -294,19 +289,19 @@ export async function saveBandaiWork(raw: unknown): Promise<StaffResult> {
       added: parseAccountLines(parsed.data.emails),
       saved: request.bandaiEmailsEnc,
       binding: BANDAI_EMAILS_BINDING,
-      what: "email accounts",
+      what: "email account logins",
     },
     {
       added: parseAccountLines(parsed.data.logins),
       saved: request.bandaiLoginsEnc,
       binding: BANDAI_LOGINS_BINDING,
-      what: "Bandai logins",
+      what: "Premium Bandai logins",
     },
   ];
   for (const { added, what } of lists) {
     if (added.invalid.length > 0) {
       const lines = added.invalid.slice(0, 5).map((bad) => `line ${bad.line} (${bad.text})`);
-      return { ok: false, error: `In the ${what}, not email:password — ${lines.join(", ")}` };
+      return { ok: false, error: `In the ${what}, not email:password: ${lines.join(", ")}` };
     }
   }
 
@@ -316,20 +311,16 @@ export async function saveBandaiWork(raw: unknown): Promise<StaffResult> {
     bandaiLoginsEnc?: string | null;
     bandaiLoginsDelivered?: number;
   } = {};
-  const said: string[] = [];
   for (const [index, { added, saved, binding, what }] of lists.entries()) {
     // Adding nothing to a list leaves it as it is.
-    if (mode === "append" && added.accounts.length === 0) {
-      said.push(`${what} unchanged`);
-      continue;
-    }
+    if (mode === "append" && added.accounts.length === 0) continue;
     let accounts = added.accounts;
     if (mode === "append" && saved) {
       let text: string;
       try {
         text = decrypt(saved, binding);
       } catch {
-        return { ok: false, error: `The saved ${what} couldn't be decrypted. Load them, or paste them all again.` };
+        return { ok: false, error: `The saved ${what} couldn't be opened. Message an Okie admin.` };
       }
       accounts = mergeAccounts(parseAccountLines(text).accounts, added.accounts);
     }
@@ -341,12 +332,11 @@ export async function saveBandaiWork(raw: unknown): Promise<StaffResult> {
       data.bandaiLoginsEnc = envelope;
       data.bandaiLoginsDelivered = accounts.length;
     }
-    said.push(`${accounts.length} ${what}`);
   }
 
   await prisma.genRequest.update({ where: { id }, data });
   refresh(id);
-  return { ok: true, message: `Saved — ${said.join(", ")}.` };
+  return { ok: true };
 }
 
 /** Closing a request: everything asked for is in, and the member is told to come and get it. */
@@ -374,17 +364,17 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
       bandaiLoginsDelivered: true,
     },
   });
-  if (!request) return { ok: false, error: "Only a paid request you claimed can be closed." };
+  if (!request) return { ok: false, error: "Only a paid request you claimed can be marked as done." };
 
   const bandai = request.kind === "BANDAI";
   const missing: string[] = [];
   if (request.emailSource === "HME" && request.hmeDelivered === 0) missing.push("the HMEs");
   if (request.wantsTarget && request.targetDelivered === 0) missing.push("the Target logins");
-  if (request.wantsPkc && !request.pkcDoneAt) missing.push("the Pokémon Center sign-ups ticked off");
+  if (request.wantsPkc && !request.pkcDoneAt) missing.push("the Pokémon Center sign-ups");
   if (bandai && request.bandaiLoginsDelivered === 0) missing.push("the Premium Bandai logins");
-  if (bandai && request.bandaiEmailsDelivered === 0) missing.push("the email accounts");
+  if (bandai && request.bandaiEmailsDelivered === 0) missing.push("the email account logins");
   if (missing.length > 0) {
-    return { ok: false, error: `Save ${missing.join(" and ")} before closing it.` };
+    return { ok: false, error: `Save ${listNames(missing)} first.` };
   }
 
   const { count } = await prisma.genRequest.updateMany({
@@ -393,7 +383,7 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
   });
   if (count === 0) return { ok: false, error: "It changed in the meantime. Reload the page." };
 
-  const outcome = await sendRecordedDm({
+  await sendRecordedDm({
     recipientId: request.discordUserId,
     kind: "gen_completed",
     entityId: id,
@@ -414,7 +404,7 @@ export async function completeGenRequest(raw: unknown): Promise<StaffResult> {
   });
 
   refresh(id);
-  return { ok: true, message: `Closed. ${outcomeSentence(outcome, "the member")}` };
+  return { ok: true };
 }
 
 const cancelInput = z.object({ id: z.uuid(), reason: z.string().max(300).default("") }).strict();
@@ -446,14 +436,14 @@ export async function cancelGenRequest(raw: unknown): Promise<StaffResult> {
     },
   });
   if (count === 0) {
-    return { ok: false, error: "Only an open request, or one you claimed, can be cancelled — and not once it's done." };
+    return { ok: false, error: "Only a request nobody has claimed, or one you claimed that isn't done, can be cancelled." };
   }
 
   const request = await prisma.genRequest.findUniqueOrThrow({
     where: { id },
     select: { kind: true, number: true, discordUserId: true },
   });
-  const outcome = await sendRecordedDm({
+  await sendRecordedDm({
     recipientId: request.discordUserId,
     kind: "gen_cancelled",
     entityId: id,
@@ -468,7 +458,7 @@ export async function cancelGenRequest(raw: unknown): Promise<StaffResult> {
   });
 
   refresh(id);
-  return { ok: true, message: `Cancelled. ${outcomeSentence(outcome, "the member")}` };
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -496,13 +486,13 @@ export async function saveGenPricing(raw: unknown): Promise<StaffResult> {
   };
   for (const [key, value] of Object.entries(cents)) {
     if (value === null || value > MAX_UNIT_CENTS) {
-      const name = key === "hmeCents" ? "HME" : key === "targetCents" ? "Target account" : "PKC sign-up";
+      const name = key === "hmeCents" ? "HME" : key === "targetCents" ? "Target account" : "Pokémon Center sign-up";
       return { ok: false, error: `The ${name} price should be a dollar amount, like 0.50.` };
     }
   }
   const maxEmails = Number(parsed.data.maxEmails.trim());
   if (!Number.isInteger(maxEmails) || maxEmails < 1 || maxEmails > MAX_EMAILS_CEILING) {
-    return { ok: false, error: `The email cap should be a whole number from 1 to ${MAX_EMAILS_CEILING}.` };
+    return { ok: false, error: `The most emails per request should be a whole number from 1 to ${MAX_EMAILS_CEILING}.` };
   }
 
   const data = {
@@ -531,7 +521,7 @@ export async function saveGenPricing(raw: unknown): Promise<StaffResult> {
 
   revalidatePath("/dashboard/services");
   revalidatePath("/dashboard/profiles");
-  return { ok: true, message: "Prices saved. Requests already sent keep the price they were quoted." };
+  return { ok: true };
 }
 
 const specialInput = z
@@ -555,7 +545,7 @@ export async function saveGenSpecial(raw: unknown): Promise<StaffResult> {
   const input = parsed.data;
 
   const name = input.name.replace(/\s+/g, " ").trim();
-  if (!name) return { ok: false, error: "Give the special a name members will see, like “Max bundle”." };
+  if (!name) return { ok: false, error: "Give the special a name." };
   if (!input.requiresHme && !input.requiresTarget && !input.requiresPkc) {
     return { ok: false, error: "Pick at least one service the special needs." };
   }

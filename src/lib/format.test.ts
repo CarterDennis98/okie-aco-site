@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listNames, shortDate } from "@/lib/format";
+import { listNames, person, shortDate } from "@/lib/format";
 
 describe("listNames", () => {
   it("reads as a person would say it", () => {
@@ -26,5 +26,13 @@ describe("shortDate", () => {
     expect(shortDate(new Date("2025-12-18T18:00:00Z"), now)).toBe("Dec 18, 2025");
     // New Year's Eve in Central, already January in UTC.
     expect(shortDate(new Date("2027-01-01T03:00:00Z"), now)).toBe("Dec 31");
+  });
+});
+
+describe("person", () => {
+  it("adds the username only when it says something the name doesn't", () => {
+    expect(person("Rook", "rook.example")).toBe("Rook (@rook.example)");
+    expect(person("Rook", "rook")).toBe("Rook");
+    expect(person("Rook", null)).toBe("Rook");
   });
 });

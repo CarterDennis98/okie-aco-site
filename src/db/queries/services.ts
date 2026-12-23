@@ -55,6 +55,7 @@ export type GenRequestRow = {
   number: number;
   discordUserId: string;
   memberName: string;
+  memberUsername: string;
   kind: GenKind;
   /** Null on a Bandai request: peacemaker brings the email accounts. */
   emailSource: "HME" | "OWN" | null;
@@ -66,6 +67,7 @@ export type GenRequestRow = {
   status: GenStatus;
   claimedBy: string | null;
   claimerName: string | null;
+  claimerUsername: string | null;
   createdAt: Date;
   claimedAt: Date | null;
   paidAt: Date | null;
@@ -117,20 +119,25 @@ type RawRow = {
 
 async function withClaimerNames(rows: RawRow[]): Promise<GenRequestRow[]> {
   const claimers = [...new Set(rows.map((r) => r.claimedBy).filter((id): id is string => !!id))];
-  const names = new Map(
+  const people = new Map(
     (claimers.length
       ? await prisma.discordMember.findMany({
           where: { discordUserId: { in: claimers } },
           select: { discordUserId: true, username: true, globalName: true },
         })
       : []
-    ).map((m) => [m.discordUserId, m.globalName ?? m.username]),
+    ).map((m) => [m.discordUserId, m]),
   );
-  return rows.map(({ member, ...row }) => ({
-    ...row,
-    memberName: member.globalName ?? member.username,
-    claimerName: row.claimedBy ? (names.get(row.claimedBy) ?? row.claimedBy) : null,
-  }));
+  return rows.map(({ member, ...row }) => {
+    const claimer = row.claimedBy ? people.get(row.claimedBy) : undefined;
+    return {
+      ...row,
+      memberName: member.globalName ?? member.username,
+      memberUsername: member.username,
+      claimerName: claimer ? (claimer.globalName ?? claimer.username) : row.claimedBy,
+      claimerUsername: claimer?.username ?? null,
+    };
+  });
 }
 
 /** A member's own requests, newest first. */
@@ -154,10 +161,11 @@ export type GenQueue = {
 };
 
 /**
- * One kind's queue: the Services team's, or peacemaker's Premium Bandai requests. Callers have
- * passed requireGenWorker() and checked the viewer works this kind.
+ * Every request of the kinds the viewer works (auth/staff.ts genKindsOf). Callers have passed
+ * requireGenWorker().
  */
-export async function getGenQueue(viewerId: string, kind: GenKind): Promise<GenQueue> {
+export async function getGenQueue(viewerId: string, kinds: readonly GenKind[]): Promise<GenQueue> {
+  const kind = { in: [...kinds] };
   const [open, active, closed] = await Promise.all([
     prisma.genRequest.findMany({
       where: { kind, status: "OPEN" },
@@ -205,12 +213,10 @@ export type GenRequestDetail = GenRequestRow & {
   targetUnitCents: number;
   pkcUnitCents: number;
   bandaiUnitCents: number;
-  subtotalCents: number;
   discountCents: number;
   cancelledBy: string | null;
   cancelledByName: string | null;
   cancelReason: string | null;
-  paidMarkedBy: string | null;
   hmeEmails: string | null;
   hmeDelivered: number;
   targetDelivered: number;
@@ -244,11 +250,9 @@ export async function getGenRequestFor(
       targetUnitCents: true,
       pkcUnitCents: true,
       bandaiUnitCents: true,
-      subtotalCents: true,
       discountCents: true,
       cancelledBy: true,
       cancelReason: true,
-      paidMarkedBy: true,
       hmeEmails: true,
       hmeDelivered: true,
       targetDelivered: true,
@@ -285,12 +289,10 @@ export async function getGenRequestFor(
     targetUnitCents: row.targetUnitCents,
     pkcUnitCents: row.pkcUnitCents,
     bandaiUnitCents: row.bandaiUnitCents,
-    subtotalCents: row.subtotalCents,
     discountCents: row.discountCents,
     cancelledBy: row.cancelledBy,
     cancelledByName: canceller ? (canceller.globalName ?? canceller.username) : row.cancelledBy,
     cancelReason: row.cancelReason,
-    paidMarkedBy: row.paidMarkedBy,
     hmeEmails: row.hmeEmails,
     hmeDelivered: row.hmeDelivered,
     targetDelivered: row.targetDelivered,

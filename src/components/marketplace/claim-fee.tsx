@@ -1,5 +1,5 @@
 import { MarkClaimPaid, MarkFeesPaidButton } from "@/components/marketplace/claim-tools";
-import { Fact, Facts } from "@/components/ui/facts";
+import { PayTo } from "@/components/staff/pay-to";
 import { PANEL } from "@/components/ui/styles";
 import type { ClaimBatch } from "@/db/queries/marketplace";
 import { relativeTime } from "@/lib/format";
@@ -7,7 +7,7 @@ import { isDue } from "@/lib/marketplace/deadline";
 import { claimSummary } from "@/lib/marketplace/claim-lines";
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
-import { staffMethodLabel, type StaffPaymentInfo } from "@/lib/staff/payment";
+import type { StaffPaymentInfo } from "@/lib/staff/payment";
 
 /**
  * A claim's fee while it's owed: to the buyer, how much, by when and how to pay it; to the
@@ -53,21 +53,7 @@ export function ClaimFee({
           ) : (
             <>
               <div className="mt-4 mb-5">
-                {payment && payment.handles.length > 0 ? (
-                  <Facts className="text-sm">
-                    {payment.handles.map((handle) => (
-                      <Fact
-                        key={`${handle.method}:${handle.value}`}
-                        label={staffMethodLabel(handle.method)}
-                      >
-                        <span className="select-all">{handle.value}</span>
-                      </Fact>
-                    ))}
-                  </Facts>
-                ) : (
-                  <p className="text-sm">Message {sellerName} for how they take payment.</p>
-                )}
-                {payment?.note && <p className="mt-2 text-sm break-words">{payment.note}</p>}
+                <PayTo name={sellerName} payment={payment} />
               </div>
               <MarkClaimPaid claimBatchId={batch.batchId} total={total} sellerName={sellerName} />
             </>

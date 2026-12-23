@@ -221,13 +221,14 @@ export default function PrivacyPage() {
         profile unless you add it yourself.
       </p>
       <p>
-        Premium Bandai accounts are made by one team member, on email accounts he provides. A
-        request for them stores only how many you asked for, the price, and any note; he is sent a
-        DM naming you, how many, and the total, and nobody else on the team works them. He enters
+        Premium Bandai accounts are made by one team member, on email accounts they provide. A
+        request for them stores only how many you asked for, the price, and any note; that
+        person is sent a DM naming you, how many, and the total, and nobody else on the team works
+        them. They enter
         each account&rsquo;s Premium Bandai login and the login for its email account.{" "}
         <strong>Both include passwords, so both are encrypted</strong> like the Target logins, and
-        opened the same way: by you once the request is complete, by him, or by an Okie admin, with
-        each opening recorded. He never sees the inboxes or app passwords you&rsquo;ve saved here.
+        opened the same way: by you once the request is complete, by them, or by an Okie admin, with
+        each opening recorded. They never see the inboxes or app passwords you&rsquo;ve saved here.
       </p>
 
       <h2>The Marketplace</h2>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { COUNT_WARN } from "@/components/ui/styles";
+import { COUNT_WARN, PAGE_TITLE } from "@/components/ui/styles";
 
 export type PageTab = {
   href: string;
@@ -15,17 +15,27 @@ export type PageTab = {
  *
  * Links, not buttons: the tab is in the address. On a phone the row scrolls sideways, and the
  * button is left to the page to place, where it has room.
+ *
+ * Someone with only one tab has nothing to switch between, so they get the page's title.
  */
 export function PageTabs({
   title,
   tabs,
   action,
 }: {
-  /** The page's name, for a screen reader: the current tab says it to everyone else. */
+  /** The page's name. Only a screen reader hears it where there are tabs: they say it. */
   title: string;
   tabs: PageTab[];
   action?: ReactNode;
 }) {
+  if (tabs.length === 1) {
+    return (
+      <div className="flex items-center justify-between gap-6 sm:min-h-[3.0625rem]">
+        <h1 className={PAGE_TITLE}>{title}</h1>
+        {action && <div className="hidden sm:block">{action}</div>}
+      </div>
+    );
+  }
   return (
     // As tall as it is with a button, so the tabs don't move between one that has it and one
     // that doesn't.

@@ -204,15 +204,16 @@ export function bandaiQuote(count: number): BandaiQuote {
   return { count: qty, unitCents, totalCents: qty * unitCents, bulk };
 }
 
-/** "HMEs, Target accounts and Pokémon Center sign-ups" -- what a special asks for. */
-export function specialServicesLabel(
-  rule: Pick<GenSpecialRule, "requiresHme" | "requiresTarget" | "requiresPkc">,
+/** "HMEs and Target accounts, 750 or more emails" -- what a request has to include. */
+export function specialNeeds(
+  rule: Pick<GenSpecialRule, "requiresHme" | "requiresTarget" | "requiresPkc" | "minEmails">,
 ): string {
   const parts: string[] = [];
   if (rule.requiresHme) parts.push("HMEs");
   if (rule.requiresTarget) parts.push("Target accounts");
   if (rule.requiresPkc) parts.push(SERVICE_LABELS.pkc);
-  return parts.length ? listNames(parts) : "Any services";
+  const min = Math.max(1, rule.minEmails);
+  return `${parts.length ? listNames(parts) : "Any services"}${min === 1 ? "" : `, ${min} or more emails`}`;
 }
 
 /** "$700 in total", "20% off", "$50 off". */
@@ -231,7 +232,5 @@ export function specialRewardLabel(rule: Pick<GenSpecialRule, "kind" | "value">)
 
 /** "HMEs, Target accounts and Pokémon Center sign-ups, 750 or more emails: $700 in total" */
 export function describeSpecial(rule: GenSpecialRule): string {
-  const min = Math.max(1, rule.minEmails);
-  const emails = min === 1 ? "" : `, ${min} or more emails`;
-  return `${specialServicesLabel(rule)}${emails}: ${specialRewardLabel(rule)}`;
+  return `${specialNeeds(rule)}: ${specialRewardLabel(rule)}`;
 }

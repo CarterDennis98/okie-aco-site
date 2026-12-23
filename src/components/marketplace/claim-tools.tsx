@@ -12,6 +12,13 @@ import {
 import { Field, SelectField } from "@/components/ui/field";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import { BUTTON_OUTLINE_SM, BUTTON_PRIMARY, BUTTON_QUIET } from "@/components/ui/styles";
+import {
+  MessageLine,
+  OFFLINE,
+  useRun,
+  type Message,
+  type RunResult,
+} from "@/components/ui/use-run";
 import type { CheckoutChoice } from "@/db/queries/marketplace";
 import type { ClaimStatus } from "@/generated/prisma/enums";
 import { changeClaimCheckout, markClaimPaid } from "@/lib/marketplace/actions";
@@ -30,47 +37,9 @@ import {
  * before it's ordered.
  */
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
-type Message = { ok: boolean; text: string } | null;
-
-const OFFLINE = { ok: false as const, error: "That didn't go through. Check your connection." };
 const tool = `${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`;
 const primary = `${BUTTON_PRIMARY} min-h-11 sm:min-h-10`;
 const quiet = `${BUTTON_QUIET} min-h-11 px-1 sm:min-h-10`;
-
-function MessageLine({ message }: { message: Message }) {
-  if (!message) return null;
-  return (
-    <p
-      role={message.ok ? "status" : "alert"}
-      className={`text-sm ${message.ok ? "" : "text-[var(--color-warn)]"}`}
-    >
-      {message.text}
-    </p>
-  );
-}
-
-/** A button's save, what it said, and the page read again after it. */
-function useRun() {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [message, setMessage] = useState<Message>(null);
-  const run = (action: () => Promise<Result>) => {
-    setMessage(null);
-    start(async () => {
-      const result = await action().catch(() => OFFLINE);
-      setMessage(
-        result.ok
-          ? result.message
-            ? { ok: true, text: result.message }
-            : null
-          : { ok: false, text: result.error },
-      );
-      if (result.ok) router.refresh();
-    });
-  };
-  return { pending, message, setMessage, run };
-}
 
 export function MarkFeesPaidButton({ claimIds, total }: { claimIds: string[]; total: string }) {
   const { pending, message, run } = useRun();
@@ -193,7 +162,7 @@ export function UpdateOrder({
           {open === "update" ? (
             <PanelForm
               key="update"
-              action={(form): Promise<Result> =>
+              action={(form): Promise<RunResult> =>
                 updateClaimProgress({
                   claimId: claim.id,
                   status,
@@ -259,7 +228,7 @@ export function UpdateOrder({
           ) : (
             <PanelForm
               key="cancel"
-              action={(form): Promise<Result> =>
+              action={(form): Promise<RunResult> =>
                 cancelClaim({
                   claimId: claim.id,
                   reason: text(form, "reason"),
