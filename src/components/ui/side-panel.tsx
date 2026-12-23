@@ -49,11 +49,14 @@ const FOOTER =
 
 export function SidePanel({
   title,
+  over,
   lead,
   onClose,
   children,
 }: {
   title: string;
+  /** Smaller, over the title: the set a product is in. */
+  over?: string;
   /** Before the title: a retailer's logo. */
   lead?: ReactNode;
   onClose: () => void;
@@ -80,7 +83,7 @@ export function SidePanel({
   return (
     <dialog
       ref={dialog}
-      aria-label={title}
+      aria-label={over ? `${over} ${title}` : title}
       onCancel={(event) => {
         // A file field's own Cancel arrives here too, and isn't about the panel.
         if (event.target !== dialog.current) return;
@@ -98,9 +101,10 @@ export function SidePanel({
     >
       <header className="flex shrink-0 items-center gap-3 px-5 py-4 sm:px-6">
         {lead}
-        <h2 className="min-w-0 flex-1 text-xl font-bold tracking-tight break-words text-white">
-          {title}
-        </h2>
+        <div className="min-w-0 flex-1 break-words">
+          {over && <p className="text-sm text-[var(--color-muted)]">{over}</p>}
+          <h2 className="text-xl font-bold tracking-tight text-white">{title}</h2>
+        </div>
         <button
           type="button"
           onClick={() => leave(onClose)}

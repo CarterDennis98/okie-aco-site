@@ -91,6 +91,7 @@ export function ProductPanel({
   return (
     <SidePanel
       title={product.name}
+      over={product.setName || undefined}
       lead={<ProductImage src={product.imageUrl} size="size-12" />}
       onClose={onClose}
     >
