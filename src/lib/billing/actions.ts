@@ -71,7 +71,7 @@ function requestedCents(
   if (cents === null) return { error: "Enter an amount like 12.50." };
   if (cents === 0) return { error: "Enter an amount greater than zero." };
   if (cents > remaining) {
-    return { error: `That is more than the ${money(remaining)} still outstanding.` };
+    return { error: `That’s more than the ${money(remaining)} left to pay.` };
   }
   return { cents };
 }
@@ -99,7 +99,7 @@ export async function claimBillPaid(form: FormData): Promise<BillingResult> {
   const billId = String(form.get("billId") ?? "");
   const method = String(form.get("method") ?? "");
 
-  if (!isPaymentMethod(method)) return { ok: false, error: "Pick how you sent it." };
+  if (!isPaymentMethod(method)) return { ok: false, error: "Choose how you paid." };
 
   const bill = await prisma.pasBill.findFirst({
     where: { id: billId, discordUserId: viewer.discordUserId, run: { dryRun: false } },
@@ -113,10 +113,10 @@ export async function claimBillPaid(form: FormData): Promise<BillingResult> {
     },
   });
   if (!bill) return { ok: false, error: "Not found." };
-  if (bill.paidAt) return { ok: false, error: "This charge is already settled." };
+  if (bill.paidAt) return { ok: false, error: "This charge is already paid." };
 
   const remaining = outstanding(bill);
-  if (remaining === 0) return { ok: false, error: "Nothing outstanding on this charge." };
+  if (remaining === 0) return { ok: false, error: "There’s nothing left to pay on this charge." };
 
   // Claiming part of a balance is allowed: a member paying half should be able to say so
   // rather than claim the whole amount and leave the operator to discover otherwise.
@@ -170,11 +170,16 @@ export async function unclaimBillPaid(form: FormData): Promise<BillingResult> {
   if (!bill) return { ok: false, error: "Not found." };
   // Once the operator has confirmed, the member withdrawing the claim would leave a
   // confirmed payment with nothing that says it was ever claimed. Ask them instead.
-  if (bill.paidAt) return { ok: false, error: "Already confirmed — message the operator." };
+  if (bill.paidAt) return { ok: false, error: "This payment is already confirmed." };
 
   await prisma.pasBill.update({
     where: { id: bill.id },
-    data: { paidClaimedAt: null, paidClaimedMethod: null, paidClaimedNote: null },
+    data: {
+      paidClaimedAt: null,
+      paidClaimedMethod: null,
+      paidClaimedNote: null,
+      paidClaimedCents: null,
+    },
   });
 
   revalidatePath("/dashboard");
@@ -212,10 +217,10 @@ export async function confirmBillPaid(form: FormData): Promise<BillingResult> {
     },
   });
   if (!bill) return { ok: false, error: "Not found." };
-  if (bill.paidAt) return { ok: false, error: "Already settled in full." };
+  if (bill.paidAt) return { ok: false, error: "This charge is already paid." };
 
   const remaining = outstanding(bill);
-  if (remaining === 0) return { ok: false, error: "Nothing outstanding on this charge." };
+  if (remaining === 0) return { ok: false, error: "There’s nothing left to pay on this charge." };
 
   const asked = requestedCents(form, "amount", remaining);
   if ("error" in asked) return { ok: false, error: asked.error };

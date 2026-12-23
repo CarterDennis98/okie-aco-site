@@ -48,6 +48,11 @@ export function dropName(label: string): string {
   return label.replace(" · ", " ");
 }
 
+/** "12/18/2026", "Premium Bandai 9/27/2026": a name with no need of the date beside it. */
+export function namesItsDate(label: string): boolean {
+  return /\d{1,2}\/\d{1,2}\/\d{4}/.test(label);
+}
+
 /** Thousands separators, for the headline counters. */
 export function count(n: number): string {
   return n.toLocaleString("en-US");

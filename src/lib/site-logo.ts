@@ -12,7 +12,7 @@ import { siteStyle } from "@/lib/sites";
  * "chunking context does not support external modules (request: node:fs)". Resolve
  * here, pass the result down as a prop.
  *
- * A missing file degrades to a monogram chip rather than a broken image, which is what
+ * A missing file falls back to the retailer's name rather than a broken image, which is what
  * makes it safe for a vendor bot to start reporting a retailer we have no artwork for.
  */
 export function resolveSiteLogo(site: string | null): string | null {

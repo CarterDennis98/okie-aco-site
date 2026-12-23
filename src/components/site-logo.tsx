@@ -32,8 +32,9 @@ export function SiteLogo({
       width={width}
       height={height}
       style={{ width, height }}
-      // Only the marks measured as illegible on the dark page get a plate (lib/sites.ts).
-      className={style.needsLightBacking ? "rounded-control bg-white" : undefined}
+      // Kept in proportion where a column is narrower than a wide logo. Only the marks measured
+      // as illegible on the dark page get a plate (lib/sites.ts).
+      className={`object-contain ${style.needsLightBacking ? "rounded-control bg-white" : ""}`}
     />
   );
 }

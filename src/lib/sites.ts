@@ -1,41 +1,8 @@
-/**
- * Per-retailer chip styling and the supported-sites list.
- *
- * Colour is deliberately NOT the identity channel. Validated against the dataviz six
- * checks on the chip surface (#2D2D2D, dark mode):
- *
- *   - Target #CC0000 sits ΔE 4.9 from Okie's own brand red #E30613 under normal
- *     vision — below the 15 floor, i.e. genuinely hard to tell apart.
- *   - Costco #E31837 is a third red: ΔE2000 7.3 from #E30613 and 10.6 from Target's
- *     #CC0000, measured on the raw tints. Below floor against both, so red now marks
- *     the brand and two of the retailers we ship to.
- *   - Pokémon Center yellow and Best Buy yellow are ΔE 10.6 apart. Also below floor.
- *   - Walmart and Sam's Club are both corporate blue, and deliberately so.
- *   - Target red (2.34:1) and Walmart blue (2.79:1) don't even clear 3:1 as UI shapes
- *     on a dark surface, so they can't be chip fills or chip text.
- *   - Crunchyroll #FF8D0E is the one tint clear of all the others -- the nearest is
- *     Pokémon Center yellow at ΔE2000 22.1 -- which fixes nothing about the rest.
- *   - Premium Bandai gold #F4C646 is a third yellow: ΔE2000 4.2 from Pokémon Center's
- *     and 8.9 from Best Buy's, below floor against both.
- *   - Topps #D71921 and Mattel #E3000B are two more reds, and the closest pair yet. Mattel
- *     sits ΔE2000 1.0 from the brand's #E30613 -- the same red, to the eye -- and Topps
- *     3.2 from it and 3.9 from Mattel. Neither clears 5.5 against Target or Costco, and
- *     like Target's neither clears 3:1 as a UI shape on the chip (2.66:1, 2.80:1).
- *   - Menards #F58220 is the middle stripe of its logo's own swoosh, and the least bad of
- *     the three: the swoosh's red sits ΔE2000 3.5 from the brand's (a sixth red), its yellow
- *     5.3 from Best Buy's. The orange is 4.3 from Crunchyroll's, below floor against that
- *     one tint, and 23.6 or more from every other.
- *
- * No arrangement of these hues passes. The LOGO and the site NAME carry identity; the
- * tint is decorative reinforcement used at low alpha behind readable text, so it gates
- * nothing.
- */
+/** What the site knows about each retailer: its name, its logo, and how its bot is run. */
 
 export type SiteStyle = {
   key: string;
   label: string;
-  /** Decorative tint, applied at low alpha. Never the sole identity channel. */
-  tint: string;
   logo: string;
   /** Intrinsic size, so next/image gets the aspect right. These vary a lot -- Target
    *  is square, Walmart and Sam's Club are 16:9 -- which is why logos sit in a
@@ -363,7 +330,6 @@ export type SiteStyle = {
 const SITES: Record<string, Omit<SiteStyle, "key">> = {
   target: {
     label: "Target",
-    tint: "#CC0000",
     logo: "/target-logo.png",
     width: 5400,
     height: 5400,
@@ -378,7 +344,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   walmart: {
     label: "Walmart",
-    tint: "#0071CE",
     logo: "/walmart-logo.png",
     width: 3840,
     height: 2160,
@@ -388,7 +353,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   "pokemon-center": {
     label: "Pokémon Center",
-    tint: "#FFCB05",
     logo: "/pokemon-center-logo.png",
     width: 897,
     height: 900,
@@ -407,7 +371,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   "best-buy": {
     label: "Best Buy",
-    tint: "#FFE000",
     logo: "/best-buy-logo.png",
     width: 1573,
     height: 1008,
@@ -416,7 +379,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   "sams-club": {
     label: "Sam's Club",
-    tint: "#0067A0",
     logo: "/sams-club-logo.png",
     width: 3840,
     height: 2160,
@@ -424,7 +386,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   costco: {
     label: "Costco",
-    tint: "#E31837",
     logo: "/costco-logo.png",
     width: 1571,
     height: 1519,
@@ -455,8 +416,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   crunchyroll: {
     label: "Crunchyroll",
-    // Sampled from the logo itself, so the chip's tint and the mark sitting on it agree.
-    tint: "#FF8D0E",
     logo: "/crunchyroll-logo.png",
     width: 3840,
     height: 2160,
@@ -476,8 +435,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   "premium-bandai": {
     label: "Premium Bandai",
-    // The median of the logo's own gold, so the chip and the mark on it agree.
-    tint: "#F4C646",
     logo: "/bandai-logo.png",
     width: 394,
     height: 381,
@@ -496,8 +453,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   topps: {
     label: "Topps",
-    // Sampled from the logo itself, like Crunchyroll's.
-    tint: "#D71921",
     logo: "/topps-logo.png",
     width: 1280,
     height: 613,
@@ -524,7 +479,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   mattel: {
     label: "Mattel",
-    tint: "#E3000B",
     logo: "/mattel-logo.png",
     width: 1280,
     height: 1284,
@@ -550,9 +504,6 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
   },
   menards: {
     label: "Menards",
-    // The middle stripe of the logo's own swoosh. See the header for why not its red or
-    // its yellow.
-    tint: "#F58220",
     logo: "/menards-logo.png",
     width: 4700,
     height: 2000,
@@ -817,9 +768,9 @@ export function siteStyle(site: string | null | undefined): SiteStyle {
   const known = SITES[key];
   if (known) return { key, ...known };
 
-  // Unknown retailer: neutral chip, still labelled. New sites appear without warning
+  // Unknown retailer: its name, with no logo. New sites appear without warning
   // when a vendor bot adds one, and that must never render as a broken image.
-  return { key, label: site ?? "Unknown", tint: "#A6A6A6", logo: "", width: 1, height: 1 };
+  return { key, label: site ?? "Unknown", logo: "", width: 1, height: 1 };
 }
 
 /**
@@ -844,7 +795,6 @@ export function groupBySite<T extends { site: string | null }>(
   return [...groups.values()];
 }
 
-/** First letter of each word, max 2 — the fallback when no logo file exists. */
 /**
  * The retailer most of these were bought from, for the one logo a drop's row has room for.
  * Null when none of them says.
@@ -857,29 +807,4 @@ export function mainSite(
     if (site) units.set(siteKey(site), (units.get(siteKey(site)) ?? 0) + quantity);
   }
   return [...units].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-}
-
-export function siteMonogram(label: string): string {
-  return label
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
-/**
- * Ink or white for a label sitting INSIDE a coloured fill, chosen by the fill's
- * luminance. Measured on the actual tints: hardcoding ink would fail on Target
- * (3.18:1) and Walmart (3.79:1), while white fails on both yellows (1.5:1, 1.3:1).
- * Picking per-fill clears 4.5:1 on all of them.
- */
-export function onTint(hex: string): "#121212" | "#FFFFFF" {
-  const rgb = hex.replace("#", "");
-  const channel = (i: number) => {
-    const v = parseInt(rgb.slice(i, i + 2), 16) / 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  };
-  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
-  // Cross-over is where contrast against black and white are equal.
-  return luminance > 0.179 ? "#121212" : "#FFFFFF";
 }

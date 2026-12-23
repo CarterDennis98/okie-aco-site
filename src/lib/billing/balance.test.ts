@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FeeRow } from "@/db/queries/fees";
-import type { MemberChargeSummary } from "@/db/queries/member";
-import { balanceOf, chargeRows } from "@/lib/billing/balance";
+import type { MemberChargeDetail, MemberChargeSummary } from "@/db/queries/member";
+import { balanceOf, chargeRows, chargeSum } from "@/lib/billing/balance";
 
 const OPERATOR = "999900000000007001";
 const CHESS = "397045810996576266";
@@ -133,10 +133,95 @@ describe("chargeRows", () => {
     expect(cents({ paidCents: 3000, paidAt: day(11) })).toBe(3000);
   });
 
+  it("leaves the date to the title when a drop is named by it", () => {
+    const [dated, named] = chargeRows(
+      [charge("a", { dropLabel: "12/18/2026" }), charge("b", { windowStart: day(1) })],
+      [],
+    );
+    expect(dated.titleHasDate).toBe(true);
+    expect(named.titleHasDate).toBe(false);
+  });
+
   it("gives a due date only to a fee still to send", () => {
     const due = (status: FeeRow["status"]) => chargeRows([], [fee("f", { status })])[0].dueAt;
     expect(due("unpaid")).toEqual(day(24));
     expect(due("sent")).toBeNull();
     expect(due("paid")).toBeNull();
+  });
+});
+
+describe("chargeSum", () => {
+  type Sum = Parameters<typeof chargeSum>[0];
+  const line = (id: string, subtotalCents: number): MemberChargeDetail["lines"][number] => ({
+    id,
+    label: id,
+    qty: 1,
+    feeCents: subtotalCents,
+    subtotalCents,
+    imageUrl: null,
+  });
+  const paid = (n: number, amountCents: number, method: string | null = "venmo") => ({
+    id: `p${n}`,
+    amountCents,
+    method,
+    recordedAt: day(n),
+  });
+  /** Its rows as a member reads them, with the big one marked. */
+  const sum = (over: Partial<Sum>) =>
+    chargeSum(
+      {
+        discountCents: 0,
+        creditCents: 0,
+        totalCents: 5000,
+        paidCents: 0,
+        paidAt: null,
+        lines: [line("a", 3000), line("b", 2000)],
+        payments: [],
+        ...over,
+      },
+      day(22),
+    ).map((row) => `${row.label} ${row.cents / 100}${row.strong ? " *" : ""}`);
+
+  it("is only the total with nothing off and nothing paid", () => {
+    expect(sum({})).toEqual(["Total 50 *"]);
+  });
+
+  it("is left out for one product, whose own amount is the total", () => {
+    expect(sum({ lines: [line("a", 5000)] })).toEqual([]);
+    expect(sum({ lines: [line("a", 6000)], discountCents: 1000 })).toEqual([
+      "Discount -10",
+      "Total 50 *",
+    ]);
+  });
+
+  it("takes off the discount, then the credit", () => {
+    expect(sum({ discountCents: 1400, creditCents: 600, totalCents: 3000 })).toEqual([
+      "Discount -14",
+      "ACO credit -6",
+      "Total 30 *",
+    ]);
+  });
+
+  it("ends on what's left once part of it is paid", () => {
+    expect(sum({ paidCents: 2000, payments: [paid(20, 2000)] })).toEqual([
+      "Total 50",
+      "Paid Dec 20 with Venmo -20",
+      "Left to pay 30 *",
+    ]);
+  });
+
+  it("ends on the payments once all of it is", () => {
+    expect(
+      sum({ paidCents: 5000, paidAt: day(21), payments: [paid(20, 2000), paid(21, 3000, null)] }),
+    ).toEqual(["Total 50 *", "Paid Dec 20 with Venmo -20", "Paid Dec 21 -30"]);
+  });
+
+  it("shows a payment recorded by mistake, and that it was taken back", () => {
+    expect(sum({ payments: [paid(20, 5000), paid(21, -5000, "reversal")] })).toEqual([
+      "Total 50",
+      "Paid Dec 20 with Venmo -50",
+      "Payment taken back Dec 21 50",
+      "Left to pay 50 *",
+    ]);
   });
 });

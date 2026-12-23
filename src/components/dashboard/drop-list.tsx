@@ -4,7 +4,7 @@ import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import { SECTION_TITLE } from "@/components/ui/styles";
 import type { DropGroup, MemberDropCheckouts } from "@/db/queries/drop-checkouts";
-import { count, dropName, plural, shortDate } from "@/lib/format";
+import { count, dropName, namesItsDate, plural, shortDate } from "@/lib/format";
 import { resolveSiteLogo } from "@/lib/site-logo";
 
 /**
@@ -52,10 +52,12 @@ function Drop({ drop }: { drop: DropGroup }) {
             <span className="block text-sm font-semibold text-white">
               {dropName(drop.dropLabel)}
             </span>
-            <span className="block text-xs text-[var(--color-muted)]">
-              {/* The leftovers between drops can span weeks; a drop is one night. */}
-              {drop.runId === null && from !== to ? `${from} to ${to}` : from}
-            </span>
+            {!namesItsDate(drop.dropLabel) && (
+              <span className="block text-xs text-[var(--color-muted)]">
+                {/* The leftovers between drops can span weeks; a drop is one night. */}
+                {drop.runId === null && from !== to ? `${from} to ${to}` : from}
+              </span>
+            )}
           </span>
           <span className="text-sm font-semibold text-white tabular-nums">
             {count(drop.unitCount)} {plural(drop.unitCount, "item")}

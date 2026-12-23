@@ -1,7 +1,8 @@
 import type { FeeRow } from "@/db/queries/fees";
-import type { MemberChargeSummary } from "@/db/queries/member";
+import type { MemberChargeDetail, MemberChargeSummary } from "@/db/queries/member";
+import { paidWith } from "@/lib/billing/methods";
 import { otherPayee, payHint } from "@/lib/billing/payees";
-import { dropName } from "@/lib/format";
+import { dropName, namesItsDate, shortDate } from "@/lib/format";
 import { money } from "@/lib/money";
 
 /**
@@ -80,6 +81,8 @@ export type ChargeRow = {
   title: string;
   site: string | null;
   date: Date;
+  /** The title already says when: a drop is named by its date. */
+  titleHasDate: boolean;
   /** "Pay chess", "Sent to chess, not confirmed", "Paid to chess". */
   status: string;
   /** When it has to be paid by. Only on one still to send. */
@@ -89,13 +92,23 @@ export type ChargeRow = {
   paid: boolean;
 };
 
+/** Who a charge is paid to, as the member knows them. */
+export function payeeName(payeeId: string): string {
+  return otherPayee(payeeId)?.name ?? "Okie ACO";
+}
+
+/** A settled charge: who was paid, or that credit covered it and nobody had to be. */
+export function paidStatus(
+  charge: Pick<MemberChargeSummary, "payeeId" | "creditCents" | "totalCents">,
+): string {
+  return charge.creditCents > 0 && charge.totalCents === 0
+    ? "Covered by ACO credit"
+    : `Paid to ${payeeName(charge.payeeId)}`;
+}
+
 function chargeStatus(charge: MemberChargeSummary): string {
-  const to = otherPayee(charge.payeeId)?.name ?? "Okie ACO";
-  if (charge.paidAt) {
-    return charge.creditCents > 0 && charge.totalCents === 0
-      ? "Covered by ACO credit"
-      : `Paid to ${to}`;
-  }
+  if (charge.paidAt) return paidStatus(charge);
+  const to = payeeName(charge.payeeId);
   const sent = sentCents(charge);
   if (sent === 0) return `Pay ${to}`;
   return sent < leftCents(charge)
@@ -121,6 +134,7 @@ export function chargeRows(
       title: dropName(charge.dropLabel),
       site: charge.site,
       date: charge.windowStart,
+      titleHasDate: namesItsDate(charge.dropLabel),
       status: chargeStatus(charge),
       dueAt: null,
       cents: charge.paidAt ? charge.totalCents : leftCents(charge),
@@ -132,6 +146,7 @@ export function chargeRows(
       title: fee.title,
       site: fee.site,
       date: fee.date,
+      titleHasDate: false,
       status: FEE_STATUS[fee.status](fee.payeeName),
       dueAt: fee.status === "unpaid" ? fee.dueAt : null,
       cents: fee.status === "paid" ? fee.totalCents : fee.owedCents,
@@ -141,4 +156,54 @@ export function chargeRows(
   return rows.sort(
     (a, b) => Number(a.paid) - Number(b.paid) || b.date.getTime() - a.date.getTime(),
   );
+}
+
+export type SumRow = {
+  key: string;
+  label: string;
+  /** Below zero for what comes off. */
+  cents: number;
+  /** What it all comes to: the total, or what's left once something's been paid. */
+  strong: boolean;
+};
+
+/**
+ * What a charge's products come to, under them: what came off, the total, each payment, and
+ * what's left. Nothing for one product with nothing off it and nothing paid: its own amount
+ * is the total.
+ */
+export function chargeSum(
+  charge: Pick<
+    MemberChargeDetail,
+    "discountCents" | "creditCents" | "totalCents" | "paidCents" | "paidAt" | "lines" | "payments"
+  >,
+  now: Date = new Date(),
+): SumRow[] {
+  const { discountCents, creditCents, totalCents, lines, payments } = charge;
+  if (lines.length === 1 && lines[0].subtotalCents === totalCents && payments.length === 0) {
+    return [];
+  }
+
+  const rows: SumRow[] = [];
+  const add = (key: string, label: string, cents: number, strong = false) =>
+    rows.push({ key, label, cents, strong });
+  // Just "Discount" -- naming the OG role or its rate would leak what the perk is to anyone who
+  // screenshots a bill. The figure is still shown, because it is what they were actually charged.
+  if (discountCents > 0) add("discount", "Discount", -discountCents);
+  if (creditCents > 0) add("credit", "ACO credit", -creditCents);
+
+  const left = leftCents({ ...charge, paidClaimedAt: null, paidClaimedCents: null });
+  const partPaid = payments.length > 0 && left > 0;
+  add("total", "Total", totalCents, !partPaid);
+  for (const { id, amountCents, method, recordedAt } of payments) {
+    const day = shortDate(recordedAt, now);
+    add(
+      id,
+      // A reversal is a payment below zero: recorded by mistake, then taken back.
+      amountCents < 0 ? `Payment taken back ${day}` : `Paid ${day}${paidWith(method)}`,
+      -amountCents,
+    );
+  }
+  if (partPaid) add("left", "Left to pay", left, true);
+  return rows;
 }

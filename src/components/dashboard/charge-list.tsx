@@ -44,7 +44,7 @@ function Charge({ row }: { row: ChargeRow }) {
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-white">{row.title}</span>
           <span className="flex flex-wrap gap-x-3.5 text-xs text-[var(--color-muted)]">
-            <span>{shortDate(row.date)}</span>
+            {!row.titleHasDate && <span>{shortDate(row.date)}</span>}
             <span>{row.status}</span>
             {row.dueAt && (
               <span className="text-[var(--color-warn)]">Due {raffleTimeLabel(row.dueAt)}</span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listNames, person, shortDate } from "@/lib/format";
+import { listNames, namesItsDate, person, shortDate } from "@/lib/format";
 
 describe("listNames", () => {
   it("reads as a person would say it", () => {
@@ -26,6 +26,14 @@ describe("shortDate", () => {
     expect(shortDate(new Date("2025-12-18T18:00:00Z"), now)).toBe("Dec 18, 2025");
     // New Year's Eve in Central, already January in UTC.
     expect(shortDate(new Date("2027-01-01T03:00:00Z"), now)).toBe("Dec 31");
+  });
+});
+
+describe("namesItsDate", () => {
+  it("knows a drop named by its date from one that isn't", () => {
+    expect(namesItsDate("12/18/2026")).toBe(true);
+    expect(namesItsDate("Premium Bandai · 9/27/2026")).toBe(true);
+    expect(namesItsDate("Not in a billed drop")).toBe(false);
   });
 });
 

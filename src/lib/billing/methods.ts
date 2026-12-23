@@ -26,6 +26,17 @@ export function isPaymentMethod(value: string): value is PaymentMethod {
   return BY_VALUE.has(value);
 }
 
+/**
+ * How a payment was made, to go after it: "Paid Dec 21" + " with Venmo". Empty where there's
+ * nothing to name: "other", or a method the site writes itself (a reversal, a fee settled
+ * before the site launched).
+ */
+export function paidWith(value: string | null): string {
+  const label = value && value !== "other" ? BY_VALUE.get(value) : undefined;
+  if (!label) return "";
+  return ` with ${value === "cash" ? "cash" : label}`;
+}
+
 /** Display form. Unknown values are echoed rather than dropped -- an older row that
  *  predates a change to this list should still render as whatever it recorded. */
 export function methodLabel(value: string | null): string {

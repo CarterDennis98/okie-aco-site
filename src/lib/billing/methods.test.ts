@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PAYMENT_METHODS, isPaymentMethod, methodLabel } from "@/lib/billing/methods";
+import { PAYMENT_METHODS, isPaymentMethod, methodLabel, paidWith } from "@/lib/billing/methods";
 
 describe("payment methods", () => {
   it("accepts every value it offers", () => {
@@ -27,5 +27,18 @@ describe("payment methods", () => {
 
   it("says so when no method was recorded", () => {
     expect(methodLabel(null)).toBe("Not stated");
+  });
+});
+
+describe("paidWith", () => {
+  it("names the method, to go after how it was paid", () => {
+    expect(paidWith("cashapp")).toBe(" with Cash App");
+    expect(paidWith("cash")).toBe(" with cash");
+  });
+
+  it("is empty where the method says nothing to a member", () => {
+    // "pre-launch" is what scripts/settle-legacy.ts writes.
+    for (const method of ["other", "reversal", "pre-launch", null])
+      expect(paidWith(method)).toBe("");
   });
 });

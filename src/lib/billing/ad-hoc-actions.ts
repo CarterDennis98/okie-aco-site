@@ -121,7 +121,7 @@ export async function issueAdHocFee(form: FormData): Promise<IssueResult> {
   }
 
   // Every line needs an item. A product nobody has billed before gets one, filed under this
-  // retailer so the member's charge shows its chip; an existing item is never rewritten.
+  // retailer so the member's charge shows its logo; an existing item is never rewritten.
   const itemIds = new Map<string, string>();
   for (const line of parsed.lines) {
     const item = await prisma.item.upsert({

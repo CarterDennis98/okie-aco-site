@@ -15,9 +15,7 @@ import {
   loginOnlySiteKeys,
   siteChangesApplyImmediately,
   siteKey,
-  siteMonogram,
   siteStyle,
-  onTint,
   selfServeSiteKeys,
   supportedSites,
   siteBotGeneratesPhone,
@@ -132,26 +130,10 @@ describe("siteStyle", () => {
     }
   });
 
-  it("degrades to a labelled neutral chip instead of a broken image", () => {
+  it("falls back to the name, with no logo, instead of a broken image", () => {
     const style = siteStyle("Some New Store");
     expect(style.logo).toBe("");
     expect(style.label).toBe("Some New Store");
-    expect(siteMonogram(style.label)).toBe("SN");
-  });
-});
-
-describe("onTint", () => {
-  it("picks ink or white per fill, since neither works for all of them", () => {
-    // Hardcoding ink fails on Target and Walmart; hardcoding white fails on the yellows.
-    expect(onTint("#CC0000")).toBe("#FFFFFF"); // Target red
-    expect(onTint("#0071CE")).toBe("#FFFFFF"); // Walmart blue
-    expect(onTint("#FFCB05")).toBe("#121212"); // Pokemon Center yellow
-    expect(onTint("#FFE000")).toBe("#121212"); // Best Buy yellow
-    expect(onTint("#FF8D0E")).toBe("#121212"); // Crunchyroll orange
-    expect(onTint("#F4C646")).toBe("#121212"); // Premium Bandai gold
-    expect(onTint("#D71921")).toBe("#FFFFFF"); // Topps red
-    expect(onTint("#E3000B")).toBe("#FFFFFF"); // Mattel red
-    expect(onTint("#F58220")).toBe("#121212"); // Menards orange
   });
 });
 

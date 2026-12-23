@@ -1,8 +1,14 @@
 import { Fact, Facts } from "@/components/ui/facts";
-import { staffMethodLabel, type StaffPaymentInfo } from "@/lib/staff/payment";
+import { staffMethodLabel } from "@/lib/staff/payment";
 
-/** How someone on the team takes payment, for the member paying them. No "use client". */
-export function PayTo({ name, payment }: { name: string; payment: StaffPaymentInfo | null }) {
+/** How someone takes payment, for the member paying them. No "use client". */
+export function PayTo({
+  name,
+  payment,
+}: {
+  name: string;
+  payment: { handles: readonly { method: string; value: string }[]; note: string | null } | null;
+}) {
   return (
     <>
       {payment && payment.handles.length > 0 ? (

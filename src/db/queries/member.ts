@@ -190,24 +190,20 @@ export type MemberChargeDetail = {
   /** Who they pay for this charge. See lib/billing/payees.ts. */
   payeeId: string;
   dropLabel: string;
-  windowStart: Date;
-  windowEnd: Date;
-  subtotalCents: number;
   discountCents: number;
   /** ACO credit this charge spent. See PasBill.creditCents. */
   creditCents: number;
   totalCents: number;
-  ogApplied: boolean;
   /** Recorded as received so far. Less than the total means part-paid, not paid. */
   paidCents: number;
   paidAt: Date | null;
   paidClaimedAt: Date | null;
   paidClaimedCents: number | null;
   paidClaimedMethod: string | null;
-  paidClaimedNote: string | null;
-  /** Retailers this charge's products came from, for the chips. Usually one. */
+  /** Retailers this charge's products came from, for their logos. Usually one. */
   sites: { site: string; logo: string | null }[];
   lines: MemberChargeLine[];
+  /** Oldest first. Below zero for one recorded by mistake and taken back. */
   payments: { id: string; amountCents: number; method: string | null; recordedAt: Date }[];
 };
 
@@ -231,20 +227,17 @@ export async function getMemberCharge(
     select: {
       id: true,
       payeeId: true,
-      subtotalCents: true,
       discountCents: true,
       creditCents: true,
       totalCents: true,
-      ogApplied: true,
       paidAt: true,
       paidCents: true,
       paidClaimedAt: true,
       paidClaimedCents: true,
       paidClaimedMethod: true,
-      paidClaimedNote: true,
       // dmText is deliberately NOT selected. The column still stores the exact message
       // as the dispute record, but the member's own page doesn't paste it back at them.
-      run: { select: { dropLabel: true, windowStart: true, windowEnd: true } },
+      run: { select: { dropLabel: true } },
       lines: {
         orderBy: { subtotalCents: "desc" },
         select: {
@@ -259,7 +252,7 @@ export async function getMemberCharge(
         },
       },
       payments: {
-        orderBy: { recordedAt: "desc" },
+        orderBy: { recordedAt: "asc" },
         select: { id: true, amountCents: true, method: true, recordedAt: true },
       },
     },
@@ -267,7 +260,7 @@ export async function getMemberCharge(
   if (!bill) return null;
 
   // Distinct retailers across the charge's products, in first-seen order. A drop that
-  // spanned two stores yields two chips; the common case is one.
+  // spanned two stores yields two logos; the common case is one.
   const sites = [
     ...new Set(bill.lines.map((line) => line.item?.source).filter((s): s is string => Boolean(s))),
   ].map((site) => ({ site, logo: resolveSiteLogo(site) }));
@@ -276,19 +269,14 @@ export async function getMemberCharge(
     id: bill.id,
     payeeId: bill.payeeId,
     dropLabel: bill.run.dropLabel,
-    windowStart: bill.run.windowStart,
-    windowEnd: bill.run.windowEnd,
-    subtotalCents: bill.subtotalCents,
     discountCents: bill.discountCents,
     creditCents: bill.creditCents,
     totalCents: bill.totalCents,
-    ogApplied: bill.ogApplied,
     paidCents: bill.paidCents,
     paidAt: bill.paidAt,
     paidClaimedAt: bill.paidClaimedAt,
     paidClaimedCents: bill.paidClaimedCents,
     paidClaimedMethod: bill.paidClaimedMethod,
-    paidClaimedNote: bill.paidClaimedNote,
     sites,
     lines: bill.lines.map((line) => ({
       id: line.id,
