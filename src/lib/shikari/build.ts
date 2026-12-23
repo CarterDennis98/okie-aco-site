@@ -697,7 +697,7 @@ class InstanceBuilder {
       this.knownByEmail.get(lower(profile.email)) ?? this.knownByName.get(lower(profile.name));
     if (!known) return "not on the site";
     if (known.instance !== undefined && known.instance !== this.desired.position)
-      return `runs on Instance ${known.instance}`;
+      return `runs on Shikari ${known.instance}`;
     return known.why ? ABSENT[known.why] : "not on this instance";
   }
 
@@ -1167,7 +1167,7 @@ class InstanceBuilder {
     if (this.raffleAccountByKey.has(login.key)) return null;
     return login.password === null
       ? "no password on file"
-      : "not a login in this backup, and the accounts section is off";
+      : "not a login in this backup, and Logins is off";
   }
 
   /**
@@ -1773,7 +1773,7 @@ class InstanceBuilder {
     const imapId = d.mailbox ? this.imapIdByMailbox.get(lower(d.mailbox.username)) : undefined;
     if (imapId !== undefined && imapId !== task.imapId) {
       this.db.run("UPDATE task SET imap_account_id = ? WHERE id = ?", [imapId, task.id]);
-      other.push("mailbox");
+      other.push("app password");
     }
     if (this.moveBrowser(task.browserId, this.options.tasks.checkoutProxyGroupId))
       other.push("proxy group");
@@ -2432,7 +2432,7 @@ class InstanceBuilder {
       if (loginsHere.has(email)) return loginName(email, "not entered in this raffle");
       const known = knownLogins.get(email);
       if (!known) return `${email} (signs in with a login the site doesn't know)`;
-      if (known.instance !== undefined) return loginName(email, `on Instance ${known.instance}`);
+      if (known.instance !== undefined) return loginName(email, `on Shikari ${known.instance}`);
       return loginName(email, known.why === null ? "not entered in this raffle" : AWAY[known.why]);
     };
     const lost = new Map<number, number>();
@@ -2699,7 +2699,7 @@ class InstanceBuilder {
     const imapId = who.mailbox ? this.imapIdByMailbox.get(lower(who.mailbox.username)) : undefined;
     if (imapId !== undefined && imapId !== task.imapId) {
       this.db.run("UPDATE task SET imap_account_id = ? WHERE id = ?", [imapId, task.id]);
-      what.push("mailbox");
+      what.push("app password");
     }
     // A login's own row, where it signs in with another of the same address.
     if (who.accountId !== null && task.accountId !== who.accountId) {

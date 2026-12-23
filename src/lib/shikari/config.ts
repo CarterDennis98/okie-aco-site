@@ -61,7 +61,6 @@ export const shikariInstanceConfig = z
   .strict();
 
 export type ShikariInstanceConfig = z.infer<typeof shikariInstanceConfig>;
-export type GroupChoice = "keep" | "remove";
 
 /**
  * A fresh instance: everyone's main-bot profiles, every section but the Miscellaneous line
@@ -117,20 +116,19 @@ export function scopesOverlap(a: BotScope, b: BotScope): boolean {
 /** Instances one export can carry. More than anyone runs, and a bound on the request. */
 export const MAX_INSTANCES = 12;
 
+const position = z.number().int().min(1).max(MAX_INSTANCES);
+
 export const exportRequest = z
   .object({
+    /** Every instance, as it's set up now: all of them are saved, and checked for overlaps. */
     instances: z
-      .array(
-        z
-          .object({
-            position: z.number().int().min(1).max(MAX_INSTANCES),
-            config: shikariInstanceConfig,
-          })
-          .strict(),
-      )
+      .array(z.object({ position, config: shikariInstanceConfig }).strict())
       .min(1)
       .max(MAX_INSTANCES),
+    /** The ones to build. Only their secrets are decrypted, sent and recorded as exported. */
+    build: z.array(position).min(1).max(MAX_INSTANCES),
   })
-  .strict();
+  .strict()
+  .refine((r) => r.build.every((p) => r.instances.some((i) => i.position === p)));
 
 export type ExportRequest = z.infer<typeof exportRequest>;

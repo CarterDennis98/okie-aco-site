@@ -112,7 +112,7 @@ export async function readValorSetup(bytes: Uint8Array<ArrayBuffer>): Promise<Va
   if (manifest.format !== VALOR_ZIP_FORMAT) {
     throw new ValorFormatError(
       `That zip is Valor's format ${String(manifest.format)}; the export knows format ${VALOR_ZIP_FORMAT}. ` +
-        "Valor may have changed how it lays the zip out — nothing was read.",
+        "Valor may have changed how it lays the zip out. Nothing was read.",
     );
   }
   const names = Object.keys(SECTION_FILES) as (keyof typeof SECTION_FILES)[];

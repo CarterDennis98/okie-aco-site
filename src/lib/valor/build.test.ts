@@ -286,10 +286,10 @@ describe("buildValorInstance: Pokémon Center", () => {
     const desired = desiredInstance();
     desired.main = [];
     desired.backup = [];
-    for (const k of desired.known) k.why = "runs on Instance 2";
+    for (const k of desired.known) k.why = "runs on Valor 2";
     const { report } = build(desired);
     expect(report.warnings).toEqual([
-      "5 of this backup's 5 Pokémon Center profiles run on another instance — check this is Instance 1's backup before loading it.",
+      "5 of this backup's 5 Pokémon Center profiles run on another instance. Check this is Valor 1's backup before loading it.",
     ]);
   });
 

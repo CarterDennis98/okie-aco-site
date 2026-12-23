@@ -280,7 +280,7 @@ export function groupKey(name: string | null | undefined): string {
  *
  * WINS_GROUP starts that way as well, and is no raffle's: see there.
  */
-export const RAFFLE_GROUP = "Target Raffle";
+const RAFFLE_GROUP = "Target Raffle";
 
 /**
  * Where the operator checks out the entries that won: a winner's Draw task is moved in here
@@ -562,36 +562,10 @@ export function checkInterval(task: STask): number | null {
 // What the operator sees on upload
 // ---------------------------------------------------------------------------
 
+/** What the setup offers a choice about: names and counts, never a secret. */
 export type BackupSummary = {
-  version: string | null;
-  /** The groups an export works in, as this backup has them -- see targetGroups. */
-  target: {
-    profileGroup: string | null;
-    pausedGroup: string | null;
-    taskGroup: string | null;
-    /** Target profiles the export can match: the "Target" group and its paused group. */
-    candidates: number;
-  };
-  counts: {
-    profiles: number;
-    accounts: number;
-    signedIn: number;
-    imap: number;
-    proxies: number;
-    tasks: number;
-  };
   profileGroups: SummaryProfileGroup[];
-  /** Profiles grouped by the member name they start with. */
-  users: { name: string; profiles: { name: string; group: string }[] }[];
   proxyGroups: { id: number; name: string; count: number }[];
-  taskGroups: {
-    id: number;
-    name: string;
-    kinds: { kind: string; count: number }[];
-    watchdogs: { remote: boolean; skus: number; interval: number | null }[];
-    /** Distinct products across the group's checkout tasks. */
-    checkoutSkus: number;
-  }[];
 };
 
 /**
@@ -606,7 +580,6 @@ export type BackupSummary = {
 export type SummaryProfileGroup = {
   id: number;
   name: string;
-  count: number;
   role: "target" | "paused" | "other" | "outside";
   /** Tasks that use the group's profiles, on any site: what "in use" means. */
   tasks: number;
@@ -638,35 +611,7 @@ export function groupsToClear(
   return summary.profileGroups.filter((g) => groupChoice(g, saved) === "remove").map((g) => g.id);
 }
 
-/**
- * "azndeptrai - 6" -> "azndeptrai", "Target 11" -> "Target". The separator is required, so
- * a member whose name merely ends in digits ("kennethm321") keeps them.
- */
-export function userOf(profileName: string): string {
-  return profileName.replace(/(?:\s*-\s*|\s+)\d+$/, "").trim() || profileName;
-}
-
 export function summarize(snapshot: ShikariSnapshot): BackupSummary {
-  const groupName = new Map(snapshot.profileGroups.map((g) => [g.id, g.name]));
-  const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-
-  const users = new Map<string, { name: string; group: string }[]>();
-  for (const profile of snapshot.profiles) {
-    const user = userOf(profile.name);
-    const list = users.get(user) ?? [];
-    list.push({ name: profile.name, group: groupName.get(profile.groupId) ?? "—" });
-    users.set(user, list);
-  }
-
-  const productsByTask = new Map<number, string[]>();
-  for (const product of snapshot.products) {
-    if (product.taskId === null) continue;
-    productsByTask.set(product.taskId, [
-      ...(productsByTask.get(product.taskId) ?? []),
-      product.data,
-    ]);
-  }
-
   const target = targetGroups(snapshot);
   const groupOf = new Map(snapshot.profiles.map((p) => [p.id, p.groupId]));
   const tasksByGroup = new Map<number, number>();
@@ -684,61 +629,16 @@ export function summarize(snapshot: ShikariSnapshot): BackupSummary {
           : "outside";
 
   return {
-    version: snapshot.version,
-    target: {
-      profileGroup: target.profiles?.name ?? null,
-      pausedGroup: target.paused?.name ?? null,
-      taskGroup: target.tasks?.name ?? null,
-      candidates: target.candidates.size,
-    },
-    counts: {
-      profiles: snapshot.profiles.length,
-      accounts: snapshot.accounts.length,
-      signedIn: snapshot.accounts.filter((a) => a.signedIn).length,
-      imap: snapshot.imap.length,
-      proxies: snapshot.proxyGroups.reduce((sum, g) => sum + g.proxies.length, 0),
-      tasks: snapshot.tasks.length,
-    },
     profileGroups: snapshot.profileGroups.map((g) => ({
       id: g.id,
       name: g.name,
-      count: snapshot.profiles.filter((p) => p.groupId === g.id).length,
       role: role(g),
       tasks: tasksByGroup.get(g.id) ?? 0,
     })),
-    users: [...users.entries()]
-      .map(([name, profiles]) => ({
-        name,
-        profiles: profiles.sort((a, b) => collator.compare(a.name, b.name)),
-      }))
-      .sort((a, b) => collator.compare(a.name, b.name)),
     proxyGroups: snapshot.proxyGroups
       // Shikari's built-in "localhost" group (id -1) is no list anybody uploaded.
       .filter((g) => g.id >= 0)
       .map((g) => ({ id: g.id, name: g.name, count: g.proxies.length })),
-    taskGroups: snapshot.taskGroups.map((group) => {
-      const tasks = snapshot.tasks.filter((t) => t.groupId === group.id);
-      const kinds = new Map<string, number>();
-      for (const task of tasks) {
-        const kind = isRemoteWatchdog(task)
-          ? "Remote watchdog"
-          : task.type || task.flowKey || "Task";
-        kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-      }
-      return {
-        id: group.id,
-        name: group.name,
-        kinds: [...kinds.entries()].map(([kind, count]) => ({ kind, count })),
-        watchdogs: tasks.filter(isWatchdog).map((task) => ({
-          remote: isRemoteWatchdog(task),
-          skus: productsByTask.get(task.id)?.length ?? 0,
-          interval: checkInterval(task),
-        })),
-        checkoutSkus: new Set(
-          tasks.filter(isCheckout).flatMap((t) => productsByTask.get(t.id) ?? []),
-        ).size,
-      };
-    }),
   };
 }
 

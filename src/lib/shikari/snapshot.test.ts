@@ -8,8 +8,8 @@ import {
   neverStarted,
   readSnapshot,
   summarize,
+  targetGroups,
   untouched,
-  userOf,
   type STask,
 } from "@/lib/shikari/snapshot";
 import {
@@ -19,19 +19,6 @@ import {
   legacy,
   mainInstanceBackup,
 } from "../../../tests/shikari/fixture";
-
-describe("userOf", () => {
-  it.each([
-    ["azndeptrai - 6", "azndeptrai"],
-    ["Target 11", "Target"],
-    ["kennethm321 - 6", "kennethm321"],
-    // Digits that are part of the name stay with it.
-    ["kennethm321", "kennethm321"],
-    ["ichigosensei", "ichigosensei"],
-  ])("%s belongs to %s", (name, user) => {
-    expect(userOf(name)).toBe(user);
-  });
-});
 
 describe("a Draw task", () => {
   const draw = (over: Partial<STask> = {}): STask => ({
@@ -105,35 +92,14 @@ describe("a Draw task", () => {
 });
 
 describe("reading a backup", () => {
-  it("summarizes what the upload holds, without a secret in it", async () => {
+  it("lists the proxy groups a new list can go in, without a secret in it", async () => {
     const { db } = await fixtureBackup();
     const summary = summarize(readSnapshot(db));
-    expect(summary.counts).toEqual({
-      profiles: 5,
-      accounts: 6,
-      signedIn: 1,
-      imap: 1,
-      proxies: 10,
-      tasks: 9,
-    });
-    expect(summary.users.map((u) => [u.name, u.profiles.length])).toEqual([
-      ["alice", 2],
-      ["bob", 1],
-      ["stranger", 1],
-      ["Target", 1],
-    ]);
     // Shikari's built-in localhost group isn't a list anyone uploaded.
     expect(summary.proxyGroups.map((g) => [g.name, g.count])).toEqual([
       ["ISP - All", 4],
       ["Resi", 6],
     ]);
-    const target = summary.taskGroups.find((g) => g.name === "Target");
-    expect(target?.kinds).toEqual([
-      { kind: "Remote watchdog", count: 1 },
-      { kind: "Watchdog", count: 3 },
-      { kind: "Checkout", count: 4 },
-    ]);
-    expect(target?.checkoutSkus).toBe(2);
     expect(JSON.stringify(summary)).not.toMatch(
       /4111111111111111|alice-pass-1|app pass alic|isp-pass/,
     );
@@ -142,13 +108,13 @@ describe("reading a backup", () => {
   it("says what an export does with each profile group, and what nothing runs", async () => {
     const { db } = await mainInstanceBackup();
     const summary = summarize(readSnapshot(db));
-    expect(summary.profileGroups.map((g) => [g.name, g.role, g.count, g.tasks])).toEqual([
+    expect(summary.profileGroups.map((g) => [g.name, g.role, g.tasks])).toEqual([
       // Its profiles' checkout tasks, one of them in "NO IMAP", and alice's old wipe.
-      ["Target", "target", 4, 5],
-      ["Target - Paused", "paused", 1, 0],
-      ["Walmart", "outside", 1, 1],
-      ["Target - Secondary", "other", 1, 0],
-      ["Crisp Target", "other", 1, 1],
+      ["Target", "target", 5],
+      ["Target - Paused", "paused", 0],
+      ["Walmart", "outside", 1],
+      ["Target - Secondary", "other", 0],
+      ["Crisp Target", "other", 1],
     ]);
     const id = (name: string) => summary.profileGroups.find((g) => g.name === name)?.id;
 
@@ -171,7 +137,7 @@ describe("reading a backup", () => {
       "INSERT INTO task_group (id, created_at, name, color, order_index) VALUES (6, NULL, 'Target - Miscellaneous', '#039BE5', 5)",
     );
     db.run("UPDATE task SET task_group_id = 6 WHERE id IN (5, 7)");
-    expect(summarize(readSnapshot(db)).target.taskGroup).toBe("Target - All Products");
+    expect(targetGroups(readSnapshot(db)).tasks?.name).toBe("Target - All Products");
   });
 
   it("reads the task settings the backup runs on now, with the standard watchdog layout", async () => {

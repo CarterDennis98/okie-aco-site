@@ -273,7 +273,7 @@ export function checkValorBackup(root: unknown): ValorBackup {
   if (problems.length > 0) {
     throw new ValorFormatError(
       `This doesn't look like a Valor backup the export knows (${problems.slice(0, 4).join("; ")}). ` +
-        "Valor may have changed its format — nothing was read.",
+        "Valor may have changed its format. Nothing was read.",
     );
   }
   return root as ValorBackup;

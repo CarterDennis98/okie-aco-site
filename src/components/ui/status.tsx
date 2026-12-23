@@ -33,16 +33,3 @@ export function Status({
 export function StatusDot({ tone }: { tone: Tone }) {
   return <span aria-hidden className={`${DOT} ${STATUS_DOT[tone]}`} />;
 }
-
-/**
- * A dot before 12px text that may wrap -- a warning sentence, a list of names. Held level with
- * the FIRST line (16px tall) rather than centred on the whole block, where <Status> would let
- * it drift between the lines once the text wraps. Put it first in a flex row.
- */
-export function LeadDot({ tone }: { tone: Tone }) {
-  return (
-    <span aria-hidden className="flex h-4 shrink-0 items-center">
-      <span className={`${DOT} ${STATUS_DOT[tone]}`} />
-    </span>
-  );
-}

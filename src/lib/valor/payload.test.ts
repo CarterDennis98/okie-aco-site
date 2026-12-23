@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
 import { getSkusForProfiles } from "@/db/queries/products";
-import { getValorOverview } from "@/db/queries/valor";
+import { getValorSkus } from "@/db/queries/valor";
 import { buildValorPayload } from "@/lib/valor/payload";
 import { VALOR_PKC_SITE } from "@/lib/valor/split";
 import { encrypt, resetKeyringCache } from "@/lib/vault/crypto";
@@ -187,24 +187,18 @@ describe.skipIf(!canRun)("the Valor payload's SKU sign-ups", () => {
     expect(await buildValorPayload(OPERATOR, [1, 2], false, "skus")).toEqual({
       ok: false,
       error:
-        "No SKUs are posted on Pokémon Center Products, so there are no sign-ups to build from. Build the default groups instead.",
+        "No Pokémon Center SKUs are posted, so there are no sign-ups to build from. Choose Every profile instead.",
     });
     expect(await prisma.vaultExport.count({ where: { actorDiscordId: OPERATOR } })).toBe(before);
   });
 
   it("counts the groups for the Export page as the build will make them", async () => {
-    const overview = await getValorOverview(OPERATOR);
-    expect(overview.own).toBe(1);
-    expect(overview.instances).toEqual([
-      { position: 1, main: 3, backup: 0 },
-      { position: 2, main: 0, backup: 0 },
-    ]);
-    expect(overview.skus.groups).toEqual([
+    const { groups, products } = await getValorSkus(OPERATOR);
+    expect(groups).toEqual([
       { skus: [S1], profiles: { 1: 1, 2: 0 } },
       { skus: [S1, S2], profiles: { 1: 1, 2: 0 } },
     ]);
-    expect(overview.skus.idle).toEqual({ 1: 1, 2: 0 });
-    expect(overview.skus.products.filter((p) => p.sku.startsWith("76-"))).toEqual([
+    expect(products.filter((p) => p.sku.startsWith("76-"))).toEqual([
       { sku: S1, name: `${PREFIX}${S1}` },
       { sku: S2, name: `${PREFIX}${S2}` },
     ]);

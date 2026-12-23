@@ -41,7 +41,7 @@ import { NO_OPEN_ERROR } from "@/lib/vault/profile-errors";
  *                   comes with the SKUs its member switched on for it on Pokémon Center
  *                   Products; one signed up for nothing still goes out, to stay in "ACO
  *                   Main" or "ACO Backup", and is given no task.
- *   TARGET          for the second instance only, and only with its "Target tasks" box
+ *   TARGET          for the second instance only, and only with its "Miscellaneous tasks" box
  *                   ticked: every active Target profile on the operator's bot that picked
  *                   from the Miscellaneous line (MISC_LINE) -- main-bot and backup-bot
  *                   alike, since a pick names its profiles -- with its login and the
@@ -155,7 +155,7 @@ function toDesired(row: ProfileRow): DesiredValorProfile {
 
 /**
  * `withTarget`: whether the second instance runs the Miscellaneous line's Target side this
- * time -- the export's "Target tasks" box. Off, no Target profile is read, decrypted or
+ * time -- its "Miscellaneous tasks" box. Off, no Target profile is read, decrypted or
  * audited, and the instance comes back with `misc: null`, which the build reads as "leave
  * Target alone".
  *
@@ -196,7 +196,7 @@ export async function buildValorPayload(
       return {
         ok: false,
         error:
-          "No SKUs are posted on Pokémon Center Products, so there are no sign-ups to build from. Build the default groups instead.",
+          "No Pokémon Center SKUs are posted, so there are no sign-ups to build from. Choose Every profile instead.",
       };
     }
     signUps = { skus, products: catalog.map((p) => ({ sku: p.sku, name: p.name })) };
@@ -222,8 +222,8 @@ export async function buildValorPayload(
     if (!profile.active) return "switched off";
     if (profile.account.assigneeId !== operatorId) return "another runner's";
     if (profile.errors.length > 0) return "flagged with a profile error";
-    if (profile.discordUserId === operatorId) return "your own — left out of the export";
-    return on ? `runs on Instance ${on}` : "not on this instance";
+    if (profile.discordUserId === operatorId) return "your own, left out of the export";
+    return on ? `runs on Valor ${on}` : "not on this instance";
   };
 
   // --- the Miscellaneous line, on Target ---

@@ -59,7 +59,7 @@ export async function prepareShikariExport(raw: unknown): Promise<PayloadResult>
     );
     return {
       ok: false,
-      error: "Couldn't read the vault for that export. Nothing was exported — try again.",
+      error: "The saved profiles couldn't be read, so nothing was exported. Try again.",
     };
   }
 }

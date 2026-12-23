@@ -830,20 +830,21 @@ async function main() {
   const snapshot = readSnapshot(original.db);
   const summary = summarize(snapshot);
   console.log(`Backup: ${FILE}`);
-  console.log(`  Shikari ${summary.version}, ${original.wal ? "WAL" : "rollback"} journal`);
+  console.log(`  Shikari ${snapshot.version}, ${original.wal ? "WAL" : "rollback"} journal`);
   console.log(
-    `  ${summary.counts.profiles} profiles, ${summary.counts.accounts} accounts (${summary.counts.signedIn} signed in), ` +
-      `${summary.counts.imap} mailboxes, ${summary.counts.proxies} proxies, ${summary.counts.tasks} tasks, ${summary.users.length} users`,
+    `  ${snapshot.profiles.length} profiles, ${snapshot.accounts.length} accounts (${snapshot.accounts.filter((a) => a.signedIn).length} signed in), ` +
+      `${snapshot.imap.length} mailboxes, ${snapshot.proxyGroups.reduce((sum, g) => sum + g.proxies.length, 0)} proxies, ${snapshot.tasks.length} tasks`,
   );
+  const target = targetGroups(snapshot);
   console.log(
-    `  export works in: profiles "${summary.target.profileGroup}" + "${summary.target.pausedGroup}" (${summary.target.candidates}), tasks "${summary.target.taskGroup}"`,
+    `  export works in: profiles "${target.profiles?.name}" + "${target.paused?.name}" (${target.candidates.size}), tasks "${target.tasks?.name}"`,
   );
   const clear = groupsToClear(summary, {});
   console.log(
     `  groups: ${summary.profileGroups
       .map(
         (g) =>
-          `${g.name} [${g.role}${clear.includes(g.id) ? ", clear" : ""}] ${g.count}p/${g.tasks}t`,
+          `${g.name} [${g.role}${clear.includes(g.id) ? ", clear" : ""}] ${snapshot.profiles.filter((p) => p.groupId === g.id).length}p/${g.tasks}t`,
       )
       .join("; ")}`,
   );

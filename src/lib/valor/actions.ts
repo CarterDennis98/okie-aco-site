@@ -23,7 +23,7 @@ const request = z
       .min(1)
       .max(2)
       .refine((list) => new Set(list).size === list.length, "Each instance once."),
-    /** The second instance's "Target tasks" box. A page from before it existed means on. */
+    /** The second instance's "Miscellaneous tasks" box. A page from before it existed means on. */
     misc: z.boolean().default(true),
     /** How the Pokémon Center tasks are built. A page from before the choice means default. */
     pkc: z.enum(["default", "skus"]).default("default"),
@@ -55,7 +55,7 @@ export async function prepareValorExport(raw: unknown): Promise<ValorPayloadResu
     );
     return {
       ok: false,
-      error: "Couldn't read the vault for that export. Nothing was exported — try again.",
+      error: "The saved profiles couldn't be read, so nothing was exported. Try again.",
     };
   }
 }

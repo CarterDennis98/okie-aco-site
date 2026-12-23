@@ -222,7 +222,7 @@ describe("buildInstance", () => {
     const open = openBackup(await sqljs(), bytes);
     const report = buildInstance(open.db, desired, options());
     expect(report.profiles.deactivated).toEqual([
-      { name: "bob - 1", why: "runs on Instance 2", group: "Target" },
+      { name: "bob - 1", why: "runs on Shikari 2", group: "Target" },
     ]);
   });
 

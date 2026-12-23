@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildInstance } from "@/lib/shikari/build";
 import { openBackup } from "@/lib/shikari/sqlite";
-import { headline, summaryText } from "@/lib/shikari/summary";
+import { summaryText } from "@/lib/shikari/summary";
 import type { DesiredProfile } from "@/lib/shikari/types";
 import {
   ALL_SECTIONS,
@@ -41,11 +41,11 @@ async function report() {
 
 describe("the export summary", () => {
   it("says which profiles are new, updated, deactivated and removed, and why", async () => {
-    const text = summaryText(1, "okie-shikari-instance-1.bak", await report());
+    const text = summaryText(1, "okie-shikari-1.bak", await report());
     expect(text).toBe(
       [
-        "Instance 1 · okie-shikari-instance-1.bak",
-        "1 new · 1 updated · 2 deactivated · 1 removed · 1 unchanged",
+        "Shikari 1, okie-shikari-1.bak",
+        "1 new, 1 updated, 2 deactivated, 1 removed, 1 unchanged",
         "",
         "New (1)",
         "- carol - 1 (carol)",
@@ -78,6 +78,6 @@ describe("the export summary", () => {
       removed: [],
       unchanged: 0,
     };
-    expect(headline(r)).toBe("no profile changes");
+    expect(summaryText(1, "x.bak", r).split("\n")[1]).toBe("No profile changes");
   });
 });

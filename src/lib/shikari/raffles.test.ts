@@ -296,7 +296,7 @@ describe("raffle groups", () => {
           added: ["alice - 2"],
           // bob isn't entered any more.
           removed: ["bob - 1"],
-          changed: [{ profile: "alice - 1", what: ["mailbox"] }],
+          changed: [{ profile: "alice - 1", what: ["app password"] }],
           unchanged: 0,
           entering: 1,
           checking: 1,
@@ -321,7 +321,9 @@ describe("raffle groups", () => {
     expect(entries(out, GROUP_R).map((e) => e.profile)).toEqual(["alice - 1"]);
     expect(report.raffles.groups[0]).toMatchObject({
       renamedFrom: null,
-      changed: [{ profile: "alice - 1", what: ['moved in from "Target - Raffle"', "mailbox"] }],
+      changed: [
+        { profile: "alice - 1", what: ['moved in from "Target - Raffle"', "app password"] },
+      ],
     });
     expect(report.raffles.removed).toEqual([
       { name: "Target - Raffle", why: `its raffle's entries are in "${GROUP_R}"`, tasks: 1 },
@@ -507,7 +509,7 @@ describe("raffle groups", () => {
       expect(row(db)).toEqual([{ ...had, target_method: "drawing_status" }]);
       expect(report.raffles.groups[0]).toMatchObject({
         // alice - 1's also changed mailbox, so she's named; bob's switch is only counted.
-        changed: [{ profile: "alice - 1", what: ["mailbox"] }],
+        changed: [{ profile: "alice - 1", what: ["app password"] }],
         unchanged: 0,
         entering: 0,
         checking: 2,

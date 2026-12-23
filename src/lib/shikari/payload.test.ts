@@ -91,6 +91,12 @@ const instance = (
   return { position, config: { ...config, bot, sections: { ...config.sections, ...sections } } };
 };
 
+/** A request that sets these instances up and builds them all. */
+const building = (...instances: ReturnType<typeof instance>[]) => ({
+  instances,
+  build: instances.map((i) => i.position),
+});
+
 describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
   beforeAll(async () => {
     saved = { ...process.env };
@@ -149,9 +155,10 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
   });
 
   it("enters the first five on the main instance and the rest on the backup", async () => {
-    const result = await buildShikariPayload(OPERATOR, {
-      instances: [instance(1, "main", [OPERATOR]), instance(2, "backup", [OPERATOR])],
-    });
+    const result = await buildShikariPayload(
+      OPERATOR,
+      building(instance(1, "main", [OPERATOR]), instance(2, "backup", [OPERATOR])),
+    );
     if (!result.ok) throw new Error(result.error);
     const [main, backup] = result.instances;
     const entered = (list: typeof main.profiles) =>
@@ -173,10 +180,57 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     expect(result.raffleGaps).toEqual([{ member: `${PREFIX}112`, profiles: 1, raffles: 1 }]);
   });
 
-  it("says nothing of a sixth and seventh profile when the main instance is exported alone", async () => {
+  it("reads the vault for the instance being built alone, and knows what the others run", async () => {
+    const audits = () =>
+      prisma.vaultExport.count({ where: { targetDiscordId: { in: [OPERATOR, OTHER] } } });
+    const before = await audits();
     const result = await buildShikariPayload(OPERATOR, {
-      instances: [instance(1, "main", [OPERATOR, OTHER])],
+      // The third has nobody to run, which is its own build's to refuse.
+      instances: [
+        instance(1, "main", [OPERATOR, OTHER]),
+        instance(2, "backup", [OPERATOR]),
+        instance(3, "backup", []),
+      ],
+      build: [2],
     });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.instances.map((i) => i.position)).toEqual([2]);
+    const [backup] = result.instances;
+    expect(backup.profiles.map((p) => p.name)).toEqual([6, 7].map((i) => `${PREFIX}op - ${i}`));
+    // Placed on the first, so the build can say where they went.
+    expect(backup.known.find((p) => p.name === `${PREFIX}op - 1`)).toMatchObject({ instance: 1 });
+    // One member on the one instance built: nobody else's secrets left the vault.
+    expect(await audits()).toBe(before + 1);
+  });
+
+  it("refuses to share a profile with an instance that isn't being built", async () => {
+    const instances = [
+      instance(1, "main", [OPERATOR]),
+      instance(2, "all", [OPERATOR]),
+      instance(3, "main", [OTHER]),
+    ];
+    const clash = await buildShikariPayload(OPERATOR, { instances, build: [1] });
+    expect(clash).toEqual({
+      ok: false,
+      error: expect.stringContaining(`${PREFIX}op - 1 (Shikari 1 and 2)`),
+    });
+    // The third shares nothing, so the other two are no reason to hold it back.
+    const clear = await buildShikariPayload(OPERATOR, { instances, build: [3] });
+    expect(clear.ok).toBe(true);
+  });
+
+  it("refuses an instance with nobody to run", async () => {
+    expect(await buildShikariPayload(OPERATOR, building(instance(1, "backup", [OTHER])))).toEqual({
+      ok: false,
+      error: "Shikari 1 has no profiles to run. Pick its members.",
+    });
+  });
+
+  it("says nothing of a sixth and seventh profile when the main instance is exported alone", async () => {
+    const result = await buildShikariPayload(
+      OPERATOR,
+      building(instance(1, "main", [OPERATOR, OTHER])),
+    );
     if (!result.ok) throw new Error(result.error);
     // They run on a backup bot, which this export doesn't build for: not a gap in it.
     expect(result.raffleGaps).toEqual([]);
@@ -184,9 +238,7 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
 
   it("says nothing of a main-bot profile when a backup instance is exported alone", async () => {
     // OTHER's one profile runs on the main bot, ticked here or not.
-    const result = await buildShikariPayload(OPERATOR, {
-      instances: [instance(1, "backup", [OPERATOR])],
-    });
+    const result = await buildShikariPayload(OPERATOR, building(instance(1, "backup", [OPERATOR])));
     if (!result.ok) throw new Error(result.error);
     expect(result.raffleGaps).toEqual([]);
   });
@@ -197,9 +249,10 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
       data: { discordUserId: THIRD, username: `${PREFIX}113`, roles: [] },
     });
     for (let i = 1; i <= 6; i++) await profile(THIRD, `${PREFIX}third - ${i}`);
-    const result = await buildShikariPayload(OPERATOR, {
-      instances: [instance(1, "main", [OPERATOR, OTHER, THIRD]), instance(2, "backup", [THIRD])],
-    });
+    const result = await buildShikariPayload(
+      OPERATOR,
+      building(instance(1, "main", [OPERATOR, OTHER, THIRD]), instance(2, "backup", [THIRD])),
+    );
     if (!result.ok) throw new Error(result.error);
     // The operator's sixth and seventh are the backup instance's, and they aren't ticked on it.
     expect(result.raffleGaps).toEqual([{ member: `${PREFIX}111`, profiles: 2, raffles: 1 }]);
@@ -215,9 +268,10 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     await prisma.raffleEntry.update({ where: { id: entry.id }, data: { allProfiles: false } });
     await prisma.raffleEntryProfile.create({ data: { entryId: entry.id, profileId: six.id } });
 
-    const result = await buildShikariPayload(OPERATOR, {
-      instances: [instance(1, "all", [OPERATOR, OTHER])],
-    });
+    const result = await buildShikariPayload(
+      OPERATOR,
+      building(instance(1, "all", [OPERATOR, OTHER])),
+    );
     if (!result.ok) throw new Error(result.error);
     expect(
       result.instances[0].profiles.filter((p) => p.raffles.length > 0).map((p) => p.name),
@@ -234,9 +288,10 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
       data: { profileId: two.id, note: "Bad zip", flaggedBy: OPERATOR },
     });
     try {
-      const result = await buildShikariPayload(OPERATOR, {
-        instances: [instance(1, "main", [OPERATOR]), instance(2, "backup", [OPERATOR])],
-      });
+      const result = await buildShikariPayload(
+        OPERATOR,
+        building(instance(1, "main", [OPERATOR]), instance(2, "backup", [OPERATOR])),
+      );
       if (!result.ok) throw new Error(result.error);
       const [main, backup] = result.instances;
       const names = (list: { name: string }[]) => list.map((p) => p.name);
@@ -300,9 +355,10 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
       list.map((l) => l.email.replace(`${PREFIX}`, "").replace("@example.com", ""));
 
     it("go on the main bot's slots a member's profiles leave, then the backup", async () => {
-      const result = await buildShikariPayload(OPERATOR, {
-        instances: [instance(1, "main", [FOURTH]), instance(2, "backup", [FOURTH])],
-      });
+      const result = await buildShikariPayload(
+        OPERATOR,
+        building(instance(1, "main", [FOURTH]), instance(2, "backup", [FOURTH])),
+      );
       if (!result.ok) throw new Error(result.error);
       const [main, backup] = result.instances;
 
@@ -339,29 +395,29 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     });
 
     it("go out for a member with no profile at all, and never on two instances", async () => {
-      const alone = await buildShikariPayload(OPERATOR, {
-        instances: [instance(1, "main", [FIFTH])],
-      });
+      const alone = await buildShikariPayload(OPERATOR, building(instance(1, "main", [FIFTH])));
       if (!alone.ok) throw new Error(alone.error);
       expect(alone.instances[0].profiles).toEqual([]);
       expect(emails(alone.instances[0].raffleLogins)).toEqual(["fifth-l1", "fifth-l2"]);
 
-      const twice = await buildShikariPayload(OPERATOR, {
-        instances: [instance(1, "main", [FIFTH]), instance(2, "all", [FIFTH])],
-      });
+      const twice = await buildShikariPayload(
+        OPERATOR,
+        building(instance(1, "main", [FIFTH]), instance(2, "all", [FIFTH])),
+      );
       expect(twice).toEqual({
         ok: false,
         error: expect.stringContaining(
-          `${PREFIX}fifth-l1@example.com, raffle only (Instances 1 and 2)`,
+          `${PREFIX}fifth-l1@example.com, raffle only (Shikari 1 and 2)`,
         ),
       });
     });
 
     it("are named when they fall between the instances", async () => {
       // FOURTH is ticked on the main instance, not the backup that runs their last two logins.
-      const result = await buildShikariPayload(OPERATOR, {
-        instances: [instance(1, "main", [FOURTH]), instance(2, "backup", [THIRD])],
-      });
+      const result = await buildShikariPayload(
+        OPERATOR,
+        building(instance(1, "main", [FOURTH]), instance(2, "backup", [THIRD])),
+      );
       if (!result.ok) throw new Error(result.error);
       expect(result.raffleGaps).toEqual(
         expect.arrayContaining([{ member: `${PREFIX}114`, profiles: 2, raffles: 1 }]),
@@ -433,12 +489,13 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
       profiles.map((p) => p.skus.filter((sku) => [LINE_SKU, PLAIN_SKU].includes(sku)));
 
     it("goes only to an instance set to run it, and each says how many of its profiles picked it", async () => {
-      const result = await buildShikariPayload(OPERATOR, {
-        instances: [
+      const result = await buildShikariPayload(
+        OPERATOR,
+        building(
           instance(1, "main", [OPERATOR], { misc: true }),
           instance(2, "backup", [OPERATOR], { misc: false }),
-        ],
-      });
+        ),
+      );
       if (!result.ok) throw new Error(result.error);
       const [main, backup] = result.instances;
 
@@ -458,9 +515,10 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     });
 
     it("isn't run with the tasks section off, box ticked or not", async () => {
-      const result = await buildShikariPayload(OPERATOR, {
-        instances: [instance(1, "all", [OPERATOR], { tasks: false, misc: true })],
-      });
+      const result = await buildShikariPayload(
+        OPERATOR,
+        building(instance(1, "all", [OPERATOR], { tasks: false, misc: true })),
+      );
       if (!result.ok) throw new Error(result.error);
       expect(result.instances[0].misc).toEqual({ runs: false, picked: 7 });
       expect(ours(result.instances[0].products)).toEqual([[PLAIN_SKU, false]]);

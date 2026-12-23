@@ -346,7 +346,7 @@ export type RaffleGroupReport = {
   untouched: string[];
 };
 
-export type RaffleReport = {
+type RaffleReport = {
   groups: RaffleGroupReport[];
   /** Raffle groups taken out, emptied by this export, and why. */
   removed: { name: string; why: string; tasks: number }[];

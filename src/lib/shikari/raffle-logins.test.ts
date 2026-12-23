@@ -247,7 +247,7 @@ describe("raffle-only logins", () => {
     expect(report.raffles.groups[0]).toMatchObject({
       removed: [
         "gone@example.com (raffle only, switched off)",
-        "theirs@example.com (raffle only, on Instance 2)",
+        "theirs@example.com (raffle only, on Shikari 2)",
       ],
       checking: 1,
       switched: 1,
@@ -351,7 +351,7 @@ describe("raffle-only logins", () => {
     expect(tasks(db, GROUP_R).map((t) => t.login)).toEqual(["there@example.com"]);
     expect(accountOf(db, "there@example.com")?.password).toBe("p");
     expect(report.raffles.missingLogin).toEqual([
-      "missing@example.com (not a login in this backup, and the accounts section is off)",
+      "missing@example.com (not a login in this backup, and Logins is off)",
     ]);
   });
 

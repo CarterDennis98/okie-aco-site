@@ -40,8 +40,11 @@ import { normalizePhone } from "@/lib/vault/profile-input";
  * products and the qty of each -- for the operator's browser to write into backups it never
  * uploads.
  *
- * Refused outright, rather than half-built, when the request would put one profile on two
- * instances: that is a member checked out twice, the failure every export split exists to
+ * The request holds every instance's setup and which of them to build. The others are only
+ * placed, never decrypted or recorded: they are what says a profile runs somewhere else.
+ *
+ * Refused outright, rather than half-built, when an instance being built would share a profile
+ * with another: that is a member checked out twice, the failure every export split exists to
  * prevent.
  *
  * The Miscellaneous line's products go only to an instance set to run the line (runsMiscLine),
@@ -53,8 +56,8 @@ import { normalizePhone } from "@/lib/vault/profile-input";
  *
  * Every raffle on the site goes out, with the raffles each profile is entered in, for the
  * builder's raffle groups. And since a raffle has a deadline, the members whose entries fall
- * between the instances of this export -- profiles one of them would run, whose member isn't
- * ticked on it -- come back too, for the review to name (RaffleGap).
+ * between the instances -- profiles one being built would run, whose member isn't ticked on it
+ * -- come back too, for the review to name (RaffleGap).
  *
  * So do the members' RAFFLE-ONLY logins (VaultAccount.raffleOnly) -- the operator's, switched
  * on -- each with its password, mailbox and the raffles it's entered in, for the builder's
@@ -138,30 +141,32 @@ export async function buildShikariPayload(
     ),
   }));
 
-  const empty = chosen
+  const building = new Set(request.build);
+  const built = chosen.filter((c) => building.has(c.position));
+
+  const empty = built
     .filter((c) => c.rows.length === 0 && c.logins.length === 0)
-    .map((c) => `Instance ${c.position}`);
+    .map((c) => `Shikari ${c.position}`);
   if (empty.length > 0) {
-    return {
-      ok: false,
-      error: `${empty.join(" and ")} would run no profiles — pick members for ${empty.length === 1 ? "it" : "them"}, or remove ${empty.length === 1 ? "it" : "them"}.`,
-    };
+    return { ok: false, error: `${empty.join(" and ")} has no profiles to run. Pick its members.` };
   }
 
   const placed = new Map<string, number>();
   const placedLogins = new Map<string, number>();
   const twice: string[] = [];
+  // A clash between two instances that aren't being built is theirs to hear about.
+  const clash = (other: number | undefined, position: number) =>
+    other !== undefined && other !== position && (building.has(other) || building.has(position));
   for (const { position, rows: list, logins } of chosen) {
     for (const row of list) {
       const other = placed.get(row.id);
-      if (other !== undefined && other !== position)
-        twice.push(`${row.name} (Instances ${other} and ${position})`);
+      if (clash(other, position)) twice.push(`${row.name} (Shikari ${other} and ${position})`);
       placed.set(row.id, position);
     }
     for (const login of logins) {
       const other = placedLogins.get(login.id);
-      if (other !== undefined && other !== position)
-        twice.push(`${login.email}, raffle only (Instances ${other} and ${position})`);
+      if (clash(other, position))
+        twice.push(`${login.email}, raffle only (Shikari ${other} and ${position})`);
       placedLogins.set(login.id, position);
     }
   }
@@ -171,7 +176,7 @@ export async function buildShikariPayload(
       error:
         `${twice.length} profile${twice.length === 1 ? "" : "s"} would run on two instances: ` +
         `${twice.slice(0, 4).join(", ")}${twice.length > 4 ? ", …" : ""}. ` +
-        "Change one instance's members, or its main/backup choice.",
+        "Change the members of one, or which profiles it runs.",
     };
   }
 
@@ -180,7 +185,7 @@ export async function buildShikariPayload(
   // credentials left, when, and in what" for this door too.
   // A member's raffle-only logins are accounts going out with no profile, counted with the rest.
   await prisma.vaultExport.createMany({
-    data: chosen.flatMap(({ position, rows: list, logins }) => {
+    data: built.flatMap(({ position, rows: list, logins }) => {
       const perMember = new Map<string, { profiles: Row[]; logins: LoginRow[] }>();
       const of = (id: string) => {
         const mine = perMember.get(id) ?? { profiles: [], logins: [] };
@@ -203,8 +208,8 @@ export async function buildShikariPayload(
     }),
   });
 
-  const all = chosen.flatMap((c) => c.rows);
-  const allLogins = chosen.flatMap((c) => c.logins);
+  const all = built.flatMap((c) => c.rows);
+  const allLogins = built.flatMap((c) => c.logins);
   const accountToProfile = new Map(all.map((r) => [r.account.id, r.id]));
   const [
     coverage,
@@ -321,12 +326,12 @@ export async function buildShikariPayload(
         });
   const enteredLogins = rafflesByLogin(entrantLogins, entries, raffleOrder);
 
-  // The gaps: a member's entered profiles that an instance here would run -- they're on its
-  // side of the split -- but that none does, because the member isn't ticked on it. A profile
-  // on a side this export has no instance for isn't one: the main instance exported alone
-  // says nothing about anyone's sixth profile, which the backup's export answers for.
+  // The gaps: a member's entered profiles that an instance being built would run -- they're on
+  // its side of the split -- but that none does, because the member isn't ticked on it. A
+  // profile on the other side isn't one: the main instance built alone says nothing about
+  // anyone's sixth profile, which the backup's build answers for.
   // A raffle-only login missed is counted with the profiles: to a member, it is one.
-  const sides = [...new Set(request.instances.map((i) => i.config.bot))];
+  const sides = [...new Set(built.map((c) => c.config.bot))];
   const byEntrant = new Map<
     string,
     { profiles: typeof entrantProfiles; logins: typeof entrantLogins; name: string }
@@ -561,7 +566,7 @@ export async function buildShikariPayload(
 
   return {
     ok: true,
-    instances: chosen.map((instance) => {
+    instances: built.map((instance) => {
       const runsLine = runsMiscLine(instance.config);
       return {
         position: instance.position,

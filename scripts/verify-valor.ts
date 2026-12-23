@@ -192,7 +192,7 @@ function desiredFrom(files: Record<1 | 2, ValorBackup>): Record<1 | 2, DesiredVa
         site: "pkc" as const,
         name: d.name,
         email: d.email,
-        why: on === position ? null : `runs on Instance ${on}`,
+        why: on === position ? null : `runs on Valor ${on}`,
       })),
     );
   const misc = miscFrom(files[2]);

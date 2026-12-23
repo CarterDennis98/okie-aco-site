@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { buildValorInstance } from "@/lib/valor/build";
 import { ValorFormatError, serializeValorBackup, type ValorBackup } from "@/lib/valor/format";
 import { readValorSetup, valorSetupFile, writeValorSetup } from "@/lib/valor/setup";
-import { summarizeValorBackup } from "@/lib/valor/summary";
+import { backupProblems } from "@/lib/valor/summary";
 import type { DesiredValorInstance } from "@/lib/valor/types";
 import { readZip } from "@/lib/valor/zip";
 import { desiredInstance, picker, sequence, valorBackup } from "../../../tests/valor/fixture";
@@ -73,18 +73,13 @@ describe("readValorSetup: Valor's zip", () => {
 
   it("counts Valor 3.0.241 as the Valor the export was built against", async () => {
     const setup = await readValorSetup(valorZip(valorZipFiles()));
-    expect(summarizeValorBackup(setup.backup, true)).toMatchObject({
-      version: "3.0.241",
-      otherVersion: false,
-      problems: [],
-    });
-    const { report } = buildValorInstance(setup.backup, desiredInstance(valorZipBackup()), {
-      uuid: sequence(),
-    });
-    expect(report.warnings).toEqual([]);
-    expect(summarizeValorBackup({ ...setup.backup, version: "3.1.0" }, false).otherVersion).toBe(
-      true,
-    );
+    expect(backupProblems(setup.backup, true)).toEqual([]);
+    const warnings = (version: string) =>
+      buildValorInstance({ ...setup.backup, version }, desiredInstance(valorZipBackup()), {
+        uuid: sequence(),
+      }).report.warnings;
+    expect(warnings("3.0.241")).toEqual([]);
+    expect(warnings("3.1.0")).toEqual([expect.stringContaining("from Valor 3.1.0")]);
   });
 
   it("refuses a zip that isn't a Valor setup it knows, rather than half-reading it", async () => {

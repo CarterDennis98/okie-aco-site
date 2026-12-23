@@ -580,11 +580,11 @@ class ValorBuilder {
     this.report.pkc.backup = placed.backup.length;
 
     // Most of what's here belonging to the other instance is the backup for that instance.
-    const elsewhere = report.removed.filter((l) => l.why?.startsWith("runs on Instance")).length;
+    const elsewhere = report.removed.filter((l) => l.why?.startsWith("runs on Valor")).length;
     if (pool.length > 0 && elsewhere > pool.length / 2) {
       this.report.warnings.push(
-        `${elsewhere} of this backup's ${pool.length} Pokémon Center profiles run on another instance — ` +
-          `check this is Instance ${this.desired.position}'s backup before loading it.`,
+        `${elsewhere} of this backup's ${pool.length} Pokémon Center profiles run on another instance. ` +
+          `Check this is Valor ${this.desired.position}'s backup before loading it.`,
       );
     }
 
@@ -1270,7 +1270,7 @@ class ValorBuilder {
     if (report.imap.missing.length > 0) {
       const list = report.imap.missing;
       this.report.warnings.push(
-        `No mailbox on file for ${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}: ` +
+        `No app password on file for ${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}: ` +
           "Valor can't read their sign-in codes until one is added.",
       );
     }

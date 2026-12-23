@@ -145,7 +145,7 @@ export type OpenBackup = {
  */
 export function openBackup(SQL: SqlJsStatic, bytes: Uint8Array): OpenBackup {
   if (!looksLikeSqlite(bytes)) {
-    throw new NotABackupError("That file isn't a Shikari backup — it isn't a SQLite database.");
+    throw new NotABackupError("That file isn't a Shikari backup.");
   }
   const copy = new Uint8Array(bytes);
   const wal = copy[WRITE_VERSION] === 2 || copy[READ_VERSION] === 2;
