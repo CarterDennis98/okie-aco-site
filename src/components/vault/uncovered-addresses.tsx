@@ -19,6 +19,9 @@ import {
   FILTER_GROUP,
   FILTER_OFF,
   FILTER_ON,
+  LIST,
+  LIST_HEAD,
+  LIST_ROW,
   SECTION_TITLE,
 } from "@/components/ui/styles";
 
@@ -239,84 +242,86 @@ export function UncoveredAddresses({
         </div>
       )}
 
-      {bulk && shown.length > 0 && (
-        <div className="mt-2 flex min-h-13 flex-wrap items-center gap-x-5 gap-y-2 py-2 text-sm">
-          <label className="flex min-h-11 items-center gap-4 sm:min-h-0">
-            <input
-              type="checkbox"
-              checked={allChosen}
-              ref={(el) => {
-                // Partly ticked reads as neither on nor off.
-                if (el) el.indeterminate = chosen.length > 0 && !allChosen;
-              }}
-              onChange={(e) => {
-                setResult(null);
-                setSelected(e.currentTarget.checked ? new Set(shown) : new Set());
-              }}
-              className="size-5 accent-[var(--color-brand)] sm:size-4"
-            />
-            {chosen.length > 0
-              ? `${count(chosen.length)} selected`
-              : `Select all ${count(shown.length)}`}
-          </label>
-          {chosen.length > 0 && (
-            <span className="flex flex-wrap items-center gap-2">
-              <select
-                value={inbox?.id ?? ""}
-                onChange={(e) => setInboxId(e.currentTarget.value)}
-                aria-label="Inbox the selected addresses forward to"
-                className={`${FIELD_SM} min-h-11 max-w-60 sm:min-h-9`}
-              >
-                <InboxOptions credentials={credentials} />
-              </select>
-              <button
-                type="button"
-                onClick={forward}
-                disabled={pending || !inbox}
-                className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
-              >
-                {pending ? "Forwarding…" : `Forward ${count(chosen.length)}`}
-              </button>
-            </span>
-          )}
-        </div>
-      )}
-
       {result && <Outcome result={result} />}
 
-      <ul>
-        {(capped ? shown.slice(0, FIRST_ROWS) : shown).map((email) => (
-          <li
-            key={email}
-            className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--color-edge)] py-2 first:border-t-0"
-          >
-            {/* A real basis, not flex-1's zero: with none, the picker and button stayed on the
-                address's line on a phone and squeezed the address down to nothing. */}
-            {bulk ? (
-              // The address is the checkbox's label, so ticking down a list can hit either.
-              <label className="flex min-h-11 min-w-0 grow basis-56 items-center gap-4 sm:min-h-0">
+      {shown.length > 0 && (
+        <div className={LIST}>
+          {bulk && (
+            <div className={`flex min-h-13 flex-wrap gap-x-5 gap-y-2 py-2 ${LIST_HEAD}`}>
+              <label className="flex min-h-11 items-center gap-4 sm:min-h-0">
                 <input
                   type="checkbox"
-                  checked={selected.has(email)}
-                  onChange={(e) => tick(email, e.currentTarget.checked)}
-                  className="size-5 shrink-0 accent-[var(--color-brand)] sm:size-4"
+                  checked={allChosen}
+                  ref={(el) => {
+                    // Partly ticked reads as neither on nor off.
+                    if (el) el.indeterminate = chosen.length > 0 && !allChosen;
+                  }}
+                  onChange={(e) => {
+                    setResult(null);
+                    setSelected(e.currentTarget.checked ? new Set(shown) : new Set());
+                  }}
+                  className="size-5 accent-[var(--color-brand)] sm:size-4"
                 />
-                <span className="min-w-0 truncate text-sm">{email}</span>
+                {chosen.length > 0
+                  ? `${count(chosen.length)} selected`
+                  : `Select all ${count(shown.length)}`}
               </label>
-            ) : (
-              <span className="min-w-0 grow basis-56 truncate text-sm">{email}</span>
-            )}
-            {credentials.length > 0 && <ForwardPicker email={email} credentials={credentials} />}
-            <button
-              type="button"
-              onClick={() => onAdd(email)}
-              className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
-            >
-              Add app password
-            </button>
-          </li>
-        ))}
-      </ul>
+              {chosen.length > 0 && (
+                <span className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={inbox?.id ?? ""}
+                    onChange={(e) => setInboxId(e.currentTarget.value)}
+                    aria-label="Inbox the selected addresses forward to"
+                    className={`${FIELD_SM} min-h-11 max-w-60 sm:min-h-9`}
+                  >
+                    <InboxOptions credentials={credentials} />
+                  </select>
+                  <button
+                    type="button"
+                    onClick={forward}
+                    disabled={pending || !inbox}
+                    className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
+                  >
+                    {pending ? "Forwarding…" : `Forward ${count(chosen.length)}`}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          <ul>
+            {(capped ? shown.slice(0, FIRST_ROWS) : shown).map((email) => (
+              <li key={email} className={`${LIST_ROW} min-h-14 flex-wrap gap-y-1 py-2`}>
+                {/* A real basis, not flex-1's zero: with none, the picker and button stayed on the
+                address's line on a phone and squeezed the address down to nothing. */}
+                {bulk ? (
+                  // The address is the checkbox's label, so ticking down a list can hit either.
+                  <label className="flex min-h-11 min-w-0 grow basis-56 items-center gap-4 sm:min-h-0">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(email)}
+                      onChange={(e) => tick(email, e.currentTarget.checked)}
+                      className="size-5 shrink-0 accent-[var(--color-brand)] sm:size-4"
+                    />
+                    <span className="min-w-0 truncate text-sm">{email}</span>
+                  </label>
+                ) : (
+                  <span className="min-w-0 grow basis-56 truncate text-sm">{email}</span>
+                )}
+                {credentials.length > 0 && (
+                  <ForwardPicker email={email} credentials={credentials} />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onAdd(email)}
+                  className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
+                >
+                  Add app password
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {shown.length === 0 && (
         <p className="py-4 text-sm text-[var(--color-muted)]">
           No address matches &ldquo;{filter.trim()}&rdquo;

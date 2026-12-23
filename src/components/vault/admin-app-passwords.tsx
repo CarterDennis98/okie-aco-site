@@ -13,6 +13,8 @@ import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
   LIST_HEAD,
+  LIST_LINE,
+  LIST_PAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -197,8 +199,8 @@ export function MemberAppPasswords({
       )}
       {missing.length > 0 && (
         <section className={boxes.length > 0 ? "mt-12" : ""}>
-          <h2 className={`${SECTION_TITLE} mb-2`}>Needs an app password</h2>
-          <Addresses addresses={missing} logos={logos} />
+          <h2 className={SECTION_TITLE}>Needs an app password</h2>
+          <Addresses panel addresses={missing} logos={logos} />
         </section>
       )}
       {shown && (
@@ -296,14 +298,16 @@ function Boxes({ boxes, logos, ofOne = false }: { boxes: Box[]; logos: Logos; of
   const opened = boxes.find((box) => box.id === openId);
   const columns = ofOne ? COLUMNS_OF_ONE : COLUMNS;
   return (
-    <section className={ofOne ? "mt-5" : "mt-2"}>
-      <div aria-hidden className={`${HEAD} ${columns}`}>
-        <span>Email</span>
-        {!ofOne && <span>Member</span>}
-        <span>Reads codes for</span>
-        <span>Last check</span>
-      </div>
+    <section className={ofOne ? "mt-5" : undefined}>
       <ShowMoreList
+        head={
+          <div aria-hidden className={`${HEAD} ${columns}`}>
+            <span>Email</span>
+            {!ofOne && <span>Member</span>}
+            <span>Reads codes for</span>
+            <span>Last check</span>
+          </div>
+        }
         first={25}
         step={50}
         label="Show more"
@@ -434,16 +438,25 @@ function BoxPanel({
 }
 
 /** Addresses, each with the retailers it's used on. */
-function Addresses({ addresses, logos }: { addresses: Address[]; logos: Logos }) {
+function Addresses({
+  addresses,
+  logos,
+  panel = false,
+}: {
+  addresses: Address[];
+  logos: Logos;
+  panel?: boolean;
+}) {
   return (
     <ShowMoreList
+      panel={panel}
       first={ADDRESSES_FIRST}
       step={addresses.length}
       label={`Show all ${count(addresses.length)}`}
       rows={addresses.map((address) => (
         <li
           key={address.email}
-          className="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--color-edge)] py-1.5 text-sm first:border-t-0"
+          className={`flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 py-1.5 text-sm ${panel ? `${LIST_PAD} ${LIST_LINE}` : "border-t border-[var(--color-edge)] first:border-t-0"}`}
         >
           <span className="min-w-0 [overflow-wrap:anywhere]">{address.email}</span>
           <Retailers addresses={[address]} logos={logos} />
@@ -468,13 +481,15 @@ function Retailers({ addresses, logos }: { addresses: Address[]; logos: Logos })
 
 function MissingTable({ rows, logos }: { rows: MissingRow[]; logos: Logos }) {
   return (
-    <section className="mt-2">
-      <div aria-hidden className={`${HEAD} ${MISSING_COLUMNS}`}>
-        <span>Member</span>
-        <span>Needs an app password</span>
-        <span>Used on</span>
-      </div>
+    <section>
       <ShowMoreList
+        head={
+          <div aria-hidden className={`${HEAD} ${MISSING_COLUMNS}`}>
+            <span>Member</span>
+            <span>Needs an app password</span>
+            <span>Used on</span>
+          </div>
+        }
         first={25}
         step={50}
         label="Show more"

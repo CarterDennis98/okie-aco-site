@@ -5,7 +5,7 @@ import { FileButton } from "@/components/export/file-button";
 import { SettingGroup, SettingTick } from "@/components/export/setting-parts";
 import type { ProxyUpload, ShikariInstance } from "@/components/export/use-shikari";
 import { Field, SelectField } from "@/components/ui/field";
-import { BUTTON_OUTLINE_SM, BUTTON_QUIET } from "@/components/ui/styles";
+import { BUTTON_OUTLINE_SM, BUTTON_QUIET, LIST, LIST_ROW } from "@/components/ui/styles";
 import { count } from "@/lib/export/changes";
 import { MISC_LINE } from "@/lib/products/misc-line";
 import { MAX_QTY, STANDARD_QTY, runnableQty } from "@/lib/products/qty";
@@ -300,14 +300,11 @@ function Proxies({
 }) {
   return (
     <SettingGroup title="Proxies">
-      <ul>
+      <ul className={LIST}>
         {summary.proxyGroups.map((group) => {
           const upload = proxyLists[group.id];
           return (
-            <li
-              key={group.id}
-              className="flex min-h-13 flex-wrap items-center gap-x-3 border-b border-[var(--color-edge)] py-2 text-sm"
-            >
+            <li key={group.id} className={`${LIST_ROW} min-h-13 flex-wrap py-2`}>
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-white">
                 {group.name}
               </span>

@@ -15,7 +15,14 @@ import { SiteLogo } from "@/components/site-logo";
 import { SiteFooter } from "@/components/site-shell";
 import { PanelFacts } from "@/components/ui/facts";
 import { History } from "@/components/ui/history";
-import { MEMBER_PAGE, PAGE_TITLE, SECTION_TITLE } from "@/components/ui/styles";
+import {
+  LIST,
+  LIST_LINE,
+  LIST_PAD,
+  MEMBER_PAGE,
+  PAGE_TITLE,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 import {
   getCheckoutChoices,
   getClaimBatchFor,
@@ -232,7 +239,7 @@ export default async function ClaimPage({
               </Link>
             </p>
           )}
-          <ul className="mt-1">
+          <ul className={LIST}>
             {batch.claims.map((claim) => (
               <Order
                 key={claim.id}
@@ -257,21 +264,23 @@ export default async function ClaimPage({
               )}
             </div>
             {/* One for each different set of details: a buyer can pick a profile per win. */}
-            {batch.checkouts.map((group, _, groups) => {
-              const claims = batch.claims.filter((c) => group.claimIds.includes(c.id));
-              return (
-                <Checkout
-                  key={group.claimIds[0]}
-                  title={
-                    groups.length > 1 ? winsLabel(claims.map((c) => winOf.get(c.id) ?? 0)) : null
-                  }
-                  checkout={group.checkout}
-                  claims={claims}
-                  // The card is the seller's alone.
-                  canReveal={isSeller}
-                />
-              );
-            })}
+            <ul className={LIST}>
+              {batch.checkouts.map((group, _, groups) => {
+                const claims = batch.claims.filter((c) => group.claimIds.includes(c.id));
+                return (
+                  <Checkout
+                    key={group.claimIds[0]}
+                    title={
+                      groups.length > 1 ? winsLabel(claims.map((c) => winOf.get(c.id) ?? 0)) : null
+                    }
+                    checkout={group.checkout}
+                    claims={claims}
+                    // The card is the seller's alone.
+                    canReveal={isSeller}
+                  />
+                );
+              })}
+            </ul>
           </section>
         )}
 
@@ -308,7 +317,9 @@ function Order({ claim, win, batch }: { claim: ClaimRow; win: string | null; bat
   const onItsWay = claim.status === "ORDERED" || claim.status === "SHIPPED";
   const erased = claim.status === "CLAIMED" && !claim.cardHeld;
   return (
-    <li className="flex flex-wrap items-center gap-x-10 gap-y-3 border-b border-[var(--color-edge)] py-4 text-sm">
+    <li
+      className={`flex flex-wrap items-center gap-x-10 gap-y-3 py-4 text-sm ${LIST_PAD} ${LIST_LINE}`}
+    >
       {win && <h3 className="w-full font-semibold text-white sm:w-12">{win}</h3>}
       <PanelFacts
         facts={{
@@ -375,7 +386,7 @@ function Checkout({
       </span>
     ));
   return (
-    <div className="border-b border-[var(--color-edge)] py-4">
+    <li className={`py-4 ${LIST_PAD} ${LIST_LINE}`}>
       {title && <h3 className="mb-3 text-sm font-semibold text-white">{title}</h3>}
       <PanelFacts
         facts={{
@@ -412,6 +423,6 @@ function Checkout({
           ),
         }}
       />
-    </div>
+    </li>
   );
 }

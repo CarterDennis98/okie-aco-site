@@ -5,7 +5,7 @@ import { MemberHeader } from "@/components/member-header";
 import { ProductImage } from "@/components/products/product-image";
 import { SiteLogo } from "@/components/site-logo";
 import { SiteFooter } from "@/components/site-shell";
-import { MEMBER_PAGE, PAGE_TITLE } from "@/components/ui/styles";
+import { LIST, LIST_ROW, MEMBER_PAGE, PAGE_TITLE } from "@/components/ui/styles";
 import { getMemberCharge, type MemberChargeDetail } from "@/db/queries/member";
 import { requireMember } from "@/lib/auth/guard";
 import { chargeSum, leftCents, paidStatus } from "@/lib/billing/balance";
@@ -76,41 +76,40 @@ function Lines({ charge }: { charge: MemberChargeDetail }) {
   const sum = chargeSum(charge);
   return (
     <section aria-label="Fees">
-      <ul>
-        {charge.lines.map((line) => (
-          <li
-            key={line.id}
-            className="flex items-center gap-3.5 border-b border-[var(--color-edge)] py-3 text-sm"
-          >
-            <ProductImage src={line.imageUrl} size="size-12" />
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold break-words text-white">{line.label}</span>
-              <span className="block text-[var(--color-muted)]">
-                {count(line.qty)} at {money(line.feeCents)}
+      <div className={LIST}>
+        <ul>
+          {charge.lines.map((line) => (
+            <li key={line.id} className={`${LIST_ROW} py-3`}>
+              <ProductImage src={line.imageUrl} size="size-12" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold break-words text-white">{line.label}</span>
+                <span className="block text-[var(--color-muted)]">
+                  {count(line.qty)} at {money(line.feeCents)}
+                </span>
               </span>
-            </span>
-            <span className="font-semibold text-white tabular-nums">
-              {money(line.subtotalCents)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {sum.length > 0 && (
-        <dl className="space-y-1.5 pt-4 text-sm">
-          {sum.map((row) => (
-            <div
-              key={row.key}
-              className={`flex justify-between gap-4 ${row.strong ? "text-lg font-bold text-white" : ""}`}
-            >
-              <dt>{row.label}</dt>
-              <dd className="tabular-nums">
-                {row.cents < 0 && "−"}
-                {money(Math.abs(row.cents))}
-              </dd>
-            </div>
+              <span className="font-semibold text-white tabular-nums">
+                {money(line.subtotalCents)}
+              </span>
+            </li>
           ))}
-        </dl>
-      )}
+        </ul>
+        {sum.length > 0 && (
+          <dl className="mx-5 space-y-1.5 border-t border-[var(--color-edge)] py-4 text-sm sm:mx-4">
+            {sum.map((row) => (
+              <div
+                key={row.key}
+                className={`flex justify-between gap-4 ${row.strong ? "text-lg font-bold text-white" : ""}`}
+              >
+                <dt>{row.label}</dt>
+                <dd className="tabular-nums">
+                  {row.cents < 0 && "−"}
+                  {money(Math.abs(row.cents))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
     </section>
   );
 }

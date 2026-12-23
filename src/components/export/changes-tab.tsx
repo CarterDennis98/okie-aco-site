@@ -7,6 +7,8 @@ import { ShowMoreList } from "@/components/ui/show-more-list";
 import {
   BUTTON_QUIET,
   LIST_HEAD,
+  LIST_LINE,
+  LIST_PAD,
   LIST_ROW,
   LIST_ROW_OFF,
   SECTION_TITLE,
@@ -50,8 +52,9 @@ export function ChangesTab({ instance }: { instance: Instance }) {
       ))}
       {sections.map(({ title, rows }) => (
         <section key={title} className="mt-8">
-          <h3 className={`${SECTION_TITLE} mb-1`}>{title}</h3>
+          <h3 className={SECTION_TITLE}>{title}</h3>
           <ShowMoreList
+            panel
             first={12}
             step={50}
             label="Show more"
@@ -67,28 +70,28 @@ export function ChangesTab({ instance }: { instance: Instance }) {
 
 function Profiles({ rows }: { rows: ProfileChange[] }) {
   return (
-    <>
-      <div className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
-        <span>Profile</span>
-        <span>Change</span>
-        <span>Details</span>
-      </div>
-      <ShowMoreList
-        first={12}
-        step={50}
-        label="Show more profiles"
-        rows={rows.map(({ name, change, details }, index) => (
-          <li key={index} className={`${LIST_ROW} min-h-12 py-2 ${COLUMNS}`}>
-            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              <p className="font-semibold text-white">{name}</p>
-              {details && <p className="text-xs text-[var(--color-muted)] lg:hidden">{details}</p>}
-            </div>
-            <span>{change}</span>
-            <span className="hidden lg:block">{details}</span>
-          </li>
-        ))}
-      />
-    </>
+    <ShowMoreList
+      head={
+        <div className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+          <span>Profile</span>
+          <span>Change</span>
+          <span>Details</span>
+        </div>
+      }
+      first={12}
+      step={50}
+      label="Show more profiles"
+      rows={rows.map(({ name, change, details }, index) => (
+        <li key={index} className={`${LIST_ROW} min-h-12 py-2 ${COLUMNS}`}>
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <p className="font-semibold text-white">{name}</p>
+            {details && <p className="text-xs text-[var(--color-muted)] lg:hidden">{details}</p>}
+          </div>
+          <span>{change}</span>
+          <span className="hidden lg:block">{details}</span>
+        </li>
+      ))}
+    />
   );
 }
 
@@ -101,10 +104,9 @@ function Row({ row: { label, value, names } }: { row: ChangeRow }) {
       <span className="max-w-1/2 text-right lg:max-w-none lg:text-left">{value}</span>
     </>
   );
-  const className = `${LIST_ROW} min-h-11 py-2 ${COLUMNS}`;
   if (names.length === 0) {
     return (
-      <li className={className}>
+      <li className={`${LIST_ROW} min-h-12 py-2 ${COLUMNS}`}>
         {line}
         {/* Where a line that opens has its chevron, so the values stay in line. */}
         <span className="w-4 lg:hidden" />
@@ -112,15 +114,15 @@ function Row({ row: { label, value, names } }: { row: ChangeRow }) {
     );
   }
   return (
-    <li>
+    <li className={LIST_LINE}>
       <details className="group">
         <summary
-          className={`${className} ${LIST_ROW_OFF} cursor-pointer list-none group-open:after:hidden [&::-webkit-details-marker]:hidden`}
+          className={`flex min-h-12 cursor-pointer list-none items-center gap-x-3 py-2 text-sm transition-colors ${LIST_PAD} ${LIST_ROW_OFF} ${COLUMNS} [&::-webkit-details-marker]:hidden`}
         >
           {line}
           <Chevron className="text-[var(--color-muted)] transition-transform group-open:rotate-90" />
         </summary>
-        <dl className="space-y-2 border-b border-[var(--color-edge)] pb-4 text-sm">
+        <dl className={`space-y-2 pt-1 pb-4 text-sm ${LIST_PAD}`}>
           {names.map(({ label: which, items }) => (
             <div key={which ?? ""}>
               {which && <dt className="text-xs text-[var(--color-muted)]">{which}</dt>}

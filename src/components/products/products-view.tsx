@@ -21,7 +21,9 @@ import {
   BUTTON_PRIMARY,
   BUTTON_QUIET,
   FIELD,
-  LIST_HEAD,
+  LIST,
+  LISTS_HEAD,
+  LIST_PAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -245,7 +247,7 @@ export function ProductsView({
         <div
           aria-hidden
           style={{ gridTemplateColumns: columns }}
-          className={`mt-2 hidden h-12 gap-x-4 lg:grid ${LIST_HEAD}`}
+          className={`mt-2 hidden h-12 gap-x-4 lg:grid ${LISTS_HEAD}`}
         >
           <span className="col-start-3">Product</span>
           <span className="text-right">Price</span>
@@ -460,7 +462,7 @@ function Section({
         )}
         {actions && <div className="ml-auto flex gap-4">{actions}</div>}
       </div>
-      {!folded && <ul>{children}</ul>}
+      {!folded && <ul className={LIST}>{children}</ul>}
     </section>
   );
 }
@@ -574,7 +576,7 @@ function ProductRow({
         <Chevron className="text-[var(--color-muted)]" />
       </div>
       {error && (
-        <p role="alert" className="py-2 text-sm text-[var(--color-warn)]">
+        <p role="alert" className={`${LIST_PAD} py-2 text-sm text-[var(--color-warn)]`}>
           {error}
         </p>
       )}

@@ -413,39 +413,39 @@ function SiteProfiles({
             No {style.label} profiles yet
           </p>
         ) : (
-          <>
-            <ListHeader
-              rows={rows}
-              emailLabel={siteUsesAccounts(siteKey) ? "Account email" : "Email"}
-              selection={selection}
-              selecting={selecting}
-              actions={
-                <SelectionActions
-                  rows={rows}
-                  selection={selection}
-                  noun="profile"
-                  alongWith={
-                    siteUsesAccounts(siteKey) && siteProfilesPerAccount(siteKey) === 1
-                      ? " and their logins"
-                      : ""
-                  }
-                  onError={setError}
-                  {...profileActions}
-                />
-              }
-            />
-            <ProfileList
-              rows={rows}
-              noun="profiles"
-              breakAt={backup === null ? null : backup + first.length}
-              breakTitle="On the backup bot"
-              openId={openId}
-              onOpen={(id) => (isLogin.has(id) ? onLogin(id) : onProfile(id))}
-              onError={setError}
-              selection={selection}
-              selecting={selecting}
-            />
-          </>
+          <ProfileList
+            head={
+              <ListHeader
+                rows={rows}
+                emailLabel={siteUsesAccounts(siteKey) ? "Account email" : "Email"}
+                selection={selection}
+                selecting={selecting}
+                actions={
+                  <SelectionActions
+                    rows={rows}
+                    selection={selection}
+                    noun="profile"
+                    alongWith={
+                      siteUsesAccounts(siteKey) && siteProfilesPerAccount(siteKey) === 1
+                        ? " and their logins"
+                        : ""
+                    }
+                    onError={setError}
+                    {...profileActions}
+                  />
+                }
+              />
+            }
+            rows={rows}
+            noun="profiles"
+            breakAt={backup === null ? null : backup + first.length}
+            breakTitle="On the backup bot"
+            openId={openId}
+            onOpen={(id) => (isLogin.has(id) ? onLogin(id) : onProfile(id))}
+            onError={setError}
+            selection={selection}
+            selecting={selecting}
+          />
         )}
       </div>
 
@@ -618,22 +618,24 @@ function ToFix({
   return (
     <div className="min-w-0 lg:col-span-2">
       <ErrorLine error={error} />
-      <ListHeader
-        rows={rows}
-        emailLabel="Email"
-        selection={selection}
-        selecting={selecting}
-        actions={
-          <SelectionActions
+      <ProfileList
+        head={
+          <ListHeader
             rows={rows}
+            emailLabel="Email"
             selection={selection}
-            noun="profile"
-            onError={setError}
-            {...profileActions}
+            selecting={selecting}
+            actions={
+              <SelectionActions
+                rows={rows}
+                selection={selection}
+                noun="profile"
+                onError={setError}
+                {...profileActions}
+              />
+            }
           />
         }
-      />
-      <ProfileList
         rows={rows}
         noun="profiles"
         openId={openId}

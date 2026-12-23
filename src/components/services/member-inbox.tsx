@@ -1,5 +1,5 @@
 import { PanelFacts } from "@/components/ui/facts";
-import { SECTION_TITLE } from "@/components/ui/styles";
+import { LIST, LIST_LINE, LIST_PAD, SECTION_TITLE } from "@/components/ui/styles";
 import { RevealAppPassword } from "@/components/vault/reveal-app-password";
 import type { GenMailbox } from "@/db/queries/services";
 import { revealGenMailboxPassword } from "@/lib/services/staff-actions";
@@ -37,36 +37,35 @@ export function MemberInbox({
             : `${memberName} hasn’t saved an app password. Ask them to add one.`}
         </p>
       )}
-      <ul>
-        {shown.map((box) => (
-          <li
-            key={box.email}
-            className="border-b border-[var(--color-edge)] py-3 first:pt-0 last:border-0"
-          >
-            <PanelFacts
-              facts={{
-                Email: <span className="break-all select-all">{box.email}</span>,
-                Server: box.imapHost
-                  ? `${box.imapHost}, port ${box.imapPort}`
-                  : `In the domain’s mail records, port ${box.imapPort}`,
-                "Also receives mail for":
-                  box.aliases.length > 0 ? (
-                    <span className="break-all">{box.aliases.join(", ")}</span>
+      {shown.length > 0 && (
+        <ul className={LIST}>
+          {shown.map((box) => (
+            <li key={box.email} className={`py-4 ${LIST_PAD} ${LIST_LINE}`}>
+              <PanelFacts
+                facts={{
+                  Email: <span className="break-all select-all">{box.email}</span>,
+                  Server: box.imapHost
+                    ? `${box.imapHost}, port ${box.imapPort}`
+                    : `In the domain’s mail records, port ${box.imapPort}`,
+                  "Also receives mail for":
+                    box.aliases.length > 0 ? (
+                      <span className="break-all">{box.aliases.join(", ")}</span>
+                    ) : null,
+                  "Last check": box.lastError ? (
+                    <span className="text-[var(--color-warn)]">Failed</span>
                   ) : null,
-                "Last check": box.lastError ? (
-                  <span className="text-[var(--color-warn)]">Failed</span>
-                ) : null,
-                "App password": (
-                  // The button's own padding would drop it below the line it's on.
-                  <div className="sm:-my-1">
-                    <RevealAppPassword email={box.email} mailbox={box.email} action={reveal} />
-                  </div>
-                ),
-              }}
-            />
-          </li>
-        ))}
-      </ul>
+                  "App password": (
+                    // The button's own padding would drop it below the line it's on.
+                    <div className="sm:-my-1">
+                      <RevealAppPassword email={box.email} mailbox={box.email} action={reveal} />
+                    </div>
+                  ),
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

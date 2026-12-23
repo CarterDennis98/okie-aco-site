@@ -124,44 +124,46 @@ export function MembersView({
           {searched ? "No members match" : "No profiles yet"}
         </p>
       ) : (
-        <section className="mt-2">
-          <div className={`flex min-h-13 gap-x-3 ${LIST_HEAD} ${columns}`}>
-            <Tick
-              label="Select all"
-              checked={ticked.length === rows.length}
-              some={ticked.length > 0 && ticked.length < rows.length}
-              onChange={(on) => {
-                setMoved(null);
-                setPicked(new Set(on ? rows.map((row) => row.id) : []));
-              }}
-            />
-            {ticked.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2 lg:col-span-4">
-                <span role="status" className="mr-2 text-sm text-white tabular-nums">
-                  {ticked.length} selected
-                </span>
-                <DownloadButton source={source} members={ticked} small />
-                {move && (
-                  <button
-                    type="button"
-                    onClick={() => setMoving(true)}
-                    className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
-                  >
-                    Move
-                  </button>
+        <section>
+          <ShowMoreList
+            head={
+              <div className={`flex min-h-13 gap-x-3 ${LIST_HEAD} ${columns}`}>
+                <Tick
+                  label="Select all"
+                  checked={ticked.length === rows.length}
+                  some={ticked.length > 0 && ticked.length < rows.length}
+                  onChange={(on) => {
+                    setMoved(null);
+                    setPicked(new Set(on ? rows.map((row) => row.id) : []));
+                  }}
+                />
+                {ticked.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 lg:col-span-4">
+                    <span role="status" className="mr-2 text-sm text-white tabular-nums">
+                      {ticked.length} selected
+                    </span>
+                    <DownloadButton source={source} members={ticked} small />
+                    {move && (
+                      <button
+                        type="button"
+                        onClick={() => setMoving(true)}
+                        className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
+                      >
+                        Move
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <span className="lg:hidden">Select all</span>
+                    <span className="hidden lg:block">Member</span>
+                    <span className="hidden lg:block">Profiles on</span>
+                    <span className="hidden lg:block">Needs fixing</span>
+                    {runnerNames && <span className="hidden lg:block">Runner</span>}
+                  </>
                 )}
               </div>
-            ) : (
-              <>
-                <span className="lg:hidden">Select all</span>
-                <span className="hidden lg:block">Member</span>
-                <span className="hidden lg:block">Profiles on</span>
-                <span className="hidden lg:block">Needs fixing</span>
-                {runnerNames && <span className="hidden lg:block">Runner</span>}
-              </>
-            )}
-          </div>
-          <ShowMoreList
+            }
             // Another list starts from its top.
             key={`${siteKey} ${search} ${fixing.on}`}
             first={25}

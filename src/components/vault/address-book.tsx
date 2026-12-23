@@ -13,7 +13,7 @@ import { SelectField } from "@/components/ui/field";
 import { OpenRow } from "@/components/ui/open-row";
 import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
-import { BUTTON_OUTLINE_SM, SECTION_TITLE } from "@/components/ui/styles";
+import { BUTTON_OUTLINE_SM, LIST, SECTION_TITLE } from "@/components/ui/styles";
 import { AddressForm, CardForm } from "@/components/vault/address-book-forms";
 
 /**
@@ -164,12 +164,12 @@ function Entries({
 }) {
   return (
     <section className="min-w-0">
-      <div className="mb-2 flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-4">
         <h2 className={SECTION_TITLE}>{title}</h2>
         {add}
       </div>
       {rows.length > 0 ? (
-        <ul>{rows}</ul>
+        <ul className={LIST}>{rows}</ul>
       ) : (
         <p className="py-3 text-sm text-[var(--color-muted)]">{empty}</p>
       )}

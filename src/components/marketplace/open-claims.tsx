@@ -57,6 +57,7 @@ export function OpenClaims({
         <section className="mt-10">
           <h2 className={`${SECTION_TITLE} min-h-11`}>Ordered, fee not confirmed</h2>
           <ShowMoreList
+            panel
             first={FIRST}
             step={FIRST}
             label="Show more"
@@ -119,24 +120,26 @@ function SiteClaims({
         />
       </div>
 
-      <div className={`flex h-11 gap-x-3 ${LIST_HEAD} ${COLUMNS}`}>
-        <Tick
-          label="Select all"
-          disabled={exportable.length === 0}
-          checked={allTicked}
-          some={ticked.length > 0 && !allTicked}
-          onChange={(on) =>
-            setPicked(Object.fromEntries(exportable.map((claim) => [claim.batchId, on])))
-          }
-        />
-        <span className="lg:hidden">Select all</span>
-        <span className="hidden lg:block">Buyer</span>
-        <span className="hidden lg:block">Product</span>
-        <span className="hidden text-right lg:block">Wins</span>
-        <span className="hidden text-right lg:block">Fee</span>
-        <span className="col-start-7 hidden lg:block">Order by</span>
-      </div>
       <ShowMoreList
+        head={
+          <div className={`flex h-11 gap-x-3 ${LIST_HEAD} ${COLUMNS}`}>
+            <Tick
+              label="Select all"
+              disabled={exportable.length === 0}
+              checked={allTicked}
+              some={ticked.length > 0 && !allTicked}
+              onChange={(on) =>
+                setPicked(Object.fromEntries(exportable.map((claim) => [claim.batchId, on])))
+              }
+            />
+            <span className="lg:hidden">Select all</span>
+            <span className="hidden lg:block">Buyer</span>
+            <span className="hidden lg:block">Product</span>
+            <span className="hidden text-right lg:block">Wins</span>
+            <span className="hidden text-right lg:block">Fee</span>
+            <span className="col-start-7 hidden lg:block">Order by</span>
+          </div>
+        }
         first={FIRST}
         step={FIRST}
         label="Show more"

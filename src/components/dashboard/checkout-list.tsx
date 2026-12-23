@@ -2,7 +2,7 @@ import Image from "next/image";
 import { CheckForUpdates, StopTracking } from "@/components/dashboard/order-tracking";
 import { SiteLogo } from "@/components/site-logo";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { SECTION_TITLE } from "@/components/ui/styles";
+import { LIST_LINE, LIST_PAD, SECTION_TITLE } from "@/components/ui/styles";
 import type { MemberCheckout } from "@/db/queries/member";
 import type { OrderTrackingSummary } from "@/db/queries/order-tracking";
 import { count, shortDate } from "@/lib/format";
@@ -23,7 +23,7 @@ export function CheckoutList({
   return (
     // #orders: where the order-update DMs link to.
     <section id="orders">
-      <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className={SECTION_TITLE}>Checkouts</h2>
         {tracking.relevant && (
           <CheckForUpdates on={tracking.on} following={tracking.following > 0} />
@@ -33,6 +33,7 @@ export function CheckoutList({
         <p className="py-3 text-sm text-[var(--color-muted)]">No checkouts yet.</p>
       ) : (
         <ShowMoreList
+          panel
           rows={checkouts.map((checkout) => (
             <Checkout key={checkout.id} checkout={checkout} />
           ))}
@@ -57,7 +58,9 @@ export function CheckoutList({
 function Checkout({ checkout }: { checkout: MemberCheckout }) {
   return (
     // The state sits under the name on a phone, and in a column of its own from `sm` up.
-    <li className="grid min-h-16 grid-cols-[3rem_minmax(0,1fr)_1.75rem_2rem] items-center gap-x-3.5 py-2 sm:grid-cols-[3rem_minmax(0,1fr)_1.75rem_2rem_8.5rem]">
+    <li
+      className={`grid min-h-16 grid-cols-[3rem_minmax(0,1fr)_1.75rem_2rem] items-center gap-x-3.5 py-2 sm:grid-cols-[3rem_minmax(0,1fr)_1.75rem_2rem_8.5rem] ${LIST_PAD} ${LIST_LINE}`}
+    >
       {checkout.imageUrl ? (
         <Image
           src={checkout.imageUrl}

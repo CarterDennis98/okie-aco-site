@@ -165,29 +165,29 @@ export function SellingView({
             No listings yet
           </p>
         ) : (
-          <>
-            <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
-              <span className="col-start-2">Product</span>
-              <span className="text-right">Fee</span>
-              <span className="text-right">For sale</span>
-              <span className="text-right">Claimed</span>
-              <span className="pl-4">Closes</span>
-            </div>
-            <ShowMoreList
-              first={FIRST}
-              step={FIRST * 2}
-              label="Show more"
-              rows={batches.map((batch) => (
-                <ListingRow
-                  key={batch.batchId}
-                  batch={batch}
-                  now={now}
-                  open={opened === batch}
-                  onOpen={() => show({ kind: "listing", batchId: batch.batchId })}
-                />
-              ))}
-            />
-          </>
+          <ShowMoreList
+            head={
+              <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+                <span className="col-start-2">Product</span>
+                <span className="text-right">Fee</span>
+                <span className="text-right">For sale</span>
+                <span className="text-right">Claimed</span>
+                <span className="pl-4">Closes</span>
+              </div>
+            }
+            first={FIRST}
+            step={FIRST * 2}
+            label="Show more"
+            rows={batches.map((batch) => (
+              <ListingRow
+                key={batch.batchId}
+                batch={batch}
+                now={now}
+                open={opened === batch}
+                onOpen={() => show({ kind: "listing", batchId: batch.batchId })}
+              />
+            ))}
+          />
         )}
       </section>
 

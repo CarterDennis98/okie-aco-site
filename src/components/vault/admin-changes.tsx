@@ -108,13 +108,15 @@ export function ChangesView({
           No changes to confirm
         </p>
       ) : (
-        <section className="mt-2">
-          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
-            <span>Member</span>
-            <span>Change</span>
-            <span>When</span>
-          </div>
+        <section>
           <ShowMoreList
+            head={
+              <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+                <span>Member</span>
+                <span>Change</span>
+                <span>When</span>
+              </div>
+            }
             first={25}
             step={50}
             label="Show more"

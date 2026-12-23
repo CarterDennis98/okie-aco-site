@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Chevron } from "@/components/ui/chevron";
+import { LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
 
 /**
  * One line of a list that opens something: its name, a line about it, and a chevron. The whole
@@ -20,7 +21,7 @@ export function OpenRow({
   const className =
     "block max-w-full text-left text-sm [overflow-wrap:anywhere] font-semibold text-white after:absolute after:inset-0";
   return (
-    <li className="relative -mx-3 flex min-h-16 items-center gap-3.5 rounded-control px-3 py-2 transition-colors hover:bg-[var(--color-surface)]">
+    <li className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-16 py-2`}>
       <div className="min-w-0 flex-1">
         {href !== undefined ? (
           <Link href={href} className={className}>

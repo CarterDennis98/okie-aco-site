@@ -8,7 +8,10 @@ import {
   BUTTON_DANGER_SM,
   BUTTON_OUTLINE_SM,
   BUTTON_QUIET,
+  LIST,
   LIST_HEAD,
+  LIST_LINE,
+  LIST_PAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -60,6 +63,7 @@ export function ProfileList({
   onError,
   selection,
   selecting,
+  head,
 }: {
   rows: ListRow[];
   /** What the rows are, for "Show all 90 profiles". */
@@ -74,37 +78,47 @@ export function ProfileList({
   selection: Selection;
   /** Below `lg` the checkboxes show only once asked for. */
   selecting: boolean;
+  /** Its ListHeader. */
+  head?: ReactNode;
 }) {
   const [all, setAll] = useState(false);
   // A few over the cap aren't worth a button.
   const capped = !all && rows.length > FIRST_ROWS + 5;
   const shown = capped ? rows.slice(0, FIRST_ROWS) : rows;
 
+  if (rows.length === 0) return null;
   return (
     <>
-      <ul>
-        {shown.map((row, index) => (
-          <li key={row.id}>
-            {index === breakAt && (
-              <h3 className="pt-7 pb-2 text-sm font-semibold text-white">{breakTitle}</h3>
-            )}
-            <Row
-              row={row}
-              open={row.id === openId}
-              onOpen={() => onOpen(row.id)}
-              onError={onError}
-              selected={selection.ids.has(row.id)}
-              onSelect={(on) => {
-                const next = new Set(selection.ids);
-                if (on) next.add(row.id);
-                else next.delete(row.id);
-                selection.set(next);
-              }}
-              selecting={selecting}
-            />
-          </li>
-        ))}
-      </ul>
+      <div className={LIST}>
+        {head}
+        <ul>
+          {shown.map((row, index) => (
+            <li key={row.id}>
+              {index === breakAt && (
+                <h3
+                  className={`${LIST_PAD} ${LIST_LINE} pt-6 pb-2 text-xs font-semibold text-[var(--color-muted)]`}
+                >
+                  {breakTitle}
+                </h3>
+              )}
+              <Row
+                row={row}
+                open={row.id === openId}
+                onOpen={() => onOpen(row.id)}
+                onError={onError}
+                selected={selection.ids.has(row.id)}
+                onSelect={(on) => {
+                  const next = new Set(selection.ids);
+                  if (on) next.add(row.id);
+                  else next.delete(row.id);
+                  selection.set(next);
+                }}
+                selecting={selecting}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
       {capped && (
         <button
           type="button"
@@ -259,8 +273,8 @@ export function ListHeader({
 }) {
   const ids = rows.filter((row) => row.selectable).map((row) => row.id);
   const some = selection.ids.size > 0;
-  // Nothing to tick or head: only the space between the retailers and the rows.
-  if (ids.length === 0) return <div className="lg:h-4" />;
+  // Nothing to tick or head.
+  if (ids.length === 0) return null;
 
   return (
     <div

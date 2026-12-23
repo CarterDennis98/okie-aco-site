@@ -12,7 +12,14 @@ import { SiteFooter } from "@/components/site-shell";
 import { PayTo } from "@/components/staff/pay-to";
 import { PanelFacts } from "@/components/ui/facts";
 import { Disclosure, History } from "@/components/ui/history";
-import { MEMBER_PAGE, PAGE_TITLE, PANEL, SECTION_TITLE } from "@/components/ui/styles";
+import {
+  LIST,
+  LIST_PAD,
+  MEMBER_PAGE,
+  PAGE_TITLE,
+  PANEL,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 import {
   getGenRequestFor,
   getGenRequestMailboxes,
@@ -296,19 +303,21 @@ function Price({ request }: { request: GenRequestDetail }) {
   return (
     <section className="mt-10">
       <h2 className={`${SECTION_TITLE} min-h-11`}>Price</h2>
-      <PanelFacts
-        facts={{
-          ...Object.fromEntries(
-            lines.map(([label, unit]) => [
-              `${count(emailCount)} ${label} at ${money(unit)}`,
-              money(emailCount * unit),
-            ]),
-          ),
-          ...(request.discountCents > 0 && {
-            [request.specialName ?? "Special"]: `−${money(request.discountCents)}`,
-          }),
-        }}
-      />
+      <div className={`${LIST} ${LIST_PAD} py-4`}>
+        <PanelFacts
+          facts={{
+            ...Object.fromEntries(
+              lines.map(([label, unit]) => [
+                `${count(emailCount)} ${label} at ${money(unit)}`,
+                money(emailCount * unit),
+              ]),
+            ),
+            ...(request.discountCents > 0 && {
+              [request.specialName ?? "Special"]: `−${money(request.discountCents)}`,
+            }),
+          }}
+        />
+      </div>
     </section>
   );
 }

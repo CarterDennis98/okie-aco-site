@@ -9,6 +9,7 @@ import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import {
   BUTTON_PRIMARY,
+  LIST,
   LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
@@ -82,40 +83,42 @@ export function CreditView({
         </p>
       ) : (
         <section className="mt-2">
-          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
-            <span>Member</span>
-            <span>Last change</span>
-            <span className="text-right">Credit</span>
-          </div>
-          <ul>
-            {holders.map((holder) => (
-              <li
-                key={holder.memberId}
-                className={`${LIST_ROW} ${panel === holder ? LIST_ROW_ON : LIST_ROW_OFF} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
-              >
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => setPanel(holder)}
-                    className="text-left font-semibold break-words text-white after:absolute after:inset-0"
-                  >
-                    {holder.name}
-                  </button>
-                  <p className="text-xs break-words text-[var(--color-muted)] lg:hidden">
-                    {lastChange(holder)}
-                  </p>
-                </div>
-                <span className="hidden min-w-0 break-words lg:block">{lastChange(holder)}</span>
-                {/* Below zero can't come from here, so one that is needs looking into. */}
-                <span
-                  className={`text-right tabular-nums ${holder.balanceCents < 0 ? "text-[var(--color-warn)]" : ""}`}
+          <div className={LIST}>
+            <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+              <span>Member</span>
+              <span>Last change</span>
+              <span className="text-right">Credit</span>
+            </div>
+            <ul>
+              {holders.map((holder) => (
+                <li
+                  key={holder.memberId}
+                  className={`${LIST_ROW} ${panel === holder ? LIST_ROW_ON : LIST_ROW_OFF} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
                 >
-                  {money(holder.balanceCents)}
-                </span>
-                <Chevron className="text-[var(--color-muted)]" />
-              </li>
-            ))}
-          </ul>
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setPanel(holder)}
+                      className="text-left font-semibold break-words text-white after:absolute after:inset-0"
+                    >
+                      {holder.name}
+                    </button>
+                    <p className="text-xs break-words text-[var(--color-muted)] lg:hidden">
+                      {lastChange(holder)}
+                    </p>
+                  </div>
+                  <span className="hidden min-w-0 break-words lg:block">{lastChange(holder)}</span>
+                  {/* Below zero can't come from here, so one that is needs looking into. */}
+                  <span
+                    className={`text-right tabular-nums ${holder.balanceCents < 0 ? "text-[var(--color-warn)]" : ""}`}
+                  >
+                    {money(holder.balanceCents)}
+                  </span>
+                  <Chevron className="text-[var(--color-muted)]" />
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
       )}
 

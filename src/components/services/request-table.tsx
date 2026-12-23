@@ -45,61 +45,61 @@ export function RequestTable({
         ? row.claimerName
         : relativeTime(row.createdAt, now);
   return (
-    <>
-      <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
-        <span>Request</span>
-        <span>{HEADS[columns[0]]}</span>
-        <span>{HEADS[columns[1]]}</span>
-        <span className="text-right">Total</span>
-        {!action && <span>Status</span>}
-      </div>
-      <ShowMoreList
-        first={first}
-        step={first * 2}
-        label="Show more"
-        rows={rows.map((row) => {
-          const status = statusWord(row, mine);
-          const tone =
-            mine && row.status === "CLAIMED"
-              ? "text-[var(--color-warn)]"
-              : row.status === "CANCELLED"
-                ? "text-[var(--color-muted)]"
-                : "";
-          return (
-            <li
-              key={row.id}
-              className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
-            >
-              <div className="min-w-0 flex-1">
-                <Link
-                  href={`/dashboard/services/${row.id}`}
-                  className="font-semibold break-words text-white after:absolute after:inset-0"
-                >
-                  {requestSummary(row, mine ? "your" : "their")}
-                </Link>
-                <p className="text-xs text-[var(--color-muted)] lg:hidden">
-                  {!mine && `${row.memberName}, `}
-                  {action ? (
-                    `sent ${relativeTime(row.createdAt, now)}`
-                  ) : (
-                    <span className={tone}>{mine ? status : status.toLowerCase()}</span>
-                  )}
-                </p>
-              </div>
-              <span className="hidden min-w-0 break-words lg:block">{cell(row, columns[0])}</span>
-              <span className="hidden min-w-0 break-words lg:block">{cell(row, columns[1])}</span>
-              <span className="text-right tabular-nums">{money(row.totalCents)}</span>
-              {action ? (
-                // Above the row's link.
-                <div className="relative z-10 empty:hidden lg:empty:block">{action(row)}</div>
-              ) : (
-                <span className={`hidden lg:block ${tone}`}>{status}</span>
-              )}
-              <Chevron className="text-[var(--color-muted)]" />
-            </li>
-          );
-        })}
-      />
-    </>
+    <ShowMoreList
+      head={
+        <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+          <span>Request</span>
+          <span>{HEADS[columns[0]]}</span>
+          <span>{HEADS[columns[1]]}</span>
+          <span className="text-right">Total</span>
+          {!action && <span>Status</span>}
+        </div>
+      }
+      first={first}
+      step={first * 2}
+      label="Show more"
+      rows={rows.map((row) => {
+        const status = statusWord(row, mine);
+        const tone =
+          mine && row.status === "CLAIMED"
+            ? "text-[var(--color-warn)]"
+            : row.status === "CANCELLED"
+              ? "text-[var(--color-muted)]"
+              : "";
+        return (
+          <li
+            key={row.id}
+            className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
+          >
+            <div className="min-w-0 flex-1">
+              <Link
+                href={`/dashboard/services/${row.id}`}
+                className="font-semibold break-words text-white after:absolute after:inset-0"
+              >
+                {requestSummary(row, mine ? "your" : "their")}
+              </Link>
+              <p className="text-xs text-[var(--color-muted)] lg:hidden">
+                {!mine && `${row.memberName}, `}
+                {action ? (
+                  `sent ${relativeTime(row.createdAt, now)}`
+                ) : (
+                  <span className={tone}>{mine ? status : status.toLowerCase()}</span>
+                )}
+              </p>
+            </div>
+            <span className="hidden min-w-0 break-words lg:block">{cell(row, columns[0])}</span>
+            <span className="hidden min-w-0 break-words lg:block">{cell(row, columns[1])}</span>
+            <span className="text-right tabular-nums">{money(row.totalCents)}</span>
+            {action ? (
+              // Above the row's link.
+              <div className="relative z-10 empty:hidden lg:empty:block">{action(row)}</div>
+            ) : (
+              <span className={`hidden lg:block ${tone}`}>{status}</span>
+            )}
+            <Chevron className="text-[var(--color-muted)]" />
+          </li>
+        );
+      })}
+    />
   );
 }

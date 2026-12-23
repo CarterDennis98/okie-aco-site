@@ -9,7 +9,7 @@ import { OpenRow } from "@/components/ui/open-row";
 import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { BUTTON_PRIMARY, BUTTON_QUIET, SECTION_TITLE } from "@/components/ui/styles";
+import { BUTTON_PRIMARY, BUTTON_QUIET, LIST, SECTION_TITLE } from "@/components/ui/styles";
 import { AppPasswordHelp } from "@/components/vault/app-password-help";
 import { CheckButton } from "@/components/vault/check-button";
 import { UncoveredAddresses } from "@/components/vault/uncovered-addresses";
@@ -77,10 +77,10 @@ export function AppPasswords({
 
           {credentials.length > 0 && (
             <section className={needing.length > 0 ? "mt-12" : "mt-5"}>
-              <h2 className={needing.length > 0 ? `${SECTION_TITLE} mb-2` : "sr-only"}>
+              <h2 className={needing.length > 0 ? SECTION_TITLE : "sr-only"}>
                 Saved app passwords
               </h2>
-              <ul>
+              <ul className={LIST}>
                 {credentials.map((credential) => (
                   <Inbox
                     key={credential.id}

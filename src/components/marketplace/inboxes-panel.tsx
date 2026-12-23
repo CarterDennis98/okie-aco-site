@@ -69,7 +69,8 @@ export function InboxesPanel({
   return (
     <SidePanel title="Inboxes" onClose={onClose}>
       <PanelBody>
-        <ul>
+        {/* Rows as wide as the panel, their text in line with the rest of it. */}
+        <ul className="-mx-5 sm:-mx-4">
           {mailboxes.map((mailbox) => (
             <OpenRow
               key={mailbox.id}

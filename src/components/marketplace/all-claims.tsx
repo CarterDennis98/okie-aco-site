@@ -2,12 +2,14 @@ import Link from "next/link";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import {
+  LIST,
   LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
   SECTION_TITLE,
   TABLE_HEAD,
+  TABLE_ROW,
   TILE,
   TILE_OFF,
   TILE_ON,
@@ -78,11 +80,11 @@ export function AllClaims({
     <>
       <section className="mt-6">
         <h2 className={`${SECTION_TITLE} min-h-11`}>Sellers</h2>
-        {/* From `lg` it fits, and a box that scrolls sideways would keep its header from sticking. */}
-        <div className="-mx-5 overflow-x-auto px-5 lg:overflow-visible">
+        {/* From `lg` it fits: a box that scrolls sideways would keep its labels from sticking. */}
+        <div className={`${LIST} max-lg:overflow-x-auto`}>
           <table className="w-full min-w-[56rem] text-sm">
             <thead className={TABLE_HEAD}>
-              <tr className="h-11 text-right">
+              <tr className={`h-11 text-right ${TABLE_ROW}`}>
                 <th scope="col" className="text-left">
                   Seller
                 </th>
@@ -111,7 +113,7 @@ export function AllClaims({
                 return (
                   <tr
                     key={row.sellerId}
-                    className={`relative h-13 border-b border-[var(--color-edge)] text-right tabular-nums transition-colors ${picked ? LIST_ROW_ON : LIST_ROW_OFF}`}
+                    className={`${TABLE_ROW} h-13 text-right tabular-nums transition-colors ${picked ? LIST_ROW_ON : LIST_ROW_OFF}`}
                   >
                     <th scope="row" className="text-left font-semibold text-white">
                       <Link
@@ -173,29 +175,27 @@ export function AllClaims({
             No claims here
           </p>
         ) : (
-          <>
-            <div aria-hidden className={`mt-2 hidden h-12 ${LIST_HEAD} ${COLUMNS}`}>
-              <span>Product</span>
-              <span>Buyer</span>
-              <span>Seller</span>
-              <span>Fee</span>
-              <span>Order</span>
-              <span>Order by</span>
-              <span>Ordered in</span>
-            </div>
-            <div className="mt-4 lg:mt-0">
-              <ShowMoreList
-                // The rest start folded again under another filter.
-                key={`${seller}:${state}`}
-                first={FIRST}
-                step={FIRST}
-                label="Show more"
-                rows={[...batches.values()].map((wins) => (
-                  <Row key={wins[0].batchId} wins={wins} now={now} />
-                ))}
-              />
-            </div>
-          </>
+          <ShowMoreList
+            head={
+              <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+                <span>Product</span>
+                <span>Buyer</span>
+                <span>Seller</span>
+                <span>Fee</span>
+                <span>Order</span>
+                <span>Order by</span>
+                <span>Ordered in</span>
+              </div>
+            }
+            // The rest start folded again under another filter.
+            key={`${seller}:${state}`}
+            first={FIRST}
+            step={FIRST}
+            label="Show more"
+            rows={[...batches.values()].map((wins) => (
+              <Row key={wins[0].batchId} wins={wins} now={now} />
+            ))}
+          />
         )}
       </section>
     </>

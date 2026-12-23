@@ -2,7 +2,7 @@ import Link from "next/link";
 import { SiteLogo } from "@/components/site-logo";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { SECTION_TITLE } from "@/components/ui/styles";
+import { LIST_ROW, LIST_ROW_OFF, SECTION_TITLE } from "@/components/ui/styles";
 import type { ChargeRow } from "@/lib/billing/balance";
 import { shortDate } from "@/lib/format";
 import { money } from "@/lib/money";
@@ -18,8 +18,9 @@ export function ChargeList({ rows }: { rows: ChargeRow[] }) {
 
   return (
     <section>
-      <h2 className={`${SECTION_TITLE} mb-2 min-h-9`}>Charges</h2>
+      <h2 className={`${SECTION_TITLE} min-h-9`}>Charges</h2>
       <ShowMoreList
+        panel
         rows={rows.map((row) => (
           <Charge key={row.key} row={row} />
         ))}
@@ -34,10 +35,7 @@ export function ChargeList({ rows }: { rows: ChargeRow[] }) {
 function Charge({ row }: { row: ChargeRow }) {
   return (
     <li>
-      <Link
-        href={row.href}
-        className="-mx-3 flex min-h-16 items-center gap-3.5 rounded-control px-3 py-2 transition-colors hover:bg-[var(--color-surface)]"
-      >
+      <Link href={row.href} className={`${LIST_ROW} ${LIST_ROW_OFF} min-h-16 py-2`}>
         <span className="flex w-8 shrink-0 justify-center">
           {row.site && <SiteLogo site={row.site} logo={resolveSiteLogo(row.site)} height={24} />}
         </span>

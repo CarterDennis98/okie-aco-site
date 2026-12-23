@@ -182,55 +182,57 @@ export function MemberView({
           {items.length > 0 ? "No profiles match" : "No profiles in this view"}
         </p>
       ) : (
-        <section className="mt-2">
-          <div className={`flex min-h-13 gap-x-3 ${LIST_HEAD} ${columns}`}>
-            <Tick
-              label="Select all"
-              disabled={tickable.length === 0}
-              checked={ticked.length > 0 && ticked.length === tickable.length}
-              some={ticked.length > 0 && ticked.length < tickable.length}
-              onChange={(on) => setPicked(new Set(on ? tickable.map((item) => item.id) : []))}
-            />
-            {ticked.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2 lg:col-span-5">
-                <span role="status" className="mr-2 text-sm text-white tabular-nums">
-                  {count(ticked.length)} selected
-                </span>
-                {allProfiles && (
-                  <Small onClick={() => setPanel({ kind: "error", items: ticked })}>
-                    Report {plural(ticked.length, "an error", "errors")}
-                  </Small>
-                )}
-                {ticked.every((item) => item.error) && ticked.length > 1 && (
-                  <Small
-                    disabled={pending}
-                    onClick={() =>
-                      run(
-                        () => clearErrors(siteKey, member.id, errorsOf(ticked)),
-                        () => say(`Cleared ${ticked.length} errors.`),
-                      )
-                    }
-                  >
-                    {pending ? "Clearing…" : "Clear errors"}
-                  </Small>
-                )}
-                {runners && (
-                  <Small onClick={() => setPanel({ kind: "move", items: ticked })}>Move</Small>
+        <section>
+          <ShowMoreList
+            head={
+              <div className={`flex min-h-13 gap-x-3 ${LIST_HEAD} ${columns}`}>
+                <Tick
+                  label="Select all"
+                  disabled={tickable.length === 0}
+                  checked={ticked.length > 0 && ticked.length === tickable.length}
+                  some={ticked.length > 0 && ticked.length < tickable.length}
+                  onChange={(on) => setPicked(new Set(on ? tickable.map((item) => item.id) : []))}
+                />
+                {ticked.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2 lg:col-span-5">
+                    <span role="status" className="mr-2 text-sm text-white tabular-nums">
+                      {count(ticked.length)} selected
+                    </span>
+                    {allProfiles && (
+                      <Small onClick={() => setPanel({ kind: "error", items: ticked })}>
+                        Report {plural(ticked.length, "an error", "errors")}
+                      </Small>
+                    )}
+                    {ticked.every((item) => item.error) && ticked.length > 1 && (
+                      <Small
+                        disabled={pending}
+                        onClick={() =>
+                          run(
+                            () => clearErrors(siteKey, member.id, errorsOf(ticked)),
+                            () => say(`Cleared ${ticked.length} errors.`),
+                          )
+                        }
+                      >
+                        {pending ? "Clearing…" : "Clear errors"}
+                      </Small>
+                    )}
+                    {runners && (
+                      <Small onClick={() => setPanel({ kind: "move", items: ticked })}>Move</Small>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <span className="lg:hidden">Select all</span>
+                    <span className="hidden lg:block">Profile</span>
+                    <span className="hidden lg:block">Email</span>
+                    <span className="hidden lg:block">Card</span>
+                    <span className="hidden lg:block">Ships to</span>
+                    <span className="hidden lg:block">Needs fixing</span>
+                    {showsRunner && <span className="hidden lg:block">Runner</span>}
+                  </>
                 )}
               </div>
-            ) : (
-              <>
-                <span className="lg:hidden">Select all</span>
-                <span className="hidden lg:block">Profile</span>
-                <span className="hidden lg:block">Email</span>
-                <span className="hidden lg:block">Card</span>
-                <span className="hidden lg:block">Ships to</span>
-                <span className="hidden lg:block">Needs fixing</span>
-                {showsRunner && <span className="hidden lg:block">Runner</span>}
-              </>
-            )}
-          </div>
-          <ShowMoreList
+            }
             first={25}
             step={50}
             label="Show more"

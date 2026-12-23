@@ -10,6 +10,7 @@ import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  LIST,
   LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
@@ -91,39 +92,41 @@ export function PricesView({
       {specials.length > 0 && (
         <section className="mt-10">
           <h2 className={`${SECTION_TITLE} min-h-11`}>Specials</h2>
-          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
-            <span>Name</span>
-            <span>Needs</span>
-            <span data-tip="A request that fits more than one gets the cheapest">Price</span>
-            <span>Status</span>
+          <div className={LIST}>
+            <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+              <span>Name</span>
+              <span>Needs</span>
+              <span data-tip="A request that fits more than one gets the cheapest">Price</span>
+              <span>Status</span>
+            </div>
+            <ul>
+              {specials.map((special) => (
+                <li
+                  key={special.id}
+                  className={`${LIST_ROW} ${panel === special ? LIST_ROW_ON : LIST_ROW_OFF} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setPanel(special)}
+                      className="text-left font-semibold break-words text-white after:absolute after:inset-0"
+                    >
+                      {special.name}
+                    </button>
+                    <p className="text-xs text-[var(--color-muted)] lg:hidden">
+                      {specialNeeds(special)}, {specialRewardLabel(special)}
+                    </p>
+                  </div>
+                  <span className="hidden min-w-0 lg:block">{specialNeeds(special)}</span>
+                  <span className="hidden lg:block">{specialRewardLabel(special)}</span>
+                  <span className={special.active ? "" : "text-[var(--color-muted)]"}>
+                    {special.active ? "On" : "Off"}
+                  </span>
+                  <Chevron className="text-[var(--color-muted)]" />
+                </li>
+              ))}
+            </ul>
           </div>
-          <ul>
-            {specials.map((special) => (
-              <li
-                key={special.id}
-                className={`${LIST_ROW} ${panel === special ? LIST_ROW_ON : LIST_ROW_OFF} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`}
-              >
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => setPanel(special)}
-                    className="text-left font-semibold break-words text-white after:absolute after:inset-0"
-                  >
-                    {special.name}
-                  </button>
-                  <p className="text-xs text-[var(--color-muted)] lg:hidden">
-                    {specialNeeds(special)}, {specialRewardLabel(special)}
-                  </p>
-                </div>
-                <span className="hidden min-w-0 lg:block">{specialNeeds(special)}</span>
-                <span className="hidden lg:block">{specialRewardLabel(special)}</span>
-                <span className={special.active ? "" : "text-[var(--color-muted)]"}>
-                  {special.active ? "On" : "Off"}
-                </span>
-                <Chevron className="text-[var(--color-muted)]" />
-              </li>
-            ))}
-          </ul>
         </section>
       )}
 

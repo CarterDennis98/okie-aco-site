@@ -10,6 +10,7 @@ import { ShowMoreList } from "@/components/ui/show-more-list";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  LIST,
   LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
@@ -143,24 +144,26 @@ export function ChargesView({
           {filtered ? "No charges match" : NONE[filter]}
         </p>
       ) : (
-        <section className="mt-2">
-          <div aria-hidden className={HEAD}>
-            <span>Member</span>
-            <span>Charge</span>
-            <span>{filter === "paid" ? "Received" : "Sent"}</span>
-            <span className="text-right">Amount</span>
+        <section>
+          <div className={LIST}>
+            <div aria-hidden className={HEAD}>
+              <span>Member</span>
+              <span>Charge</span>
+              <span>{filter === "paid" ? "Received" : "Sent"}</span>
+              <span className="text-right">Amount</span>
+            </div>
+            <ul>
+              {charges.rows.map((row) => (
+                <Row
+                  key={row.id}
+                  row={row}
+                  owedTo={owedTo(row)}
+                  on={row.id === panel}
+                  onOpen={() => setPanel(row.id)}
+                />
+              ))}
+            </ul>
           </div>
-          <ul>
-            {charges.rows.map((row) => (
-              <Row
-                key={row.id}
-                row={row}
-                owedTo={owedTo(row)}
-                on={row.id === panel}
-                onOpen={() => setPanel(row.id)}
-              />
-            ))}
-          </ul>
           {more && (
             <Link
               href={more}
@@ -177,13 +180,15 @@ export function ChargesView({
       {fees.length > 0 && (
         <section className="mt-10">
           <h2 className={`${SECTION_TITLE} min-h-11`}>Services and Marketplace</h2>
-          <div aria-hidden className={HEAD}>
-            <span>Member</span>
-            <span>Charge</span>
-            <span>{showsPayee && "Owed to"}</span>
-            <span className="text-right">Amount</span>
-          </div>
           <ShowMoreList
+            head={
+              <div aria-hidden className={HEAD}>
+                <span>Member</span>
+                <span>Charge</span>
+                <span>{showsPayee && "Owed to"}</span>
+                <span className="text-right">Amount</span>
+              </div>
+            }
             first={10}
             step={20}
             label="Show more"

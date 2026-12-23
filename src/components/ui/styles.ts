@@ -60,33 +60,50 @@ export const LABEL = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
 export const PANEL = "rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)]";
 
 /**
- * A row that opens something, in a list as wide as the page: a line under it, and a fill out to
- * the screen's edges on a phone. Its button covers it (`after:absolute after:inset-0`), and any
- * other control in it sits above that (`relative z-10`). Height is the caller's.
+ * What a page's list is on, column labels and all: lighter than the page, so its heading stands
+ * apart from its rows. On a phone it runs to the screen's edges. Its space above is set here, so
+ * every list is as far below its heading.
+ *
+ * `clip`, never `hidden`: that would keep the labels from sticking to the page.
  */
-export const LIST_ROW =
-  "relative -mx-5 flex items-center gap-x-3 px-5 text-sm transition-colors after:pointer-events-none after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-[var(--color-edge)] sm:mx-0 sm:px-0 sm:after:inset-x-0";
-export const LIST_ROW_OFF = "hover:bg-[var(--color-surface)]";
+export const LIST = "-mx-5 mt-3 overflow-clip bg-[var(--color-surface)] sm:mx-0 sm:rounded-panel";
+
+/** How far in everything on a LIST starts. */
+export const LIST_PAD = "px-5 sm:px-4";
+
+const LINE =
+  "after:pointer-events-none after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-[var(--color-edge)] sm:after:inset-x-4";
+
+/** The line under each row of a LIST but its last: on the <li>, or on the row directly in one. */
+export const LIST_LINE = `relative ${LINE} [:is(ul,ol)>&]:last:after:hidden [li:last-child>&]:after:hidden`;
+
+/**
+ * A row of a LIST. One that opens something has a button covering it (`after:absolute
+ * after:inset-0`), and any other control in it sits above that (`relative z-10`). Height is the
+ * caller's.
+ */
+export const LIST_ROW = `flex items-center gap-x-3 text-sm transition-colors ${LIST_PAD} ${LIST_LINE}`;
+export const LIST_ROW_OFF = "hover:bg-[var(--color-elevated)]/60";
 /** Its panel is open, or it's ticked. */
 export const LIST_ROW_ON = "bg-[var(--color-elevated)]";
 
-/**
- * The column labels over a list laid out as a table: 12px semibold, sentence case, muted. Keep
- * amount columns right-aligned and their figures `tabular-nums`.
- *
- * From `lg`, where there are columns to label, it stays under the site's header (69px, so 68
- * leaves no gap) while the rows scroll. It follows them to the end of the parent they share, so
- * give each table its own. Display and height are the caller's.
- */
-export const LIST_HEAD =
-  "items-center text-xs font-semibold text-[var(--color-muted)] lg:sticky lg:top-17 lg:z-15 lg:border-b lg:border-[var(--color-edge)] lg:bg-[var(--color-ink)]";
+const HEAD = `items-center text-xs font-semibold text-[var(--color-muted)] relative lg:sticky lg:top-17 lg:z-15 ${LIST_PAD} ${LINE}`;
 
 /**
- * LIST_HEAD for a real table's `<thead>`. The weight goes on the cells, because browsers make
- * every `th` bold. So does the line: a table's own borders don't move with a row that sticks.
+ * The column labels of a list laid out as a table, first on its LIST: 12px semibold, sentence
+ * case, muted. Keep amount columns right-aligned and their figures `tabular-nums`.
+ *
+ * From `lg`, where there are columns to label, it stays under the site's header (69px, so 68
+ * leaves no gap) until its LIST ends. Display and height are the caller's.
  */
+export const LIST_HEAD = `${HEAD} lg:bg-[var(--color-surface)]`;
+/** One set of labels over several LISTs, on the page above them. */
+export const LISTS_HEAD = `${HEAD} lg:bg-[var(--color-ink)]`;
+
+/** LIST_HEAD for a real table's <thead>, and its rows. Browsers make every `th` bold. */
 export const TABLE_HEAD =
-  "text-xs text-[var(--color-muted)] lg:sticky lg:top-17 lg:z-15 lg:bg-[var(--color-ink)] [&_th]:font-semibold [&_th]:shadow-[inset_0_-1px_var(--color-edge)]";
+  "text-xs text-[var(--color-muted)] lg:sticky lg:top-17 lg:z-15 lg:bg-[var(--color-surface)] [&_th]:font-semibold";
+export const TABLE_ROW = `relative ${LINE} [tbody>&]:last:after:hidden [&>:first-child]:pl-5 sm:[&>:first-child]:pl-4 [&>:last-child]:pr-5 sm:[&>:last-child]:pr-4`;
 
 // ---------------------------------------------------------------------------------------------
 // Fields

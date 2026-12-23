@@ -33,25 +33,25 @@ export function ClaimList({ claims }: { claims: ClaimRow[] }) {
     .sort((a, b) => Number(b.summary.fee === "unpaid") - Number(a.summary.fee === "unpaid"));
 
   return (
-    <>
-      <div aria-hidden className={`mt-2 hidden h-12 ${LIST_HEAD} ${COLUMNS}`}>
-        <span className="col-start-2">Product</span>
-        <span>Seller</span>
-        <span>Fee</span>
-        <span>Order</span>
-        <span>Arrives</span>
-      </div>
-      <div className="mt-4 lg:mt-0">
-        <ShowMoreList
-          first={FIRST}
-          step={FIRST}
-          label="Show more"
-          rows={rows.map((row) => (
-            <Row key={row.wins[0].batchId} {...row} />
-          ))}
-        />
-      </div>
-    </>
+    <div className="mt-2">
+      <ShowMoreList
+        head={
+          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
+            <span className="col-start-2">Product</span>
+            <span>Seller</span>
+            <span>Fee</span>
+            <span>Order</span>
+            <span>Arrives</span>
+          </div>
+        }
+        first={FIRST}
+        step={FIRST}
+        label="Show more"
+        rows={rows.map((row) => (
+          <Row key={row.wins[0].batchId} {...row} />
+        ))}
+      />
+    </div>
   );
 }
 

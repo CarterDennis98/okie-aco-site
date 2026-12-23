@@ -13,6 +13,8 @@ import { SidePanel } from "@/components/ui/side-panel";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  LIST,
+  LIST_PAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -120,7 +122,9 @@ export function RafflesView({
       )}
 
       {open.length > 0 ? (
-        <ul className="mt-3">{open.map(row)}</ul>
+        <div className="mt-2">
+          <ul className={LIST}>{open.map(row)}</ul>
+        </div>
       ) : (
         <p className="py-20 text-center text-xl font-bold tracking-tight text-white">
           No raffles are open
@@ -140,7 +144,7 @@ export function RafflesView({
       {closed.length > 0 && (
         <section className="mt-12">
           <h2 className={SECTION_TITLE}>Closed</h2>
-          <ul className="mt-1">{shownClosed.map(row)}</ul>
+          <ul className={LIST}>{shownClosed.map(row)}</ul>
           {shownClosed.length < closed.length && (
             <button
               type="button"
@@ -249,7 +253,7 @@ function RaffleRow({
         <Chevron className="text-[var(--color-muted)]" />
       </div>
       {error && (
-        <p role="alert" className="py-2 text-sm text-[var(--color-warn)]">
+        <p role="alert" className={`${LIST_PAD} py-2 text-sm text-[var(--color-warn)]`}>
           {error}
         </p>
       )}
