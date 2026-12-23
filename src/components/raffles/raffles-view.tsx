@@ -130,7 +130,7 @@ export function RafflesView({
       {open.length > 0 && hasFull && (
         <Link
           href={profilesHref({ site: "target" })}
-          title="Enter Target accounts that have no address or card saved. A win is checked out with one of your full profiles."
+          data-tip="Enter Target accounts that have no address or card saved. A win is checked out with one of your full profiles."
           className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] underline decoration-[var(--color-edge-strong)] underline-offset-2 hover:text-white"
         >
           Add raffle-only profiles

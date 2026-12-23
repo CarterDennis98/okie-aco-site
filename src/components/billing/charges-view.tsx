@@ -10,6 +10,7 @@ import { ShowMoreList } from "@/components/ui/show-more-list";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -33,7 +34,7 @@ import { money } from "@/lib/money";
 
 const COLUMNS =
   "lg:grid lg:grid-cols-[minmax(9rem,1.2fr)_minmax(13rem,1.6fr)_minmax(14rem,2fr)_minmax(5rem,.6fr)_8.5rem_1rem] lg:gap-x-6";
-const HEAD = `hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`;
+const HEAD = `hidden h-11 ${LIST_HEAD} ${COLUMNS}`;
 const ROW = `${LIST_ROW} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1 ${COLUMNS}`;
 
 const NONE: Record<ChargeFilter, string> = {

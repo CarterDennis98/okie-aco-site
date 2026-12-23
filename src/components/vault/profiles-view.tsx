@@ -517,7 +517,7 @@ function RaffleOnly({
     <section className="mt-12 min-w-0 lg:col-span-2">
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <h2
-          title="Entered in raffles, never run for products. A win is checked out with one of your full profiles."
+          data-tip="Entered in raffles, never run for products. A win is checked out with one of your full profiles."
           className={SECTION_TITLE}
         >
           Raffle only

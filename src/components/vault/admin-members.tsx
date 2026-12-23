@@ -8,6 +8,7 @@ import { ShowMoreList } from "@/components/ui/show-more-list";
 import {
   BUTTON_OUTLINE_SM,
   COUNT_WARN,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -124,9 +125,7 @@ export function MembersView({
         </p>
       ) : (
         <section className="mt-2">
-          <div
-            className={`flex min-h-13 items-center gap-x-3 text-xs font-semibold text-[var(--color-muted)] ${columns}`}
-          >
+          <div className={`flex min-h-13 gap-x-3 ${LIST_HEAD} ${columns}`}>
             <Tick
               label="Select all"
               checked={ticked.length === rows.length}

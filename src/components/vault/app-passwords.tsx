@@ -114,9 +114,7 @@ function Inbox({ credential, onOpen }: { credential: EmailCredentialSummary; onO
   return (
     <OpenRow
       title={
-        <span title={lastCheckedAt ? `Checked ${relativeTime(lastCheckedAt)}` : undefined}>
-          {email}
-        </span>
+        <span data-tip={lastCheckedAt && `Checked ${relativeTime(lastCheckedAt)}`}>{email}</span>
       }
       detail={
         <>

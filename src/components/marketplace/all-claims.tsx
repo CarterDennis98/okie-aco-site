@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
 import {
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -34,13 +35,13 @@ const COLUMNS =
   "lg:grid lg:grid-cols-[minmax(11.5rem,2.8fr)_minmax(5rem,.8fr)_minmax(5rem,.8fr)_minmax(6.5rem,.8fr)_minmax(7.5rem,.8fr)_minmax(11.5rem,1.5fr)_minmax(4.5rem,.5fr)_1rem] lg:gap-x-4";
 
 /** The sellers' table, and what each number counts. */
-const HEADINGS: { label: string; title?: string }[] = [
-  { label: "Not ordered", title: "Claimed, with the deadline still ahead" },
-  { label: "Past deadline", title: "Not ordered by the listing’s deadline" },
+const HEADINGS: { label: string; tip?: string }[] = [
+  { label: "Not ordered", tip: "Claimed, with the deadline still ahead" },
+  { label: "Past deadline", tip: "Not ordered by the listing’s deadline" },
   { label: "Ordered" },
   { label: "Cancelled" },
-  { label: "Time to order", title: "Median, from the fee being paid to the order" },
-  { label: "Time to confirm fee", title: "Median, from the buyer marking it paid" },
+  { label: "Time to order", tip: "Median, from the fee being paid to the order" },
+  { label: "Time to confirm fee", tip: "Median, from the buyer marking it paid" },
   { label: "Fees not confirmed" },
 ];
 
@@ -77,15 +78,16 @@ export function AllClaims({
     <>
       <section className="mt-6">
         <h2 className={`${SECTION_TITLE} min-h-11`}>Sellers</h2>
-        <div className="-mx-5 overflow-x-auto px-5">
+        {/* From `lg` it fits, and a box that scrolls sideways would keep its header from sticking. */}
+        <div className="-mx-5 overflow-x-auto px-5 lg:overflow-visible">
           <table className="w-full min-w-[56rem] text-sm">
-            <thead>
-              <tr className={`${TABLE_HEAD} h-11 border-b border-[var(--color-edge)] text-right`}>
+            <thead className={TABLE_HEAD}>
+              <tr className="h-11 text-right">
                 <th scope="col" className="text-left">
                   Seller
                 </th>
-                {HEADINGS.map(({ label, title }) => (
-                  <th key={label} scope="col" title={title} className="pl-4">
+                {HEADINGS.map(({ label, tip }) => (
+                  <th key={label} scope="col" data-tip={tip} className="pl-4">
                     {label}
                   </th>
                 ))}
@@ -172,10 +174,7 @@ export function AllClaims({
           </p>
         ) : (
           <>
-            <div
-              aria-hidden
-              className={`mt-2 hidden h-12 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-            >
+            <div aria-hidden className={`mt-2 hidden h-12 ${LIST_HEAD} ${COLUMNS}`}>
               <span>Product</span>
               <span>Buyer</span>
               <span>Seller</span>

@@ -12,6 +12,7 @@ import {
   BUTTON_OUTLINE,
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -66,7 +67,7 @@ const COLUMNS_OF_ONE =
   "lg:grid lg:grid-cols-[minmax(14rem,1.6fr)_minmax(12rem,1.4fr)_minmax(12rem,1.2fr)_1rem] lg:gap-x-6";
 const MISSING_COLUMNS =
   "lg:grid lg:grid-cols-[minmax(10rem,1fr)_minmax(16rem,2.4fr)_minmax(12rem,1.4fr)_1rem] lg:gap-x-6";
-const HEAD = "hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)]";
+const HEAD = `hidden h-11 ${LIST_HEAD}`;
 const ROW = `${LIST_ROW} min-h-[4.5rem] py-2 lg:min-h-13 lg:py-1`;
 const TALL = "inline-flex min-h-11 items-center sm:min-h-10";
 

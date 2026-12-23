@@ -94,7 +94,7 @@ export function ProfilePicks({
         </h3>
         {limit && (
           <span
-            title="How many each checkout buys"
+            data-tip="How many each checkout buys"
             className="w-20 shrink-0 text-xs font-medium text-[var(--color-muted)]"
           >
             Qty

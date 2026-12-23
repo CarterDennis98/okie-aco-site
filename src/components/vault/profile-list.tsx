@@ -8,6 +8,7 @@ import {
   BUTTON_DANGER_SM,
   BUTTON_OUTLINE_SM,
   BUTTON_QUIET,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -196,12 +197,11 @@ function Row({
       )}
 
       <span
-        title={row.statuses.map((s) => s.detail).join("\n") || undefined}
+        data-tip={row.statuses.map((s) => s.detail).join("\n")}
         className={
-          "relative max-w-24 text-right text-xs leading-snug lg:max-w-none lg:truncate lg:pl-3 lg:text-left lg:text-sm " +
+          "max-w-24 text-right text-xs leading-snug lg:max-w-none lg:truncate lg:pl-3 lg:text-left lg:text-sm " +
           (status?.problem ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]")
         }
-        onClick={onOpen}
       >
         {status?.text}
       </span>
@@ -264,10 +264,7 @@ export function ListHeader({
 
   return (
     <div
-      className={
-        `${selecting ? "flex" : "hidden"} min-h-13 items-center gap-x-4 text-xs font-semibold text-[var(--color-muted)] lg:h-13 ` +
-        COLUMNS
-      }
+      className={`${selecting ? "flex" : "hidden"} min-h-13 gap-x-4 lg:h-13 ${LIST_HEAD} ${COLUMNS}`}
     >
       <label className="-m-3 flex items-center gap-2.5 p-3">
         <input

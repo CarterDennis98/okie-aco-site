@@ -21,8 +21,8 @@ export function CheckoutList({
   tracking: OrderTrackingSummary;
 }) {
   return (
-    // #orders: where the order-update DMs link to. scroll-mt clears the sticky header.
-    <section id="orders" className="scroll-mt-24">
+    // #orders: where the order-update DMs link to.
+    <section id="orders">
       <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className={SECTION_TITLE}>Checkouts</h2>
         {tracking.relevant && (
@@ -102,14 +102,13 @@ function OrderState({ checkout }: { checkout: MemberCheckout }) {
       <span className="text-[var(--color-muted)]">Ordered {shortDate(checkout.occurredAt)}</span>
     );
   }
-  const title = order.title ?? undefined;
   if (order.href) {
     return (
       <a
         href={order.href}
         target="_blank"
         rel="noopener noreferrer"
-        title={title}
+        data-tip={order.title}
         className="font-medium text-[var(--color-fg)] underline underline-offset-2 transition-colors hover:text-white"
       >
         {order.text}
@@ -118,7 +117,7 @@ function OrderState({ checkout }: { checkout: MemberCheckout }) {
   }
   return (
     <span
-      title={title}
+      data-tip={order.title}
       className={order.late ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}
     >
       {order.text}

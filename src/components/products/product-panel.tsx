@@ -150,7 +150,7 @@ function PostControls({
       <button
         type="button"
         disabled={pending}
-        title={
+        data-tip={
           product.active
             ? "Takes it off the page and out of exports. Sign-ups are kept."
             : undefined

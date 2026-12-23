@@ -58,7 +58,7 @@ export function AddressFields({
           defaultValue={from?.[`${kind}PostalCode`] ?? ""}
           maxLength={10}
           pattern={ZIP_PATTERN}
-          title="Five digits, or ZIP+4 like 73069-1234."
+          format="Five digits, or ZIP+4 like 73069-1234"
           required
         />
       </div>

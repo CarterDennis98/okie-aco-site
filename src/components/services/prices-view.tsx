@@ -10,6 +10,7 @@ import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -90,13 +91,10 @@ export function PricesView({
       {specials.length > 0 && (
         <section className="mt-10">
           <h2 className={`${SECTION_TITLE} min-h-11`}>Specials</h2>
-          <div
-            aria-hidden
-            className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-          >
+          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
             <span>Name</span>
             <span>Needs</span>
-            <span title="A request that fits more than one gets the cheapest">Price</span>
+            <span data-tip="A request that fits more than one gets the cheapest">Price</span>
             <span>Status</span>
           </div>
           <ul>

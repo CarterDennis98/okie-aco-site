@@ -121,7 +121,7 @@ export function PasswordInput({
           aria-label={`Show ${noun}`}
           aria-pressed={shown}
           aria-controls={props.id}
-          title={`${shown ? "Hide" : "Show"} ${noun}`}
+          data-tip={`${shown ? "Hide" : "Show"} ${noun}`}
           className={
             "absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-control transition-colors hover:text-[var(--color-fg)] " +
             (shown ? "text-[var(--color-fg)]" : "text-[var(--color-muted)]")

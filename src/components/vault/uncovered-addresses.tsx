@@ -227,7 +227,7 @@ export function UncoveredAddresses({
                     type="button"
                     aria-pressed={on}
                     onClick={() => applyFilter(on ? "" : `@${domain}`)}
-                    title={`${n} ${plural(n, "address", "addresses")}`}
+                    data-tip={`${n} ${plural(n, "address", "addresses")}`}
                     className={`${FILTER} max-w-full ${on ? FILTER_ON : FILTER_OFF}`}
                   >
                     <span className="min-w-0 truncate">@{domain}</span>

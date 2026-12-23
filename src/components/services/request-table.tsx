@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
+import { LIST_HEAD, LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
 import type { GenRequestRow } from "@/db/queries/services";
 import { relativeTime } from "@/lib/format";
 import { money } from "@/lib/money";
@@ -46,10 +46,7 @@ export function RequestTable({
         : relativeTime(row.createdAt, now);
   return (
     <>
-      <div
-        aria-hidden
-        className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-      >
+      <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
         <span>Request</span>
         <span>{HEADS[columns[0]]}</span>
         <span>{HEADS[columns[1]]}</span>

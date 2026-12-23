@@ -30,7 +30,7 @@ export function SettingTick({
   return (
     <div className="flex min-h-11 items-center text-sm sm:min-h-10">
       <Tick label={label} checked={checked} disabled={disabled} onChange={onChange}>
-        <span title={hint}>
+        <span data-tip={hint}>
           <span className={disabled ? "" : "text-white"}>{label}</span> {note}
         </span>
       </Tick>

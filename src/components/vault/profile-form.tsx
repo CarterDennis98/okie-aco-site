@@ -449,13 +449,13 @@ function Tick({
  * are what the payment clears against, so a random one there is a declined order.
  */
 function Dice({ what, onClick }: { what: string; onClick: () => void }) {
-  const title = `Use a random ${what}`;
+  const label = `Use a random ${what}`;
   return (
     <button
       type="button"
       onClick={onClick}
-      title={title}
-      aria-label={title}
+      data-tip={label}
+      aria-label={label}
       className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-control text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
     >
       <svg

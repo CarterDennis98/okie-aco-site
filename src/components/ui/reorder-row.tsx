@@ -55,7 +55,7 @@ export function ReorderRow({
       <div className="flex min-h-14 items-center gap-3">
         <span
           {...handle(id)}
-          title="Drag to reorder"
+          data-tip="Drag to reorder"
           aria-hidden
           className="hidden cursor-grab touch-none text-[var(--color-muted)] select-none hover:text-white sm:block"
         >

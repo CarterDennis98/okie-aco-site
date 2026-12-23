@@ -13,16 +13,14 @@ import { DOT, STATUS, STATUS_DOT, STATUS_TEXT, type Tone } from "@/components/ui
 export function Status({
   tone,
   children,
-  title,
   className = "",
 }: {
   tone: Tone;
   children: ReactNode;
-  title?: string;
   className?: string;
 }) {
   return (
-    <span title={title} className={`${STATUS} ${STATUS_TEXT[tone]} ${className}`}>
+    <span className={`${STATUS} ${STATUS_TEXT[tone]} ${className}`}>
       <StatusDot tone={tone} />
       {children}
     </span>

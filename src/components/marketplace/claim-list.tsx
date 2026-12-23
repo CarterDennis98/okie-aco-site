@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ProductImage } from "@/components/products/product-image";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
+import { LIST_HEAD, LIST_ROW, LIST_ROW_OFF } from "@/components/ui/styles";
 import type { ClaimRow } from "@/db/queries/marketplace";
 import { arrival, claimSummary, ORDER_WORDS, winsLine } from "@/lib/marketplace/claim-lines";
 import { productTitle } from "@/lib/marketplace/listing-input";
@@ -34,10 +34,7 @@ export function ClaimList({ claims }: { claims: ClaimRow[] }) {
 
   return (
     <>
-      <div
-        aria-hidden
-        className={`mt-2 hidden h-12 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-      >
+      <div aria-hidden className={`mt-2 hidden h-12 ${LIST_HEAD} ${COLUMNS}`}>
         <span className="col-start-2">Product</span>
         <span>Seller</span>
         <span>Fee</span>

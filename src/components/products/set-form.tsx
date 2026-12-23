@@ -396,7 +396,7 @@ function PasteLinks({ taken, onAdd }: { taken: string[]; onAdd: (rows: Row[]) =>
           }
         }}
         rows={3}
-        title="A price beside a link is read too"
+        data-tip="A price beside a link is read too"
         className={`${FIELD} block w-full`}
       />
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">

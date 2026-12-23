@@ -18,6 +18,7 @@ import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
   COUNT_WARN,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -152,7 +153,7 @@ export function SellingView({
             >
               {mailboxes.length > 0 ? "Inboxes" : "Connect an inbox"}
               {failing > 0 && (
-                <span className={COUNT_WARN} title="Can’t be read">
+                <span className={COUNT_WARN} data-tip="Can’t be read">
                   {failing}
                 </span>
               )}
@@ -165,10 +166,7 @@ export function SellingView({
           </p>
         ) : (
           <>
-            <div
-              aria-hidden
-              className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-            >
+            <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
               <span className="col-start-2">Product</span>
               <span className="text-right">Fee</span>
               <span className="text-right">For sale</span>

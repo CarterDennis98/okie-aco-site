@@ -78,9 +78,7 @@ function DropSummary({ drop }: { drop: Drop }) {
                 className="size-12 shrink-0 rounded-control bg-[var(--color-elevated)]"
               />
             )}
-            <span title={item.label} className="line-clamp-2 min-w-0 flex-1">
-              {item.label}
-            </span>
+            <span className="line-clamp-2 min-w-0 flex-1">{item.label}</span>
             <span className="shrink-0 font-semibold text-white tabular-nums">
               ×{count(item.units)}
             </span>

@@ -74,6 +74,15 @@
 
 html {
   color-scheme: dark;
+  /*
+   * What a link to part of a page, or the Tab key, scrolls to stops clear of the site's header,
+   * and from `lg` of a table's column labels under it (LIST_HEAD in ui/styles.ts).
+   */
+  scroll-padding-top: 6rem;
+
+  @media (width >= 64rem) {
+    scroll-padding-top: 8.5rem;
+  }
 }
 
 /*

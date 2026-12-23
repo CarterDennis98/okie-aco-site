@@ -97,7 +97,7 @@ export function InboxesPanel({
           <button
             type="button"
             disabled={reading}
-            title={`Checks the orders you’ve placed for buyers.${lastRead ? ` ${lastRead}.` : ""}`}
+            data-tip={`Checks the orders you’ve placed for buyers.${lastRead ? ` ${lastRead}.` : ""}`}
             onClick={() => {
               setMessage(null);
               start(async () => {

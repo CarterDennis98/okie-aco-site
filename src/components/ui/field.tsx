@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ComponentProps, type ReactNode } from "react";
+import { useId, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { FIELD, LABEL } from "@/components/ui/styles";
 import { PasswordInput } from "@/components/vault/password-input";
 
@@ -14,12 +14,15 @@ export function Field({
   label,
   type = "text",
   problem,
+  format,
   end,
   className,
   ...input
 }: Omit<ComponentProps<"input">, "className"> & {
   label: string;
   problem?: string;
+  /** What `pattern` accepts: the field's tooltip, and what the browser says to anything else. */
+  format?: string;
   /** A button inside the field's trailing edge, 44px wide. */
   end?: ReactNode;
   /** For the field's place in its grid. */
@@ -33,6 +36,15 @@ export function Field({
     autoComplete: "off",
     "aria-describedby": problem ? `${id}-problem` : undefined,
     className: `${FIELD} w-full ${end ? "pr-11" : ""}`,
+    ...(format && {
+      "data-tip": format,
+      onInvalid: ({ currentTarget }: FormEvent<HTMLInputElement>) => {
+        if (currentTarget.validity.patternMismatch) currentTarget.setCustomValidity(format);
+      },
+      // Or it stays refused once it's put right.
+      onInput: ({ currentTarget }: FormEvent<HTMLInputElement>) =>
+        currentTarget.setCustomValidity(""),
+    }),
   };
 
   return (

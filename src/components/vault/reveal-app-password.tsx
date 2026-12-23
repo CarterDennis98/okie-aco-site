@@ -128,7 +128,7 @@ export function RevealAppPassword({
         // one chip set the min-content width of every ancestor up to <main>, which is a
         // flex item and so cannot shrink below it -- the whole page scrolled sideways.
         <span
-          title={`Codes for this address arrive in ${mailbox}, which has the app password`}
+          data-tip={`Codes for this address arrive in ${mailbox}, which has the app password`}
           className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs text-[var(--color-muted)]"
         >
           <span className="shrink-0">Forwards to</span>

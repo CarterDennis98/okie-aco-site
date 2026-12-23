@@ -49,7 +49,7 @@ export function Balance({
       </div>
 
       {credit.balanceCents > 0 && (
-        <p className="mt-4 text-sm" title={credit.lastNote ?? undefined}>
+        <p className="mt-4 text-sm" data-tip={credit.lastNote}>
           <span className="font-semibold text-[var(--color-good)]">
             {money(credit.balanceCents)} ACO credit
           </span>{" "}

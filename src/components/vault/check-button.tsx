@@ -16,7 +16,7 @@ import type { ImapTestOutcome } from "@/lib/vault/imap-test";
  * server rather than being guessed from `ok`. A failure's word keeps the body colour beside
  * its red dot: red text is too dark to read at this size (globals.css).
  *
- * The full sentence moves to `title` and `aria-label`: it is what you want ONCE, and
+ * The full sentence moves to the tooltip and `aria-label`: it is what you want ONCE, and
  * rendering it inline pushed every control on the row sideways as results came in.
  */
 function CheckResult({ state }: { state: ImapTestOutcome }) {
@@ -27,7 +27,7 @@ function CheckResult({ state }: { state: ImapTestOutcome }) {
   return (
     <span
       role="status"
-      title={state.message}
+      data-tip={state.message}
       aria-label={state.message}
       className={`${STATUS} ${STATUS_TEXT[tone]}`}
     >

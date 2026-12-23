@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Tooltips } from "@/components/ui/tooltips";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -23,7 +24,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       {/* Flex column + a growing <main> keeps the footer on the bottom edge when a page
           doesn't fill the viewport, without pinning it on pages that do. See globals.css
           for the main rule -- it's global so a new page can't forget it. */}
-      <body className="flex min-h-dvh flex-col antialiased">{children}</body>
+      <body className="flex min-h-dvh flex-col antialiased">
+        {children}
+        <Tooltips />
+      </body>
     </html>
   );
 }

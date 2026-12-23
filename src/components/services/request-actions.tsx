@@ -87,7 +87,7 @@ export function StaffActions({
             type="button"
             disabled={pending}
             onClick={() => run(() => releaseGenRequest({ id }))}
-            title={`${memberName} is told not to pay you, and anyone can claim it`}
+            data-tip={`${memberName} is told not to pay you, and anyone can claim it`}
             className={tool}
           >
             Unclaim

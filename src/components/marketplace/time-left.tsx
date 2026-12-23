@@ -21,7 +21,7 @@ export function TimeLeft({ deadline, now: rendered }: { deadline: Date; now: Dat
   return (
     <time
       dateTime={deadline.toISOString()}
-      title={`Claim and pay by ${raffleTimeLabel(deadline)}`}
+      data-tip={`Claim and pay by ${raffleTimeLabel(deadline)}`}
       className={`whitespace-nowrap tabular-nums ${left && isDue(deadline, now) ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}`}
     >
       {left ? `${left} left` : "Closed"}

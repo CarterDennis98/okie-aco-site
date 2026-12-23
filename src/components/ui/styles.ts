@@ -71,13 +71,22 @@ export const LIST_ROW_OFF = "hover:bg-[var(--color-surface)]";
 export const LIST_ROW_ON = "bg-[var(--color-elevated)]";
 
 /**
- * A table's column labels, set on the header row: 12px semibold, sentence case, muted. Keep
+ * The column labels over a list laid out as a table: 12px semibold, sentence case, muted. Keep
  * amount columns right-aligned and their figures `tabular-nums`.
  *
- * The weight goes on the cells, not the row: browsers make every `th` bold, and Tailwind's
- * preflight doesn't undo it, so a weight on the `<tr>` never reaches them.
+ * From `lg`, where there are columns to label, it stays under the site's header (69px, so 68
+ * leaves no gap) while the rows scroll. It follows them to the end of the parent they share, so
+ * give each table its own. Display and height are the caller's.
  */
-export const TABLE_HEAD = "text-xs text-[var(--color-muted)] [&>th]:font-semibold";
+export const LIST_HEAD =
+  "items-center text-xs font-semibold text-[var(--color-muted)] lg:sticky lg:top-17 lg:z-15 lg:border-b lg:border-[var(--color-edge)] lg:bg-[var(--color-ink)]";
+
+/**
+ * LIST_HEAD for a real table's `<thead>`. The weight goes on the cells, because browsers make
+ * every `th` bold. So does the line: a table's own borders don't move with a row that sticks.
+ */
+export const TABLE_HEAD =
+  "text-xs text-[var(--color-muted)] lg:sticky lg:top-17 lg:z-15 lg:bg-[var(--color-ink)] [&_th]:font-semibold [&_th]:shadow-[inset_0_-1px_var(--color-edge)]";
 
 // ---------------------------------------------------------------------------------------------
 // Fields

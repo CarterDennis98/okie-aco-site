@@ -3,7 +3,7 @@
 import { SettingTick } from "@/components/export/setting-parts";
 import type { ValorInstance } from "@/components/export/use-valor";
 import { SelectField } from "@/components/ui/field";
-import { FIELD_SM, LIST_ROW } from "@/components/ui/styles";
+import { FIELD_SM, LIST_HEAD, LIST_ROW } from "@/components/ui/styles";
 import type { ValorSkus } from "@/db/queries/valor";
 import { MISC_LINE } from "@/lib/products/misc-line";
 import { comboKey } from "@/lib/valor/sku-groups";
@@ -54,9 +54,7 @@ export function ValorSettings({
       )}
       {hasBackup && !!skuGroups?.length && (
         <div>
-          <div
-            className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-          >
+          <div className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
             <span>Signed up for</span>
             <span>Profiles</span>
             <span>Proxies</span>

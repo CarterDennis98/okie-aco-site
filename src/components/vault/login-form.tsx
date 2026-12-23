@@ -72,7 +72,7 @@ export function LoginForm({
             inputMode="numeric"
             maxLength={4}
             pattern="\d{3,4}"
-            title="Three digits, or four on American Express."
+            format="Three digits, or four on American Express"
             placeholder={login?.hasCvv ? "••• saved" : undefined}
             required={!login}
           />

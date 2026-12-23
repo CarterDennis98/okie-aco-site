@@ -21,6 +21,7 @@ import {
   BUTTON_PRIMARY,
   BUTTON_QUIET,
   FIELD,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -244,20 +245,20 @@ export function ProductsView({
         <div
           aria-hidden
           style={{ gridTemplateColumns: columns }}
-          className="mt-2 hidden h-12 items-center gap-x-4 text-xs font-semibold text-[var(--color-muted)] lg:grid"
+          className={`mt-2 hidden h-12 gap-x-4 lg:grid ${LIST_HEAD}`}
         >
           <span className="col-start-3">Product</span>
           <span className="text-right">Price</span>
-          <span className="text-right" title="Per unit">
+          <span className="text-right" data-tip="Per unit">
             PAS fee
           </span>
           {isTarget && (
-            <span className="text-right" title="Per checkout">
+            <span className="text-right" data-tip="Per checkout">
               Limit
             </span>
           )}
           <span className="pl-3">Runs on</span>
-          {isTarget && <span title="How many each checkout buys">Qty</span>}
+          {isTarget && <span data-tip="How many each checkout buys">Qty</span>}
           {counts && <span className="text-right">{ownCounts ? "Your members" : "Members"}</span>}
         </div>
       )}
@@ -279,7 +280,7 @@ export function ProductsView({
               title={setName || (groups.length > 1 ? "Other products" : null)}
               lead={
                 logo ? (
-                  <span title={line?.name}>
+                  <span data-tip={line?.name}>
                     <SetLogo src={logo} />
                   </span>
                 ) : (
@@ -529,7 +530,6 @@ function ProductRow({
           <button
             type="button"
             onClick={onOpen}
-            title={product.name}
             className={`block max-w-full text-left font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 lg:line-clamp-2 ${muted || "text-white"}`}
           >
             {product.name}
@@ -557,9 +557,8 @@ function ProductRow({
         )}
         {count && (
           <span
-            title={`${count.profiles.toLocaleString("en-US")} profile${count.profiles === 1 ? "" : "s"}`}
-            className={`relative hidden text-right tabular-nums lg:block ${muted}`}
-            onClick={onOpen}
+            data-tip={`${count.profiles.toLocaleString("en-US")} profile${count.profiles === 1 ? "" : "s"}`}
+            className={`hidden text-right tabular-nums lg:block ${muted}`}
           >
             {active ? count.members.toLocaleString("en-US") : null}
           </span>

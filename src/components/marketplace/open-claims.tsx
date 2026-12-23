@@ -6,7 +6,7 @@ import { ClaimsExport } from "@/components/marketplace/claims-export";
 import { SiteLogo } from "@/components/site-logo";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { LIST_ROW, LIST_ROW_OFF, SECTION_TITLE } from "@/components/ui/styles";
+import { LIST_HEAD, LIST_ROW, LIST_ROW_OFF, SECTION_TITLE } from "@/components/ui/styles";
 import { Tick } from "@/components/ui/tick";
 import { MAX_EXPORT_CLAIMS } from "@/lib/marketplace/claim-export";
 import { isDue } from "@/lib/marketplace/deadline";
@@ -119,9 +119,7 @@ function SiteClaims({
         />
       </div>
 
-      <div
-        className={`flex h-11 items-center gap-x-3 text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-      >
+      <div className={`flex h-11 gap-x-3 ${LIST_HEAD} ${COLUMNS}`}>
         <Tick
           label="Select all"
           disabled={exportable.length === 0}

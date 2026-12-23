@@ -317,7 +317,7 @@ function Lines({
         <label htmlFor={id} className={LABEL}>
           {label}
         </label>
-        <span title={hint} className="mb-1 text-xs text-[var(--color-muted)] tabular-nums">
+        <span data-tip={hint} className="mb-1 text-xs text-[var(--color-muted)] tabular-nums">
           {tally}
         </span>
       </div>

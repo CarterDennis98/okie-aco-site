@@ -294,7 +294,7 @@ export function RevealCard({ claimId }: { claimId: string }) {
           type="button"
           disabled={pending}
           onClick={reveal}
-          title="Each time a card is shown is logged"
+          data-tip="Each time a card is shown is logged"
           className={tool}
         >
           {pending ? "Loading…" : "Show card number"}
@@ -429,7 +429,7 @@ export function RefreshTracking({
       <button
         type="button"
         disabled={pending}
-        title={lastRead ?? undefined}
+        data-tip={lastRead}
         onClick={() => run(() => refreshClaimTracking({ claimBatchId }))}
         className={tool}
       >

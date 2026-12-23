@@ -156,7 +156,7 @@ function Waiting({ count, label }: { count: number; label: string | null }) {
   if (count === 0) return null;
   return (
     <>
-      <span aria-hidden title={label ?? undefined} className={COUNT_WARN}>
+      <span aria-hidden data-tip={label} className={COUNT_WARN}>
         {count > 99 ? "99+" : count}
       </span>
       <span className="sr-only">, {label}</span>

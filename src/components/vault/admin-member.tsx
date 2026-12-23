@@ -11,6 +11,7 @@ import {
   BUTTON_OUTLINE,
   BUTTON_OUTLINE_SM,
   FIELD,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -182,9 +183,7 @@ export function MemberView({
         </p>
       ) : (
         <section className="mt-2">
-          <div
-            className={`flex min-h-13 items-center gap-x-3 text-xs font-semibold text-[var(--color-muted)] ${columns}`}
-          >
+          <div className={`flex min-h-13 gap-x-3 ${LIST_HEAD} ${columns}`}>
             <Tick
               label="Select all"
               disabled={tickable.length === 0}
@@ -391,17 +390,13 @@ function Row({
       </div>
       {item.kind === "profile" && (
         <>
-          <span title={item.email ?? undefined} className={`hidden truncate lg:block ${muted}`}>
-            {item.email}
-          </span>
+          <span className={`hidden truncate lg:block ${muted}`}>{item.email}</span>
           <span className={`hidden truncate lg:block ${muted}`}>{item.card}</span>
-          <span title={item.shipping ?? undefined} className={`hidden lg:line-clamp-2 ${muted}`}>
-            {item.shipping}
-          </span>
+          <span className={`hidden lg:line-clamp-2 ${muted}`}>{item.shipping}</span>
         </>
       )}
       <span
-        title={item.problems.join("\n") || undefined}
+        data-tip={item.problems.join("\n")}
         className={`hidden min-w-0 lg:line-clamp-2 ${tone}`}
       >
         {status}

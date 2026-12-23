@@ -4,7 +4,13 @@ import { useState } from "react";
 import type { Instance } from "@/components/export/instance";
 import { Chevron } from "@/components/ui/chevron";
 import { ShowMoreList } from "@/components/ui/show-more-list";
-import { BUTTON_QUIET, LIST_ROW, LIST_ROW_OFF, SECTION_TITLE } from "@/components/ui/styles";
+import {
+  BUTTON_QUIET,
+  LIST_HEAD,
+  LIST_ROW,
+  LIST_ROW_OFF,
+  SECTION_TITLE,
+} from "@/components/ui/styles";
 import type { ChangeRow, ProfileChange } from "@/lib/export/changes";
 
 /** Everything on this tab sits on these columns: name, what happened, more about it. */
@@ -62,9 +68,7 @@ export function ChangesTab({ instance }: { instance: Instance }) {
 function Profiles({ rows }: { rows: ProfileChange[] }) {
   return (
     <>
-      <div
-        className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-      >
+      <div className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
         <span>Profile</span>
         <span>Change</span>
         <span>Details</span>

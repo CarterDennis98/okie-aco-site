@@ -9,6 +9,7 @@ import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { PanelForm, SidePanel } from "@/components/ui/side-panel";
 import {
   BUTTON_PRIMARY,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
@@ -81,10 +82,7 @@ export function CreditView({
         </p>
       ) : (
         <section className="mt-2">
-          <div
-            aria-hidden
-            className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-          >
+          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
             <span>Member</span>
             <span>Last change</span>
             <span className="text-right">Credit</span>

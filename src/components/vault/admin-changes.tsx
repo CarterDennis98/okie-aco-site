@@ -8,6 +8,7 @@ import {
   BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
   COUNT_WARN,
+  LIST_HEAD,
   LIST_ROW,
   LIST_ROW_OFF,
   TILE,
@@ -108,10 +109,7 @@ export function ChangesView({
         </p>
       ) : (
         <section className="mt-2">
-          <div
-            aria-hidden
-            className={`hidden h-11 items-center text-xs font-semibold text-[var(--color-muted)] ${COLUMNS}`}
-          >
+          <div aria-hidden className={`hidden h-11 ${LIST_HEAD} ${COLUMNS}`}>
             <span>Member</span>
             <span>Change</span>
             <span>When</span>
@@ -190,7 +188,7 @@ function Row({
         <button
           type="button"
           disabled={pending}
-          title={WHEN_TO}
+          data-tip={WHEN_TO}
           onClick={confirm}
           className={`${BUTTON_OUTLINE_SM} min-h-11 whitespace-nowrap sm:min-h-9`}
         >
@@ -276,7 +274,7 @@ function ConfirmAll({
         onBlur={() => setArmedAt(null)}
         onKeyDown={(event) => event.key === "Escape" && setArmedAt(null)}
         disabled={pending}
-        title={WHEN_TO}
+        data-tip={WHEN_TO}
         className={`${BUTTON_PRIMARY} inline-grid min-h-11 basis-full items-center text-center whitespace-nowrap sm:min-h-10 sm:basis-auto`}
       >
         {/* Every wording is there, so the button is as wide as its longest and nothing moves. */}

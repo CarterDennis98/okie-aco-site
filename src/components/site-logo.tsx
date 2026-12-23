@@ -28,7 +28,7 @@ export function SiteLogo({
     <Image
       src={logo}
       alt={style.label}
-      title={style.label}
+      data-tip={style.label}
       width={width}
       height={height}
       style={{ width, height }}
