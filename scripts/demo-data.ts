@@ -132,7 +132,7 @@ type Checkout = {
 const CHECKOUT = {
   you: {
     sourceKind: "address_book",
-    sourceLabel: "Home · Visa ···· 4242",
+    sourceLabel: "Home · Visa 4242",
     email: null,
     firstName: "Avery",
     lastName: "Quinn",
@@ -159,7 +159,7 @@ const CHECKOUT = {
   },
   sable: {
     sourceKind: "address_book",
-    sourceLabel: "Work · AmericanExpress ···· 0005",
+    sourceLabel: "Work · AmericanExpress 0005",
     email: null,
     firstName: "Sable",
     lastName: "Moreno",
@@ -186,7 +186,7 @@ const CHECKOUT = {
   },
   ossie: {
     sourceKind: "address_book",
-    sourceLabel: "Home · Visa ···· 1881",
+    sourceLabel: "Home · Visa 1881",
     email: null,
     firstName: "Ossie",
     lastName: "Reyes",

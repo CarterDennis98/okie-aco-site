@@ -71,8 +71,8 @@ describe.skipIf(!canRun)("Generation fees on the Charges lists", () => {
     expect(fees.has(free.id)).toBe(false);
     expect(fees.get(claimed.id)).toMatchObject({
       kind: "generation",
-      title: `Account generation #${claimed.number}`,
-      detail: "10 iCloud HMEs + Target accounts",
+      title: `Account request #${claimed.number}`,
+      detail: "10 iCloud HMEs with Target accounts",
       href: `/dashboard/services/${claimed.id}`,
       memberName: "Fee Member",
       payeeId: STAFF,
@@ -88,7 +88,7 @@ describe.skipIf(!canRun)("Generation fees on the Charges lists", () => {
     // The staffer's section: theirs, with the Charges page's filters.
     const owed = await getAdminFees({ payeeId: STAFF, filter: "unpaid" });
     expect(owed.rows.map((fee) => fee.id)).toEqual([claimed.id]);
-    expect(owed.rows[0].detail).toBe("10 iCloud HMEs + Target accounts");
+    expect(owed.rows[0].detail).toBe("10 iCloud HMEs with Target accounts");
     expect(owed.totals).toMatchObject({ owedCents: 1500, owedCount: 1, sentCount: 0, paidCents: 3000, paidCount: 2 });
     // Nothing on a generation request is ever "sent": only a Marketplace buyer can say that.
     expect((await getAdminFees({ payeeId: STAFF, filter: "claimed" })).rows).toEqual([]);

@@ -44,7 +44,7 @@ export default async function ServicesPage() {
       <MemberHeader viewer={viewer} />
 
       <main className={MEMBER_PAGE}>
-        <h1 className={PAGE_TITLE}>{services ? "Generation services" : "Premium Bandai accounts"}</h1>
+        <h1 className={PAGE_TITLE}>{services ? "Account requests" : "Premium Bandai accounts"}</h1>
         {services ? (
           <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
             Claim a request and the Okie bot DMs the member that it&rsquo;s yours and how to pay you.

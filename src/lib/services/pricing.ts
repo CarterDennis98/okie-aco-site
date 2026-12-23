@@ -1,3 +1,5 @@
+import { listNames } from "@/lib/format";
+
 /**
  * What a generation request costs: three services priced per email, and the team's specials.
  *
@@ -69,13 +71,6 @@ export const SERVICE_LABELS: Record<ServiceKey, string> = {
   hme: "iCloud HMEs",
   target: "Target accounts",
   pkc: "Pokémon Center sign-ups",
-};
-
-/** The singular, for "per ___". */
-export const SERVICE_UNITS: Record<ServiceKey, string> = {
-  hme: "email",
-  target: "account",
-  pkc: "sign-up",
 };
 
 export type QuoteLine = {
@@ -209,24 +204,24 @@ export function bandaiQuote(count: number): BandaiQuote {
   return { count: qty, unitCents, totalCents: qty * unitCents, bulk };
 }
 
-/** "HMEs + Target accounts + PKC sign-ups" -- what a special asks for. */
+/** "HMEs, Target accounts and Pokémon Center sign-ups" -- what a special asks for. */
 export function specialServicesLabel(
   rule: Pick<GenSpecialRule, "requiresHme" | "requiresTarget" | "requiresPkc">,
 ): string {
   const parts: string[] = [];
   if (rule.requiresHme) parts.push("HMEs");
   if (rule.requiresTarget) parts.push("Target accounts");
-  if (rule.requiresPkc) parts.push("PKC sign-ups");
-  return parts.length ? parts.join(" + ") : "Any services";
+  if (rule.requiresPkc) parts.push(SERVICE_LABELS.pkc);
+  return parts.length ? listNames(parts) : "Any services";
 }
 
-/** "$700 for the lot", "20% off", "$50 off". */
+/** "$700 in total", "20% off", "$50 off". */
 export function specialRewardLabel(rule: Pick<GenSpecialRule, "kind" | "value">): string {
   const dollars = (cents: number) =>
     cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
   switch (rule.kind) {
     case "BUNDLE_PRICE":
-      return `${dollars(rule.value)} for the lot`;
+      return `${dollars(rule.value)} in total`;
     case "PERCENT_OFF":
       return `${rule.value}% off`;
     case "AMOUNT_OFF":
@@ -234,8 +229,9 @@ export function specialRewardLabel(rule: Pick<GenSpecialRule, "kind" | "value">)
   }
 }
 
-/** "HMEs + Target accounts + PKC sign-ups, 750+ emails: $700 for the lot" */
+/** "HMEs, Target accounts and Pokémon Center sign-ups, 750 or more emails: $700 in total" */
 export function describeSpecial(rule: GenSpecialRule): string {
   const min = Math.max(1, rule.minEmails);
-  return `${specialServicesLabel(rule)}, ${min}+ email${min === 1 ? "" : "s"}: ${specialRewardLabel(rule)}`;
+  const emails = min === 1 ? "" : `, ${min} or more emails`;
+  return `${specialServicesLabel(rule)}${emails}: ${specialRewardLabel(rule)}`;
 }

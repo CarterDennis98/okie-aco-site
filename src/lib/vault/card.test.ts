@@ -195,7 +195,7 @@ describe("isExpired", () => {
 
 describe("maskedLabel", () => {
   it("renders what the UI shows instead of a number", () => {
-    expect(maskedLabel("Visa", "3384")).toBe("Visa ···· 3384");
+    expect(maskedLabel("Visa", "3384")).toBe("Visa 3384");
   });
 });
 

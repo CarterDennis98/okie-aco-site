@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { FIELD, FIELD_SM, FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON, LABEL } from "@/components/ui/styles";
-import { AddressForm, CardForm } from "@/components/vault/address-book";
+import { AddressForm, CardForm } from "@/components/vault/address-book-forms";
 import type { CheckoutChoice } from "@/db/queries/marketplace";
 import type { ShipTo } from "@/lib/marketplace/address-limit";
 import { siteStyle } from "@/lib/sites";
@@ -78,8 +78,8 @@ export function useCheckoutPicker(choices: CheckoutChoice[], siteKey: string, wi
     return profile ? `${siteStyle(profile.siteKey).label} · ${profile.label} (${profile.cardLabel})` : "";
   };
   /**
-   * Each win's, for the confirm step: "Target · Main (Visa ···· 4242)", "Home and Daily · Visa
-   * ···· 4242". "and", not "·": a card's own label already has a "·" in it.
+   * Each win's, for the confirm step: "Target · Main (Visa 4242)", "Home and Daily
+   * (Visa 4242)".
    */
   const labels =
     via === "profile"

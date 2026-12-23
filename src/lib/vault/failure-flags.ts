@@ -40,6 +40,8 @@ export type FailureFlag = {
   /** The most recent one's. */
   lastAt: Date;
   lastReason: string | null;
+  /** Whether every one of them gave that reason, so "Payment Declined 3 times" is true. */
+  sameReason: boolean;
   /** Readable product name, when the vendor named one. */
   lastProduct: string | null;
 };
@@ -131,11 +133,13 @@ export function flagsByProfile(failures: readonly CountingFailure[]): Map<string
     const risk = riskFor(list.length);
     if (!risk) continue;
     const last = list.reduce((a, b) => (b.occurredAt > a.occurredAt ? b : a));
+    const lastReason = tidyReason(last.reason);
     flags.set(profileId, {
       count: list.length,
       risk,
       lastAt: last.occurredAt,
-      lastReason: tidyReason(last.reason),
+      lastReason,
+      sameReason: list.every((failure) => tidyReason(failure.reason) === lastReason),
       lastProduct: last.productRaw ? productLabel(last.productRaw) : null,
     });
   }

@@ -69,8 +69,8 @@ describe("titles", () => {
     expect(addressLine({ ...ADDRESS, shipLine2: "Apt 2" })).toBe(
       "10621 NW 40th Ter, Apt 2, Yukon, OK 73099",
     );
-    expect(cardTitle({ ...VISA, label: null })).toBe("Visa ···· 3384");
-    expect(cardTitle({ ...VISA, label: "Sapphire" })).toBe("Sapphire · Visa ···· 3384");
+    expect(cardTitle({ ...VISA, label: null })).toBe("Visa 3384");
+    expect(cardTitle({ ...VISA, label: "Sapphire" })).toBe("Sapphire (Visa 3384)");
   });
 });
 

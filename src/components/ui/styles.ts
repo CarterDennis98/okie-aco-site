@@ -22,7 +22,7 @@
  * classes out. Display (`inline-flex`, `block`) is left to the caller for the same reason.
  *
  * No "use client": the dashboard and admin pages are server components and import these as
- * values (same reason as vault/failure-styles.ts).
+ * values.
  */
 
 // ---------------------------------------------------------------------------------------------

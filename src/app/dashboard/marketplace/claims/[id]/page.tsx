@@ -469,7 +469,7 @@ function SellerCheckout({
           <dt className="text-xs text-[var(--color-muted)]">Card</dt>
           <dd className="mt-0.5 space-y-2 text-white">
             <span className="block">
-              {checkout.cardBrand.toUpperCase()} ···· {checkout.cardLast4} · exp {checkout.cardExpMonth}/{checkout.cardExpYear}
+              {checkout.cardBrand.toUpperCase()} {checkout.cardLast4} · exp {checkout.cardExpMonth}/{checkout.cardExpYear}
             </span>
             {firstWaiting ? (
               <RevealCard claimId={firstWaiting} />

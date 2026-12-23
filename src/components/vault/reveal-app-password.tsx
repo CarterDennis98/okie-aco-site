@@ -158,7 +158,6 @@ export function RevealAppPassword({
           title={`Codes for this address arrive in ${mailbox}, which has the app password`}
           className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs text-[var(--color-muted)]"
         >
-          <span aria-hidden>↳</span>
           <span className="shrink-0">Forwards to</span>
           <span className="min-w-0 truncate text-[var(--color-fg)]">{mailbox}</span>
         </span>

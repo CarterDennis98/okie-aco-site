@@ -9,7 +9,7 @@ import { cardSignature, isExpired, maskedLabel } from "@/lib/vault/card";
 import type { FailureFlag } from "@/lib/vault/failure-flags";
 import type { ProfileActivity } from "@/lib/vault/profile-activity";
 import { OPEN_ERROR, type OpenError } from "@/lib/vault/profile-errors";
-import { nextProfileName, profileBaseFor, renumberedNames } from "@/lib/vault/profile-input";
+import { renumberedNames } from "@/lib/vault/profile-input";
 
 /**
  * Member-scoped reads for the profile manager.
@@ -349,8 +349,8 @@ type ChangeState = {
  * outliving the row it describes is the entire point of an append-only log.
  *
  * Moves between runners are left out. They are work for the runners -- one bot to take the
- * profile off, one to load it -- and nothing about the member's own details changed, so a
- * "pending confirmation" tag saying their edit hasn't reached the bot would be untrue.
+ * profile off, one to load it -- and nothing about the member's own details changed, so
+ * "Change not live yet" on the member's page would be untrue.
  */
 async function loadChangeState(
   discordUserId: string,
@@ -539,7 +539,7 @@ export async function getMemberLogins(
 }
 
 /**
- * Email app passwords.
+ * App passwords.
  *
  * The password itself is never selected -- only whether one exists, and whether it last
  * worked. `hasPassword` is derived from a non-empty ciphertext rather than returning it.
@@ -635,29 +635,23 @@ export async function getEmailsNeedingAppPassword(discordUserId: string): Promis
 }
 
 /**
- * The names a member's profiles on a site will be given: the next one added, and each
- * position's when they are reordered (`renumbered[0]` is the first's).
+ * The name each position takes when a member reorders their profiles on a site: `[0]` is the
+ * first's.
  *
- * Computed here so the add form and the reorder dialog can show them before saving. The
- * actions recompute both at write time rather than trusting these -- a preview rendered
- * minutes ago can be stale if another profile was added in the meantime.
+ * Computed here so the reorder dialog can show them before saving. The action recomputes them
+ * at write time rather than trusting these -- a preview rendered minutes ago can be stale if
+ * another profile was added in the meantime.
  */
-export async function getProfileNaming(
+export async function getProfileRenumbering(
   discordUserId: string,
   siteKey: string,
   discordUsername: string,
-): Promise<{ next: string; renumbered: string[] }> {
+): Promise<string[]> {
   const all = await prisma.vaultProfile.findMany({
     where: { siteKey },
     select: { name: true, discordUserId: true },
   });
-  const mine = all.filter((p) => p.discordUserId === discordUserId).map((p) => p.name);
-  const theirs = all.filter((p) => p.discordUserId !== discordUserId).map((p) => p.name);
-  return {
-    next: nextProfileName(
-      profileBaseFor(mine, discordUsername),
-      all.map((p) => p.name),
-    ),
-    renumbered: renumberedNames(mine, theirs, discordUsername),
-  };
+  const names = (mine: boolean) =>
+    all.filter((p) => (p.discordUserId === discordUserId) === mine).map((p) => p.name);
+  return renumberedNames(names(true), names(false), discordUsername);
 }

@@ -20,6 +20,7 @@ import { money } from "@/lib/money";
 import { requestSummary } from "@/lib/services/messages";
 import { BANDAI_LABEL, SERVICE_LABELS } from "@/lib/services/pricing";
 import { hasConfirmedPaymentInfo, paymentLine, STAFF_PAYMENT_MISSING } from "@/lib/staff/payment";
+import { profilesHref } from "@/lib/vault/profile-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -108,16 +109,16 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
             under the logo, rather than stretched across all of it. */}
         <div className="max-w-4xl">
           <Link
-            href={asStaff && !isOwner ? "/dashboard/services" : "/dashboard/profiles#generation-services"}
+            href={asStaff && !isOwner ? "/dashboard/services" : profilesHref({ tab: "requests" })}
             className="text-sm text-[var(--color-muted)] transition-colors hover:text-[var(--color-fg)]"
           >
-            ← {asStaff && !isOwner ? (viewer.isServices ? "Services queue" : "Premium Bandai queue") : "Profiles"}
+            ← {asStaff && !isOwner ? (viewer.isServices ? "Services queue" : "Premium Bandai queue") : "Account requests"}
           </Link>
 
           <header className="mt-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div>
               <h1 className={PAGE_TITLE}>
-                {bandai ? "Premium Bandai request" : "Generation request"} #{request.number}
+                {bandai ? "Premium Bandai request" : "Account request"} #{request.number}
               </h1>
               <p className="mt-2 text-sm text-[var(--color-muted)]">
                 {asStaff && !isOwner ? `${request.memberName} · ` : ""}
@@ -206,7 +207,7 @@ export default async function GenRequestPage({ params }: PageProps<"/dashboard/s
                   ) : (
                     <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-fg)]`}>
                       {request.memberName} picked <span className="break-all text-white">{request.mailboxEmail}</span>,
-                      but has since removed its app password. Ask them to add it again under Profiles → Email app
+                      but has since removed its app password. Ask them to add it again under Profiles, App
                       passwords.
                     </p>
                   )}
@@ -446,7 +447,7 @@ function StaffNext({
     bandai ? `${request.bandaiEmailsDelivered} of ${request.emailCount} email accounts` : null,
     request.emailSource === "HME" ? `${request.hmeDelivered} of ${request.emailCount} HMEs` : null,
     request.wantsTarget ? `${request.targetDelivered} of ${request.emailCount} Target logins` : null,
-    request.wantsPkc ? (request.pkcDoneAt ? "PKC sign-ups done" : "PKC sign-ups not done") : null,
+    request.wantsPkc ? (request.pkcDoneAt ? "Pokémon Center sign-ups done" : "Pokémon Center sign-ups not done") : null,
   ].filter(Boolean);
 
   switch (request.status) {

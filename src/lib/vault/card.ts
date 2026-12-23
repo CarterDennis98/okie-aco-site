@@ -54,9 +54,9 @@ export function last4(pan: string): string {
   return normalizePan(pan).slice(-4);
 }
 
-/** "Visa ···· 3384" -- what the UI shows in place of a number it will never display. */
+/** "Visa 3384" -- what the UI shows in place of a number it will never display. */
 export function maskedLabel(brand: string, last4Digits: string): string {
-  return `${brand} ···· ${last4Digits}`;
+  return `${brand} ${last4Digits}`;
 }
 
 /**

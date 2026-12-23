@@ -1,0 +1,273 @@
+"use client";
+
+import {
+  createContext,
+  useActionState,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
+import { keepFields } from "@/components/ui/keep-fields";
+import {
+  BUTTON_DANGER,
+  BUTTON_OUTLINE,
+  BUTTON_PRIMARY,
+  BUTTON_QUIET,
+} from "@/components/ui/styles";
+
+/**
+ * A panel down the right-hand side of the page, for one row's details or one form: the whole
+ * screen on a phone. A native modal <dialog>, so Esc, focus and the page behind it are the
+ * browser's to manage.
+ *
+ * Mounted is open: render it to open it. Closing it with something typed asks first, in the
+ * panel, unless it was closed by that form's own Cancel.
+ */
+
+/** Runs `then`, once the member has agreed to lose anything they've typed. */
+type Leave = (then: () => void) => void;
+const PanelContext = createContext<Leave | null>(null);
+
+/** For a button inside a panel that swaps what's in it. */
+export function useLeavePanel(): Leave {
+  return useContext(PanelContext) ?? ((then) => then());
+}
+
+/** A button's height: 44px for a thumb, 40px from `sm` up. */
+const TALL = "inline-flex min-h-11 items-center sm:min-h-10";
+const FOOTER =
+  "flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 border-t border-[var(--color-edge)] px-5 py-4 sm:px-6";
+
+export function SidePanel({
+  title,
+  lead,
+  onClose,
+  children,
+}: {
+  title: string;
+  /** Before the title: a retailer's logo. */
+  lead?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const typed = useRef(false);
+  const pressedOutside = useRef(false);
+  const [asking, setAsking] = useState<{ then: () => void } | null>(null);
+
+  // A layout effect, so its cleanup runs while the dialog is still on the page: close() is what
+  // hands focus back to the row that opened it.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  const leave: Leave = (then) => {
+    if (typed.current) setAsking({ then });
+    else then();
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={title}
+      onCancel={(event) => {
+        // A file field's own Cancel arrives here too, and isn't about the panel.
+        if (event.target !== dialog.current) return;
+        event.preventDefault();
+        leave(onClose);
+      }}
+      onInput={() => (typed.current = true)}
+      // Both ends of the press have to be outside: dragging to select text in a field and
+      // letting go over the page isn't a press on the page.
+      onPointerDown={(event) => (pressedOutside.current = event.target === dialog.current)}
+      onClick={(event) => {
+        if (event.target === dialog.current && pressedOutside.current) leave(onClose);
+      }}
+      className="inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none overflow-hidden border-[var(--color-edge)] bg-[var(--color-surface)] p-0 text-[var(--color-fg)] backdrop:bg-black/60 open:flex open:flex-col motion-safe:animate-slide-in sm:w-[35rem] sm:border-l"
+    >
+      <header className="flex shrink-0 items-center gap-3 px-5 py-4 sm:px-6">
+        {lead}
+        <h2 className="min-w-0 flex-1 text-xl font-bold tracking-tight break-words text-white">
+          {title}
+        </h2>
+        <button
+          type="button"
+          onClick={() => leave(onClose)}
+          aria-label="Close"
+          className="-mr-3 inline-flex size-11 shrink-0 items-center justify-center rounded-control text-[var(--color-muted)] transition-colors hover:text-white"
+        >
+          <svg
+            aria-hidden
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            className="size-5"
+          >
+            <path d="M5 5l14 14M19 5L5 19" />
+          </svg>
+        </button>
+      </header>
+
+      <PanelContext value={leave}>{children}</PanelContext>
+
+      {asking && (
+        <div
+          role="alert"
+          className={`${FOOTER} absolute inset-x-0 bottom-0 bg-[var(--color-surface)]`}
+        >
+          <span className="text-sm text-white">Discard your changes?</span>
+          <button type="button" onClick={asking.then} className={`${BUTTON_DANGER} ${TALL}`}>
+            Discard
+          </button>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setAsking(null)}
+            className={`${BUTTON_OUTLINE} ${TALL}`}
+          >
+            Keep editing
+          </button>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/** A panel's contents when they aren't a form: they scroll under its heading. */
+export function PanelBody({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 sm:px-6">
+      {children}
+    </div>
+  );
+}
+
+type Result = { ok: true } | { ok: false; error: string };
+
+/**
+ * A form with its buttons under it: pinned to the foot of a side panel, where the fields scroll
+ * above them, or simply below them anywhere else.
+ *
+ * A refusal is said beside the button that was pressed, and what was typed stays (keepFields).
+ */
+export function PanelForm<R extends Result>({
+  action,
+  onDone,
+  submit,
+  submitting = "Saving…",
+  onCancel,
+  remove,
+  children,
+}: {
+  action: (form: FormData) => Promise<R>;
+  /** Told of every save that went through. Closing the form is its job. */
+  onDone?: (result: Extract<R, { ok: true }>) => void;
+  submit: string;
+  submitting?: string;
+  onCancel?: () => void;
+  /** What the form is editing can be removed, after asking. */
+  remove?: { label: string; question: string; action: () => Promise<Result>; onDone: () => void };
+  children: ReactNode;
+}) {
+  const inPanel = useContext(PanelContext) !== null;
+  const [removing, setRemoving] = useState(false);
+  const [state, formAction, pending] = useActionState(
+    async (_previous: R | null, form: FormData) => {
+      const result = await action(form);
+      if (result.ok) onDone?.(result as Extract<R, { ok: true }>);
+      return result;
+    },
+    null,
+  );
+
+  return (
+    <form
+      action={formAction}
+      onSubmit={keepFields(formAction)}
+      className={inPanel ? "flex min-h-0 flex-1 flex-col" : "flex flex-col gap-4"}
+    >
+      {inPanel ? <PanelBody>{children}</PanelBody> : children}
+
+      {removing && remove ? (
+        <Removing {...remove} className={FOOTER} onKeep={() => setRemoving(false)} />
+      ) : (
+        <div className={inPanel ? FOOTER : "flex flex-wrap items-center gap-x-5 gap-y-3"}>
+          {state && !state.ok && (
+            <p role="alert" className="basis-full text-sm text-[var(--color-warn)]">
+              {state.error}
+            </p>
+          )}
+          <button type="submit" disabled={pending} className={`${BUTTON_PRIMARY} ${TALL}`}>
+            {pending ? submitting : submit}
+          </button>
+          {onCancel && (
+            <button type="button" onClick={onCancel} className={`${BUTTON_QUIET} ${TALL}`}>
+              Cancel
+            </button>
+          )}
+          {remove && (
+            <button
+              type="button"
+              onClick={() => setRemoving(true)}
+              className={`${BUTTON_QUIET} ${TALL} ml-auto`}
+            >
+              {remove.label}
+            </button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
+function Removing({
+  label,
+  question,
+  action,
+  onDone,
+  onKeep,
+  className,
+}: {
+  label: string;
+  question: string;
+  action: () => Promise<Result>;
+  onDone: () => void;
+  onKeep: () => void;
+  className: string;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  return (
+    <div role="alert" className={className}>
+      <p className="basis-full text-sm break-words text-white">{error ?? question}</p>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await action().catch(() => ({
+              ok: false as const,
+              error: "That didn't go through. Check your connection.",
+            }));
+            if (result.ok) onDone();
+            else setError(result.error);
+          })
+        }
+        className={`${BUTTON_DANGER} ${TALL}`}
+      >
+        {pending ? "Removing…" : label}
+      </button>
+      <button type="button" autoFocus onClick={onKeep} className={`${BUTTON_OUTLINE} ${TALL}`}>
+        Keep it
+      </button>
+    </div>
+  );
+}

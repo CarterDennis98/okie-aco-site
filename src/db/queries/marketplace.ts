@@ -7,7 +7,7 @@ import { shipTo, type RaffleRef, type ShipTo } from "@/lib/marketplace/address-l
 import { MARKET_SITES } from "@/lib/marketplace/listing-input";
 import { openClaims, type OpenClaim } from "@/lib/marketplace/open-claims";
 import { searchTerms } from "@/lib/products/sets";
-import { addressTitle } from "@/lib/vault/address-book";
+import { addressTitle, cardTitle } from "@/lib/vault/address-book";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
 
 /**
@@ -421,7 +421,7 @@ export type ClaimRow = {
   lastCheckedAt: Date | null;
   checkNote: string | null;
   sourceLabel: string;
-  /** "Visa ···· 4242" */
+  /** "Visa 4242" */
   cardLabel: string;
   /** False once the seller has ordered, or the claim was cancelled: the number is gone. */
   cardHeld: boolean;
@@ -874,7 +874,7 @@ export async function getCheckoutChoices(discordUserId: string): Promise<Checkou
       (c): CheckoutChoice => ({
         kind: "card",
         id: c.id,
-        label: c.label ? `${c.label} · ${maskedLabel(c.cardBrand, c.cardLast4)}` : maskedLabel(c.cardBrand, c.cardLast4),
+        label: cardTitle(c),
         cardExpired: isExpired(c.cardExpMonth, c.cardExpYear),
       }),
     ),

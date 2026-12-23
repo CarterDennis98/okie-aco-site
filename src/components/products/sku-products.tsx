@@ -4,10 +4,10 @@ import { useState } from "react";
 import {
   ProductImage,
   ProfileChoice,
-  Switch,
   type PickProfile,
   type ProfilePick,
 } from "@/components/products/pick-controls";
+import { Switch } from "@/components/ui/switch";
 import { SKU_ACTIONS } from "@/components/products/sku-actions";
 import { DeleteSkuButton, SkuProductEditor } from "@/components/products/sku-product-editor";
 import {

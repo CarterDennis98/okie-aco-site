@@ -122,11 +122,11 @@ describe("specialDiscount", () => {
 describe("describeSpecial", () => {
   it("says what it takes and what it gives", () => {
     expect(describeSpecial(special({}))).toBe(
-      "HMEs + Target accounts + PKC sign-ups, 750+ emails: $700 for the lot",
+      "HMEs, Target accounts and Pokémon Center sign-ups, 750 or more emails: $700 in total",
     );
     expect(
       describeSpecial(special({ requiresHme: false, requiresPkc: false, minEmails: 1, kind: "PERCENT_OFF", value: 20 })),
-    ).toBe("Target accounts, 1+ email: 20% off");
+    ).toBe("Target accounts: 20% off");
   });
 });
 

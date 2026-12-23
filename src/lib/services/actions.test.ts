@@ -301,7 +301,7 @@ describe.skipIf(!canRun)("generation requests", () => {
     expect(await ask({ kind: "new", email: fresh, appPassword: "wxyz wxyz wxyz wxyz" }, 1)).toMatchObject({ ok: false });
     expect(await prisma.emailCredential.count({ where: { email: fresh } })).toBe(0);
 
-    // A new one: saved to their Email app passwords, sealed, and on the request.
+    // A new one: saved to their app passwords, sealed, and on the request.
     const added = await ask({ kind: "new", email: ` ${fresh.toUpperCase()} `, appPassword: "wxyz wxyz wxyz wxyz" });
     expect(added).toMatchObject({ ok: true });
     if (!added.ok) return;

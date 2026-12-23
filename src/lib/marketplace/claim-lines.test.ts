@@ -24,7 +24,7 @@ describe("a claim's lines", () => {
     // Another retailer's profile keeps it: that's worth saying.
     expect(checkoutLine(["Pokémon Center · ash - 1"], "Target")).toBe("Pokémon Center · ash - 1");
     // An address and card aren't a profile, and keep their whole label.
-    expect(checkoutLine(["Home · Visa ···· 4242"], "Target")).toBe("Home · Visa ···· 4242");
+    expect(checkoutLine(["Home · Visa 4242"], "Target")).toBe("Home · Visa 4242");
   });
 
   it("says each once, and past three only the first two and how many more", () => {

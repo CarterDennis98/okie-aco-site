@@ -15,6 +15,7 @@ import { vaultScopeFor } from "@/lib/auth/admin-scope";
 import type { Viewer } from "@/lib/auth/guard";
 import { SKU_LISTS, mayPostSkus, type SkuSite } from "@/lib/products/sku-lists";
 import { siteStyle } from "@/lib/sites";
+import { profilesHref } from "@/lib/vault/profile-tabs";
 
 /**
  * A retailer's SKU page: what's posted for a drop, and which a member wants to be run for -- on
@@ -65,7 +66,7 @@ export async function SkuPage({ site, viewer }: { site: SkuSite; viewer: Viewer 
         {running === 0 ? (
           <p className="mt-4 max-w-2xl rounded-panel border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 px-4 py-3 text-sm text-[var(--color-fg)]">
             You don&rsquo;t have an active {label} profile, so nothing here can run yet.{" "}
-            <Link href="/dashboard/profiles" className="underline underline-offset-2">
+            <Link href={profilesHref({ site })} className="underline underline-offset-2">
               Add one on your profiles page
             </Link>
             .

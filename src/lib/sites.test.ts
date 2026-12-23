@@ -429,7 +429,7 @@ describe("siteChangesApplyImmediately", () => {
    * For a retailer loaded onto nothing, where the operator reads the login at order time: a
    * saved edit is in use at once and there is nothing for anyone to confirm. Costco was that
    * retailer until 2026-11-09. Its bot loads exported profiles now, so a Costco edit waits
-   * for an export like every other -- which is what the member's "pending confirmation" chip
+   * for an export like every other -- which is what the member's "Change not live yet"
    * and the runner's queue are both about.
    */
   it("is false everywhere a bot loads the export, which is everywhere today", () => {

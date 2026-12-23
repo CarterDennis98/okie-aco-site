@@ -15,12 +15,8 @@ import {
   searchTerms,
 } from "@/lib/products/sets";
 import { LineEditor } from "@/components/products/line-editor";
-import {
-  ProductImage,
-  ProfileChoice,
-  Switch,
-  type PickProfile,
-} from "@/components/products/pick-controls";
+import { ProductImage, ProfileChoice, type PickProfile } from "@/components/products/pick-controls";
+import { Switch } from "@/components/ui/switch";
 import { ProductEditor } from "@/components/products/product-editor";
 import { SetArranger } from "@/components/products/set-arranger";
 import { SetEditor } from "@/components/products/set-editor";

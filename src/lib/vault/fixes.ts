@@ -1,4 +1,5 @@
 import { plural } from "@/lib/format";
+import { NEEDS_FIXING, profilesHref } from "@/lib/vault/profile-tabs";
 
 /**
  * What a member has to fix for their profiles to check out and their orders to be tracked, as
@@ -8,8 +9,8 @@ import { plural } from "@/lib/format";
 
 export type Fix = { text: string; href: string };
 
-const PROFILES = "/dashboard/profiles";
-const PASSWORDS = `${PROFILES}#email-app-passwords`;
+const PROFILES = profilesHref({ site: NEEDS_FIXING });
+const PASSWORDS = profilesHref({ tab: "app-passwords" });
 
 type Profile = { cardExpired: boolean; failures: unknown; error: unknown };
 

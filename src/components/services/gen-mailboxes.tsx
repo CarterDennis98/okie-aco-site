@@ -22,7 +22,7 @@ export function GenMailboxes({
   if (mailboxes.length === 0) {
     return (
       <p className={`${PANEL} px-5 py-4 text-sm text-[var(--color-fg)]`}>
-        {memberName} has no IMAP mailboxes saved. Ask them to add one under Profiles → Email app passwords, so
+        {memberName} has no IMAP mailboxes saved. Ask them to add one under Profiles, App passwords, so
         the codes for these accounts can be read.
       </p>
     );

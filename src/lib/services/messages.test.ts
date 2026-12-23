@@ -14,7 +14,7 @@ describe("requestSummary", () => {
   it("names HMEs with whatever goes on them", () => {
     expect(
       requestSummary({ kind: "SERVICES", emailSource: "HME", emailCount: 750, wantsTarget: true, wantsPkc: true }),
-    ).toBe("750 iCloud HMEs + Target accounts + PKC sign-ups");
+    ).toBe("750 iCloud HMEs with Target accounts and Pokémon Center sign-ups");
     expect(
       requestSummary({ kind: "SERVICES", emailSource: "HME", emailCount: 1, wantsTarget: false, wantsPkc: false }),
     ).toBe("1 iCloud HME");
@@ -23,7 +23,7 @@ describe("requestSummary", () => {
   it("says when the emails are the member's own", () => {
     expect(
       requestSummary({ kind: "SERVICES", emailSource: "OWN", emailCount: 40, wantsTarget: false, wantsPkc: true }, "your"),
-    ).toBe("40 of your own emails → PKC sign-ups");
+    ).toBe("Pokémon Center sign-ups on 40 of your own emails");
   });
 });
 
@@ -38,7 +38,7 @@ describe("the messages", () => {
       url: "https://okie-aco.com/dashboard/services/abc",
     });
     expect(post).toBe(
-      "🧾 **New generation request #12** from **carter\\_\\*** — 750 iCloud HMEs + Target accounts + PKC sign-ups · **$700** (Max bundle)\n" +
+      "🧾 **New account request #12** from **carter\\_\\*** — 750 iCloud HMEs with Target accounts and Pokémon Center sign-ups · **$700** (Max bundle)\n" +
         "Claim it on the site: <https://okie-aco.com/dashboard/services/abc>",
     );
   });
@@ -54,7 +54,7 @@ describe("the messages", () => {
       paymentNote: "F&F only",
       url: "https://okie-aco.com/dashboard/services/abc",
     });
-    expect(dm).toContain("**namimami claimed your generation request #12.**");
+    expect(dm).toContain("**namimami claimed your account request #12.**");
     expect(dm).toContain("**$937.50**");
     expect(dm).toContain("Pay namimami: Venmo @nami\n-# F&F only");
     expect(dm).toContain("DM <@123456789012345678> directly.");
@@ -64,7 +64,7 @@ describe("the messages", () => {
     expect(
       completedDm({ kind: "SERVICES", number: 3, delivered: "5 iCloud HMEs", claimerId: "1", url: "https://x/y" }),
     ).toBe(
-      "**Your generation request #3 is done** — 5 iCloud HMEs.\nGet your credentials here: <https://x/y>\nQuestions? DM <@1>.",
+      "**Your account request #3 is done** — 5 iCloud HMEs.\nGet your credentials here: <https://x/y>\nQuestions? DM <@1>.",
     );
   });
 

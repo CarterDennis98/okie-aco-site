@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import type { EmailCredentialSummary } from "@/db/queries/vault";
+import { count, plural } from "@/lib/format";
 import {
   forwardEmailAddresses,
   saveEmailAlias,
@@ -11,47 +12,60 @@ import {
 import { domainOf } from "@/lib/vault/email-providers";
 import type { ForwardSkip } from "@/lib/vault/forwarding";
 import {
-  BUTTON_PRIMARY_SM,
-  BUTTON_QUIET,
+  BUTTON_OUTLINE_SM,
   FIELD,
   FIELD_SM,
   FILTER,
   FILTER_GROUP,
   FILTER_OFF,
   FILTER_ON,
-  PANEL,
+  SECTION_TITLE,
 } from "@/components/ui/styles";
 
 /**
- * The member's addresses with nowhere to read a code from, and the two ways to cover one:
- * an app password of its own, or "Forwards to" an inbox they've already added.
+ * The member's addresses with nowhere to read a code from, and the two ways to cover one: an app
+ * password of its own, or an inbox it already forwards to.
  *
- * Forwarding goes one address at a time from its own picker, or for a whole selection at
- * once from the bar above the list. The bar is for members with hundreds of profiles: their
- * addresses are mostly on a catch-all domain or two, all landing in the same Gmail, and
- * picking that Gmail once per address was the only way to say so. Past a handful of
- * addresses a filter appears too, with a shortcut per domain, so "everything on my domain"
- * is a click and a tick rather than a scroll.
+ * Forwarding goes one address at a time from its own picker, or for a whole selection at once
+ * from the line above the list. That is for members with hundreds of profiles: their addresses
+ * are mostly on a catch-all domain or two, all landing in the same Gmail. Past a handful of
+ * addresses a filter appears too, with a shortcut per domain, so "everything on my domain" is a
+ * press and a tick rather than a scroll.
  *
- * What gets forwarded is exactly what's ticked and showing: narrowing the filter unticks
- * whatever it hides, so a tick you can't see never does anything.
+ * What gets forwarded is exactly what's ticked and in the list: narrowing the filter unticks
+ * whatever it hides, and "Select all" says how many it means.
  */
 
-/** From this many addresses the list gets a filter. Fewer all fit in its scroll box. */
+/** From this many addresses several can be ticked at once. Fewer have their own pickers. */
+const SELECT_FROM = 4;
+/** From this many addresses the list gets a filter. */
 const FILTER_FROM = 10;
 /** Domain shortcuts beside the filter, biggest first. Any other is a few keystrokes away. */
 const MAX_DOMAINS = 6;
+/** Rows shown before the rest are asked for. */
+const FIRST_ROWS = 10;
 /** Skipped addresses named in the outcome line; the rest are counted. */
 const SKIPS_NAMED = 3;
 
 const matches = (email: string, filter: string) => email.includes(filter.trim().toLowerCase());
 
-/**
- * "This address forwards into one of my inboxes."
- *
- * A select that submits on change rather than a select plus a Save button: there is one
- * field, and a member clearing up ten forwarded addresses should not click twenty times.
- */
+/** The inboxes an address can forward to. Never preselected: which one is the member's to say. */
+function InboxOptions({ credentials }: { credentials: EmailCredentialSummary[] }) {
+  return (
+    <>
+      <option value="" disabled>
+        Forwards to
+      </option>
+      {credentials.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.email}
+        </option>
+      ))}
+    </>
+  );
+}
+
+/** One address's inbox. It saves on the choice, since there's only one thing to choose. */
 function ForwardPicker({
   email,
   credentials,
@@ -65,27 +79,20 @@ function ForwardPicker({
   );
 
   return (
-    <form action={formAction} className="flex items-center gap-2">
+    <form action={formAction} className="flex min-w-0 items-center gap-2">
       <input type="hidden" name="email" value={email} />
+      {state && !state.ok && (
+        <span className="text-xs text-[var(--color-warn)]">{state.error}</span>
+      )}
       <select
         name="credentialId"
         defaultValue=""
         aria-label={`Inbox that ${email} forwards to`}
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
-        className={`${FIELD_SM} max-w-52 min-h-11 sm:min-h-0`}
+        className={`${FIELD_SM} min-h-11 w-44 sm:min-h-9`}
       >
-        <option value="" disabled>
-          Forwards to…
-        </option>
-        {credentials.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.email}
-          </option>
-        ))}
+        <InboxOptions credentials={credentials} />
       </select>
-      {state && !state.ok && (
-        <span className="text-xs text-[var(--color-warn)]">{state.error}</span>
-      )}
     </form>
   );
 }
@@ -100,23 +107,17 @@ function skippedSentence(skipped: ForwardSkip[]): string {
 function Outcome({ result }: { result: ForwardManyResult }) {
   if (!result.ok) {
     return (
-      <p role="alert" className="mb-2 px-1 text-xs text-[var(--color-warn)]">
+      <p role="alert" className="py-2 text-sm text-[var(--color-warn)]">
         {result.error}
       </p>
     );
   }
   const { forwarded, to, skipped } = result;
   return (
-    <p role="status" className="mb-2 px-1 text-xs text-[var(--color-muted)]">
-      {forwarded > 0 ? (
-        <>
-          <span className="font-semibold text-[var(--color-good)]">Forwarded {forwarded}</span>{" "}
-          address{forwarded === 1 ? "" : "es"} to{" "}
-          <span className="text-[var(--color-fg)]">{to}</span>.
-        </>
-      ) : (
-        "Nothing was forwarded."
-      )}
+    <p role="status" className="py-2 text-sm break-words">
+      {forwarded > 0
+        ? `${count(forwarded)} ${plural(forwarded, "address", "addresses")} now ${plural(forwarded, "forwards", "forward")} to ${to}.`
+        : "Nothing was forwarded."}
       {skipped.length > 0 && ` ${skippedSentence(skipped)}`}
     </p>
   );
@@ -125,13 +126,15 @@ function Outcome({ result }: { result: ForwardManyResult }) {
 export function UncoveredAddresses({
   emails,
   credentials,
-  onAddPassword,
+  onAdd,
 }: {
   /** Lowercased, sorted, every one uncovered. */
   emails: string[];
   credentials: EmailCredentialSummary[];
-  onAddPassword: (email: string) => void;
+  /** Add an app password for this address. */
+  onAdd: (email: string) => void;
 }) {
+  const [all, setAll] = useState(false);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // With one inbox there's nothing to choose, so it's chosen.
@@ -141,7 +144,7 @@ export function UncoveredAddresses({
   // address and the list is gone, but what happened to them still needs saying.
   const [result, setResult] = useState<ForwardManyResult | null>(null);
 
-  const bulk = credentials.length > 0 && emails.length > 1;
+  const bulk = credentials.length > 0 && emails.length >= SELECT_FROM;
   const shown = filter.trim() ? emails.filter((email) => matches(email, filter)) : emails;
   // From the current list, so an address forwarded since it was ticked drops out.
   const chosen = shown.filter((email) => selected.has(email));
@@ -156,8 +159,9 @@ export function UncoveredAddresses({
     .slice(0, MAX_DOMAINS);
 
   if (emails.length === 0) {
+    // Forwarding the last of them empties the list, and what happened still needs saying.
     return result ? (
-      <div className="mt-4">
+      <div className="mt-5">
         <Outcome result={result} />
       </div>
     ) : null;
@@ -196,36 +200,26 @@ export function UncoveredAddresses({
     if (outcome.ok) setSelected(new Set());
   }
 
+  const capped = !all && shown.length > FIRST_ROWS + 2;
+
   return (
-    <div className="mt-4">
-      <p className="mb-2 text-xs text-[var(--color-muted)]">
-        <span className="text-[var(--color-fg)]">{emails.length}</span> address
-        {emails.length === 1 ? " has" : "es have"} nowhere to read a code from. Give each one its
-        own app password, or — if its mail lands in an inbox you have already added — point it there
-        instead.
-        {bulk
-          ? " Tick all the ones that land in the same inbox to point them there at once."
-          : emails.length > 1 &&
-            " If they all land in one inbox, add that inbox's app password first, then point them all at it at once."}
-      </p>
+    <section className="mt-7">
+      <h2 className={SECTION_TITLE}>Needs an app password</h2>
 
       {emails.length >= FILTER_FROM && (
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <input
             type="search"
             value={filter}
             onChange={(e) => applyFilter(e.currentTarget.value)}
-            placeholder="Filter, e.g. @yourdomain.com"
-            aria-label="Filter these addresses"
+            placeholder="Search"
+            aria-label="Search these addresses"
             autoComplete="off"
             className={`${FIELD} min-h-11 w-full sm:min-h-0 sm:w-64`}
           />
-          {/* One per domain, when there's more than one to tell apart: a catch-all domain is
-              how members end up with hundreds of these, and its own inbox is where they go.
-              They filter the list, so they're the style guide's filters rather than pills. */}
           {domains.length > 1 && (
             <div className={FILTER_GROUP}>
-              {domains.map(([domain, count]) => {
+              {domains.map(([domain, n]) => {
                 const on = filter.trim().toLowerCase() === `@${domain}`;
                 return (
                   <button
@@ -233,12 +227,10 @@ export function UncoveredAddresses({
                     type="button"
                     aria-pressed={on}
                     onClick={() => applyFilter(on ? "" : `@${domain}`)}
+                    title={`${n} ${plural(n, "address", "addresses")}`}
                     className={`${FILTER} max-w-full ${on ? FILTER_ON : FILTER_OFF}`}
                   >
-                    <span className="min-w-0 truncate">@{domain}</span>{" "}
-                    <span className="text-xs font-normal text-[var(--color-muted)] tabular-nums">
-                      {count}
-                    </span>
+                    <span className="min-w-0 truncate">@{domain}</span>
                   </button>
                 );
               })}
@@ -247,9 +239,9 @@ export function UncoveredAddresses({
         </div>
       )}
 
-      {bulk && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 px-1 motion-safe:animate-reveal">
-          <label className="flex min-h-11 items-center gap-2 text-xs text-[var(--color-muted)] sm:min-h-0">
+      {bulk && shown.length > 0 && (
+        <div className="mt-2 flex min-h-13 flex-wrap items-center gap-x-5 gap-y-2 py-2 text-sm">
+          <label className="flex min-h-11 items-center gap-4 sm:min-h-0">
             <input
               type="checkbox"
               checked={allChosen}
@@ -261,39 +253,29 @@ export function UncoveredAddresses({
                 setResult(null);
                 setSelected(e.currentTarget.checked ? new Set(shown) : new Set());
               }}
-              disabled={shown.length === 0}
-              className="size-4 accent-[var(--color-brand)]"
+              className="size-5 accent-[var(--color-brand)] sm:size-4"
             />
-            Select all {shown.length}
+            {chosen.length > 0
+              ? `${count(chosen.length)} selected`
+              : `Select all ${count(shown.length)}`}
           </label>
-
           {chosen.length > 0 && (
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-[var(--color-fg)]">
-                {chosen.length} selected · forward to
-              </span>
               <select
                 value={inbox?.id ?? ""}
                 onChange={(e) => setInboxId(e.currentTarget.value)}
                 aria-label="Inbox the selected addresses forward to"
-                className={`${FIELD_SM} max-w-60 min-h-11 sm:min-h-0`}
+                className={`${FIELD_SM} min-h-11 max-w-60 sm:min-h-9`}
               >
-                <option value="" disabled>
-                  Pick an inbox…
-                </option>
-                {credentials.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.email}
-                  </option>
-                ))}
+                <InboxOptions credentials={credentials} />
               </select>
               <button
                 type="button"
                 onClick={forward}
                 disabled={pending || !inbox}
-                className={`${BUTTON_PRIMARY_SM} inline-flex min-h-11 items-center sm:min-h-0`}
+                className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
               >
-                {pending ? "Forwarding…" : `Forward ${chosen.length}`}
+                {pending ? "Forwarding…" : `Forward ${count(chosen.length)}`}
               </button>
             </span>
           )}
@@ -302,53 +284,53 @@ export function UncoveredAddresses({
 
       {result && <Outcome result={result} />}
 
-      {/* Scrolls rather than running the page long: a member can have hundreds of these. */}
-      <ul
-        className={`${PANEL} max-h-64 divide-y divide-[var(--color-edge)] overflow-y-auto overscroll-contain`}
-      >
-        {shown.map((email) => (
+      <ul>
+        {(capped ? shown.slice(0, FIRST_ROWS) : shown).map((email) => (
           <li
             key={email}
-            className={
-              "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:px-5 " +
-              (selected.has(email) ? "bg-[var(--color-brand)]/5" : "")
-            }
+            className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--color-edge)] py-2 first:border-t-0"
           >
             {/* A real basis, not flex-1's zero: with none, the picker and button stayed on the
-                address's line on a phone and squeezed the address down to nothing. 14rem
-                sends them to a line of their own instead. */}
+                address's line on a phone and squeezed the address down to nothing. */}
             {bulk ? (
               // The address is the checkbox's label, so ticking down a list can hit either.
-              <label className="flex min-h-11 min-w-0 grow basis-56 cursor-pointer items-center gap-3 sm:min-h-0">
+              <label className="flex min-h-11 min-w-0 grow basis-56 items-center gap-4 sm:min-h-0">
                 <input
                   type="checkbox"
                   checked={selected.has(email)}
                   onChange={(e) => tick(email, e.currentTarget.checked)}
                   className="size-5 shrink-0 accent-[var(--color-brand)] sm:size-4"
                 />
-                <span className="min-w-0 truncate text-sm text-[var(--color-fg)]">{email}</span>
+                <span className="min-w-0 truncate text-sm">{email}</span>
               </label>
             ) : (
-              <span className="min-w-0 grow basis-56 truncate text-sm text-[var(--color-fg)]">
-                {email}
-              </span>
+              <span className="min-w-0 grow basis-56 truncate text-sm">{email}</span>
             )}
             {credentials.length > 0 && <ForwardPicker email={email} credentials={credentials} />}
             <button
               type="button"
-              onClick={() => onAddPassword(email)}
-              className={`${BUTTON_QUIET} inline-flex min-h-11 items-center sm:min-h-0`}
+              onClick={() => onAdd(email)}
+              className={`${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`}
             >
-              Add password
+              Add app password
             </button>
           </li>
         ))}
-        {shown.length === 0 && (
-          <li className="px-4 py-2.5 text-xs text-[var(--color-muted)] sm:px-5">
-            None of these match &ldquo;{filter.trim()}&rdquo;.
-          </li>
-        )}
       </ul>
-    </div>
+      {shown.length === 0 && (
+        <p className="py-4 text-sm text-[var(--color-muted)]">
+          No address matches &ldquo;{filter.trim()}&rdquo;
+        </p>
+      )}
+      {capped && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className={`${BUTTON_OUTLINE_SM} mt-3 min-h-11 sm:min-h-9`}
+        >
+          Show all {count(shown.length)}
+        </button>
+      )}
+    </section>
   );
 }

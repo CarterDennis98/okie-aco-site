@@ -1,192 +1,156 @@
-import Link from "next/link";
+import type { ReactNode } from "react";
 import { MemberHeader } from "@/components/member-header";
-import { AddressBook } from "@/components/vault/address-book";
-import { EmailCredentials } from "@/components/vault/email-credentials";
-import { ImportProfiles } from "@/components/vault/import-profiles";
-import { GenerationServices } from "@/components/services/generation-services";
-import { SiteSwitcher } from "@/components/vault/site-switcher";
+import { AccountRequests } from "@/components/services/account-requests";
+import { GenRequestList } from "@/components/services/gen-request-list";
 import { SiteFooter } from "@/components/site-shell";
-import { MEMBER_PAGE, PANEL } from "@/components/ui/styles";
+import type { PageTab } from "@/components/ui/page-tabs";
+import { MEMBER_PAGE } from "@/components/ui/styles";
+import { AddressBook } from "@/components/vault/address-book";
+import { AppPasswords } from "@/components/vault/app-passwords";
+import { ProfilesView } from "@/components/vault/profiles-view";
 import { getAddressBook } from "@/db/queries/address-book";
 import { getProfileActivity } from "@/db/queries/profile-activity";
-import {
-  getGenPricing,
-  getGenSpecials,
-  getMemberGenRequests,
-  getMyActiveGenCount,
-  getOpenGenCount,
-} from "@/db/queries/services";
+import { getGenPricing, getGenSpecials, getMemberGenRequests } from "@/db/queries/services";
 import {
   getEmailsNeedingAppPassword,
   getMemberEmailCredentials,
   getMemberLogins,
   getMemberProfiles,
-  getProfileNaming,
+  getProfileRenumbering,
+  type EmailCredentialSummary,
 } from "@/db/queries/vault";
+import type { Viewer } from "@/lib/auth/guard";
 import { requireMember } from "@/lib/auth/guard";
-import { claimableKindsOf, genKindsOf } from "@/lib/auth/staff";
 import { resolveSiteLogo } from "@/lib/site-logo";
-import { selfServeSiteKeys, siteUsesProfiles } from "@/lib/sites";
+import { selfServeSiteKeys } from "@/lib/sites";
+import { profilesHref, tabFrom, type ProfileTab } from "@/lib/vault/profile-tabs";
 
 // One member's checkout credentials. Never cached, never a build artifact.
 export const dynamic = "force-dynamic";
 
-// Retailers a member can add a profile for even when they have none yet. Declared on
-// each retailer in `sites.ts` as `selfServe`, because this list living here is what let
-// it fall behind: Walmart and Pokémon Center had been in use for weeks while this still
-// read ["target"], so a member with no Walmart profile had no Walmart chip and therefore
-// no way to create one.
-const OPEN_SITES = selfServeSiteKeys();
+const TAB_LABELS: Record<ProfileTab, string> = {
+  profiles: "Profiles",
+  "address-book": "Address book",
+  "app-passwords": "App passwords",
+  requests: "Account requests",
+};
 
-export default async function ProfilesPage() {
+/**
+ * What a member checks out with: their profiles, the address book that fills them, the app
+ * passwords that read their sign-in codes, and the accounts they've asked the team to make. A
+ * tab each, and each loads only its own.
+ */
+export default async function ProfilesPage({ searchParams }: PageProps<"/dashboard/profiles">) {
   const viewer = await requireMember();
+  const current = tabFrom((await searchParams).tab);
 
-  const [grouped, logins, credentials, needingPassword, addressBook, activity] = await Promise.all([
-    getMemberProfiles(viewer.discordUserId),
-    getMemberLogins(viewer.discordUserId),
+  // On every tab, for the count on App passwords.
+  const [credentials, needing] = await Promise.all([
     getMemberEmailCredentials(viewer.discordUserId),
     getEmailsNeedingAppPassword(viewer.discordUserId),
+  ]);
+  const waiting = needing.length + credentials.filter((c) => c.lastError).length;
+
+  const tabs = Object.entries(TAB_LABELS).map(([tab, label]): PageTab => ({
+    href: profilesHref({ tab: tab as ProfileTab }),
+    label,
+    current: tab === current,
+    waiting: tab === "app-passwords" ? waiting : undefined,
+  }));
+  const content: Record<ProfileTab, () => ReactNode | Promise<ReactNode>> = {
+    profiles: () => profilesTab(viewer, tabs),
+    "address-book": () => addressBookTab(viewer, tabs),
+    "app-passwords": () => <AppPasswords tabs={tabs} credentials={credentials} needing={needing} />,
+    requests: () => requestsTab(viewer, tabs, credentials),
+  };
+
+  return (
+    <>
+      <MemberHeader viewer={viewer} />
+      <main className={MEMBER_PAGE}>{await content[current]()}</main>
+      <SiteFooter />
+    </>
+  );
+}
+
+async function profilesTab(viewer: Viewer, tabs: PageTab[]) {
+  const [grouped, logins, addressBook, activity] = await Promise.all([
+    getMemberProfiles(viewer.discordUserId),
+    getMemberLogins(viewer.discordUserId),
     getAddressBook(viewer.discordUserId),
-    // Each profile's checked-out / cancelled / failed record. Here and not in
-    // getMemberProfiles, so the dashboard doesn't pay for reads it never shows.
+    // Each profile's checked-out / cancelled / failed record. Here and not in getMemberProfiles,
+    // so the dashboard doesn't pay for reads it never shows.
     getProfileActivity(viewer.discordUserId),
   ]);
   for (const group of grouped) {
     for (const profile of group.profiles) profile.activity = activity[profile.id] ?? null;
   }
 
-  // Generation services, at the foot of the page: the forms, their requests, and for whoever
-  // works the queue -- the Services team, or peacemaker -- a count of what is waiting in it.
-  const genWorker = genKindsOf(viewer).length > 0;
-  const [genPrices, genSpecials, genRequests, genOpen, genMine] = await Promise.all([
-    getGenPricing(),
-    getGenSpecials(true),
-    getMemberGenRequests(viewer.discordUserId),
-    getOpenGenCount(claimableKindsOf(viewer)),
-    genWorker ? getMyActiveGenCount(viewer.discordUserId) : Promise.resolve(0),
-  ]);
-
-  // Show a section for every retailer they have profiles on, plus any open site they
-  // don't yet -- otherwise a member with nothing has no way to add their first profile.
-  // A login with no profile behind it counts the same way -- a login-only retailer's, or
-  // one waiting to be finished, like every Costco login from before Costco took full
-  // profiles. Those rows are accounts rather than profiles, so they arrive from their own
-  // query and are grouped separately.
+  // Every retailer a profile can be added on, and any they're on already.
   const siteKeys = [
-    ...new Set([...grouped.map((g) => g.siteKey), ...logins.map((g) => g.siteKey), ...OPEN_SITES]),
+    ...new Set([
+      ...grouped.map((g) => g.siteKey),
+      ...logins.map((g) => g.siteKey),
+      ...selfServeSiteKeys(),
+    ]),
   ].sort();
-  const bySite = new Map(grouped.map((g) => [g.siteKey, g.profiles]));
-  const loginsBySite = new Map(logins.map((g) => [g.siteKey, g.logins]));
 
-  // Preview only -- saveProfile and reorderProfiles recompute names at write time, so a
-  // stale preview can never become a wrong name. Login-only retailers are skipped: their
-  // rows have no profile name, and computing one would scan every profile on a site that
-  // has none.
-  const profileSites = siteKeys.filter((key) => siteUsesProfiles(key));
-  const naming = new Map(
-    await Promise.all(
-      profileSites.map(
-        async (siteKey) =>
+  // Preview only: reorderProfiles recomputes the names when it saves, so a stale preview can
+  // never become a wrong name.
+  const renumbered = await Promise.all(
+    grouped
+      .filter((group) => group.profiles.length > 1)
+      .map(
+        async ({ siteKey }) =>
           [
             siteKey,
-            await getProfileNaming(viewer.discordUserId, siteKey, viewer.username),
+            await getProfileRenumbering(viewer.discordUserId, siteKey, viewer.username),
           ] as const,
       ),
-    ),
   );
 
   return (
-    <>
-      <MemberHeader viewer={viewer} />
+    <ProfilesView
+      tabs={tabs}
+      siteKeys={siteKeys}
+      profilesBySite={Object.fromEntries(grouped.map((g) => [g.siteKey, g.profiles]))}
+      loginsBySite={Object.fromEntries(logins.map((g) => [g.siteKey, g.logins]))}
+      renumbered={Object.fromEntries(renumbered)}
+      logos={Object.fromEntries(siteKeys.map((key) => [key, resolveSiteLogo(key)]))}
+      addressBook={addressBook}
+    />
+  );
+}
 
-      <main className={MEMBER_PAGE}>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Profiles</h1>
-        <p className="mt-3 max-w-2xl text-[var(--color-muted)]">
-          The accounts and checkout details we use on your behalf. Keep these current and you never
-          have to send updated card or address details again.
-        </p>
+async function addressBookTab(viewer: Viewer, tabs: PageTab[]) {
+  const [book, grouped] = await Promise.all([
+    getAddressBook(viewer.discordUserId),
+    getMemberProfiles(viewer.discordUserId),
+  ]);
+  return (
+    <AddressBook
+      tabs={tabs}
+      book={book}
+      profiles={grouped.flatMap((group) =>
+        group.profiles.map(({ id, name, siteKey }) => ({ id, name, siteKey })),
+      )}
+    />
+  );
+}
 
-        {/* Said once, prominently. A member who doesn't understand this will assume the
-            site lost their card the first time they open the edit form.
-
-            "On screen", not "ever": a member's own AYCD export does hand their cards back, in
-            a file, so the sentence that used to say "here or anywhere else" stopped being
-            true when that shipped. */}
-        <p className={`${PANEL} mt-4 max-w-2xl px-4 py-3 text-sm text-[var(--color-muted)]`}>
-          Card numbers, security codes, and passwords are encrypted the moment you save them and{" "}
-          <strong className="text-[var(--color-fg)]">never shown back to you on screen</strong>.
-          You&rsquo;ll see the card brand and last four digits; to change a card, just enter the new
-          one. Your cards only come back out in a file you download yourself with{" "}
-          <span className="text-[var(--color-fg)]">Export to AYCD</span>, and every export is
-          logged.{" "}
-          <Link
-            href="/privacy"
-            className="underline underline-offset-2 hover:text-[var(--color-fg)]"
-          >
-            How this is stored
-          </Link>
-          .
-        </p>
-
-        <p className="mt-3 max-w-2xl text-sm text-[var(--color-muted)]">
-          Need emails or accounts made? The team can make iCloud HMEs, Target accounts and Pokémon
-          Center sign-ups for you —{" "}
-          <a
-            href="#generation-services"
-            className="text-[var(--color-fg)] underline underline-offset-2 hover:text-white"
-          >
-            Generation services
-          </a>
-          .
-        </p>
-
-        <SiteSwitcher
-          siteKeys={siteKeys}
-          profilesBySite={Object.fromEntries(siteKeys.map((k) => [k, bySite.get(k) ?? []]))}
-          loginsBySite={Object.fromEntries(siteKeys.map((k) => [k, loginsBySite.get(k) ?? []]))}
-          nextNames={Object.fromEntries(siteKeys.map((k) => [k, naming.get(k)?.next ?? ""]))}
-          renumbered={Object.fromEntries(siteKeys.map((k) => [k, naming.get(k)?.renumbered ?? []]))}
-          logos={Object.fromEntries(siteKeys.map((k) => [k, resolveSiteLogo(k)]))}
-          addressBook={addressBook}
-        />
-
-        <AddressBook
-          book={addressBook}
-          profiles={grouped.flatMap((g) =>
-            g.profiles.map((p) => ({ id: p.id, name: p.name, siteKey: p.siteKey })),
-          )}
-        />
-
-        <EmailCredentials credentials={credentials} needingPassword={needingPassword} />
-
-        {/* Profile sites only. A profile export -- AYCD's, or Valor's -- is a file of cards
-            and addresses, so a login-only retailer has nothing to import from one -- and
-            offering it in the picker would take an upload and then reject it. */}
-        <ImportProfiles siteKeys={profileSites} />
-
-        <GenerationServices
-          prices={genPrices}
-          specials={genSpecials}
-          requests={genRequests}
-          mailboxes={credentials.map((c) => ({
-            email: c.email,
-            state: c.lastError ? "failing" : c.verifiedAt ? "working" : "unchecked",
-          }))}
-          staff={
-            genWorker
-              ? {
-                  open: genOpen,
-                  mine: genMine,
-                  who: viewer.isServices
-                    ? "You’re on the Services team"
-                    : "You make the Premium Bandai accounts",
-                }
-              : null
-          }
-        />
-      </main>
-
-      <SiteFooter />
-    </>
+async function requestsTab(viewer: Viewer, tabs: PageTab[], credentials: EmailCredentialSummary[]) {
+  const [prices, specials, requests] = await Promise.all([
+    getGenPricing(),
+    getGenSpecials(true),
+    getMemberGenRequests(viewer.discordUserId),
+  ]);
+  return (
+    <AccountRequests
+      tabs={tabs}
+      prices={prices}
+      specials={specials}
+      inboxes={credentials.map((c) => ({ email: c.email, failing: Boolean(c.lastError) }))}
+      list={requests.length > 0 && <GenRequestList rows={requests} viewpoint="member" />}
+    />
   );
 }

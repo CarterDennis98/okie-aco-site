@@ -38,7 +38,7 @@ describe("memberFixes", () => {
     });
     expect(fix).toEqual({
       text: "The app password for a@example.com stopped working",
-      href: "/dashboard/profiles#email-app-passwords",
+      href: "/dashboard/profiles?tab=app-passwords",
     });
   });
 

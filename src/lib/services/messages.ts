@@ -1,4 +1,5 @@
 import type { GenKind } from "@/generated/prisma/enums";
+import { listNames } from "@/lib/format";
 import { money } from "@/lib/money";
 import type { GenSource } from "@/lib/services/pricing";
 
@@ -17,14 +18,14 @@ type Asked = {
   wantsPkc: boolean;
 };
 
-/** What a request is called in a DM, a list or a fee: "generation request #12". */
+/** What a request is called in a DM, a list or a fee: "account request #12". */
 export function requestName(kind: GenKind): string {
-  return kind === "BANDAI" ? "Premium Bandai request" : "generation request";
+  return kind === "BANDAI" ? "Premium Bandai request" : "account request";
 }
 
 /**
- * "750 iCloud HMEs + Target accounts + PKC sign-ups", "120 of their own emails → Target
- * accounts", "25 Premium Bandai accounts"
+ * "750 iCloud HMEs with Target accounts and Pokémon Center sign-ups", "Target accounts on 120 of
+ * their own emails", "25 Premium Bandai accounts"
  */
 export function requestSummary(asked: Asked, whose: "their" | "your" = "their"): string {
   if (asked.kind === "BANDAI") {
@@ -32,12 +33,12 @@ export function requestSummary(asked: Asked, whose: "their" | "your" = "their"):
   }
   const extras: string[] = [];
   if (asked.wantsTarget) extras.push("Target accounts");
-  if (asked.wantsPkc) extras.push("PKC sign-ups");
+  if (asked.wantsPkc) extras.push("Pokémon Center sign-ups");
   if (asked.emailSource === "HME") {
     const hmes = `${asked.emailCount} iCloud HME${asked.emailCount === 1 ? "" : "s"}`;
-    return [hmes, ...extras].join(" + ");
+    return extras.length ? `${hmes} with ${listNames(extras)}` : hmes;
   }
-  return `${asked.emailCount} of ${whose} own email${asked.emailCount === 1 ? "" : "s"} → ${extras.join(" + ")}`;
+  return `${listNames(extras)} on ${asked.emailCount} of ${whose} own emails`;
 }
 
 /**
@@ -60,7 +61,7 @@ export function newRequestPost(request: {
 }): string {
   const special = request.specialName ? ` (${plain(request.specialName)})` : "";
   return (
-    `🧾 **New generation request #${request.number}** from **${plain(request.memberName)}** — ` +
+    `🧾 **New account request #${request.number}** from **${plain(request.memberName)}** — ` +
     `${requestSummary(request.asked)} · **${money(request.totalCents)}**${special}\n` +
     `Claim it on the site: <${request.url}>`
   );

@@ -1483,9 +1483,8 @@ export async function setLoginActive(form: FormData): Promise<ActionResult> {
 /**
  * Remove one login for good.
  *
- * One at a time, unlike `deleteProfiles`: a member has a handful of logins on a
- * login-only retailer rather than the ninety profiles that made a bulk selection worth
- * building, and the row's own two-step confirm is the whole safeguard.
+ * One at a time, from the login's own panel, which asks first. Raffle-only ones can go several
+ * at once too: see deleteRaffleLogins.
  *
  * Also how a login waiting to be finished is dropped instead, on a retailer that takes
  * profiles -- see `unfinished` on loginTarget -- and how a raffle-only login is removed. Its
@@ -1520,8 +1519,86 @@ export async function deleteLogin(form: FormData): Promise<ActionResult> {
   return { ok: true };
 }
 
+/**
+ * The member's own raffle-only logins among the ids a form names. Both predicates and the flag,
+ * as everywhere: someone else's id, or a login a profile signs in with, selects nothing.
+ */
+async function raffleLoginsIn(form: FormData, discordUserId: string, active?: boolean) {
+  const ids = form.getAll("loginId").map(String).filter(Boolean);
+  return prisma.vaultAccount.findMany({
+    where: {
+      id: { in: ids },
+      discordUserId,
+      raffleOnly: true,
+      profiles: { none: {} },
+      ...(active === undefined ? {} : { active }),
+    },
+    select: { id: true, email: true, siteKey: true, assigneeId: true },
+  });
+}
+
+type RaffleLogins = Awaited<ReturnType<typeof raffleLoginsIn>>;
+
+/** One notification for one press, however many it changed -- see setProfilesActive. */
+function recordRaffleLogins(
+  viewer: { discordUserId: string; displayName: string },
+  logins: RaffleLogins,
+  action: VaultAction,
+  did: string,
+) {
+  return recordBulkChange(
+    logins.map((login) => ({
+      actorDiscordId: viewer.discordUserId,
+      ownerDiscordId: viewer.discordUserId,
+      entity: VaultEntity.VAULT_ACCOUNT,
+      entityId: login.id,
+      action,
+      siteKey: login.siteKey,
+      assigneeId: login.assigneeId,
+      label: loginLabel(login.email, true),
+    })),
+    viewer.displayName,
+    `${did} ${logins.length} raffle-only account${logins.length === 1 ? "" : "s"}`,
+  );
+}
+
+/** Switch several raffle-only logins on or off at once. Ones already there are left alone. */
+export async function setRaffleLoginsActive(form: FormData): Promise<ActionResult> {
+  const viewer = await requireMember();
+  const active = bool(form, "active");
+  const logins = await raffleLoginsIn(form, viewer.discordUserId, !active);
+  if (logins.length === 0) return { ok: true };
+
+  await prisma.vaultAccount.updateMany({
+    where: { id: { in: logins.map((login) => login.id) } },
+    data: { active },
+  });
+  await recordRaffleLogins(
+    viewer,
+    logins,
+    active ? VaultAction.ACTIVATE : VaultAction.DEACTIVATE,
+    active ? "enabled" : "disabled",
+  );
+
+  revalidatePath("/dashboard/profiles");
+  return { ok: true };
+}
+
+/** Remove several raffle-only logins at once, their raffle entries with them -- see deleteLogin. */
+export async function deleteRaffleLogins(form: FormData): Promise<ActionResult> {
+  const viewer = await requireMember();
+  const logins = await raffleLoginsIn(form, viewer.discordUserId);
+  if (logins.length === 0) return { ok: false, error: "Not found." };
+
+  await prisma.vaultAccount.deleteMany({ where: { id: { in: logins.map((login) => login.id) } } });
+  await recordRaffleLogins(viewer, logins, VaultAction.DELETE, "removed");
+
+  revalidatePath("/dashboard/profiles");
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------------------
-// Email app passwords
+// App passwords
 // ---------------------------------------------------------------------------
 
 export async function saveEmailCredential(form: FormData): Promise<ActionResult> {

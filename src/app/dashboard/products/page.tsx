@@ -25,6 +25,7 @@ import {
 import { requireMember } from "@/lib/auth/guard";
 import { MAX_QTY, STANDARD_QTY } from "@/lib/products/qty";
 import { toRaffleView } from "@/lib/raffles/entries";
+import { profilesHref } from "@/lib/vault/profile-tabs";
 
 /**
  * Target Products ("SKUs" in the dashboard's links): which Target products a member wants to
@@ -130,7 +131,7 @@ export default async function ProductsPage() {
               : profiles.length > 0
                 ? "Your raffle-only profiles can be entered in raffles, but a product needs an active full Target profile, so nothing here can run yet. "
                 : "Your raffle-only profiles can be entered in raffles, but without a full Target profile no product here can run, and a win on one couldn’t be checked out. "}
-            <Link href="/dashboard/profiles" className="underline underline-offset-2">
+            <Link href={profilesHref({ site: "target" })} className="underline underline-offset-2">
               {rafflesOnly && profiles.length > 0
                 ? "Switch one on, or add one, on your profiles page"
                 : "Add one on your profiles page"}

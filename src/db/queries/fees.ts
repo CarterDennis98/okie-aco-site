@@ -24,7 +24,7 @@ export type FeeRow = {
   /** The request's id, or the claim batch's. */
   id: string;
   href: string;
-  /** "Account generation #12", "2 wins of 30th Celebration ETB" */
+  /** "Account request #12", "2 wins of 30th Celebration ETB" */
   title: string;
   /** "10 iCloud HMEs + Target accounts", "Marketplace · Target" */
   detail: string;
@@ -131,7 +131,7 @@ async function readFees(scope: Scope): Promise<FeeRow[]> {
       kind: "generation",
       id: r.id,
       href: `/dashboard/services/${r.id}`,
-      title: r.kind === "BANDAI" ? `Premium Bandai request #${r.number}` : `Account generation #${r.number}`,
+      title: r.kind === "BANDAI" ? `Premium Bandai request #${r.number}` : `Account request #${r.number}`,
       detail: requestSummary(r, scope.whose),
       site: null,
       memberId: r.discordUserId,

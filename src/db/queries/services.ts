@@ -196,13 +196,6 @@ export async function getOpenGenCount(kinds: readonly GenKind[]): Promise<number
   return prisma.genRequest.count({ where: { status: "OPEN", kind: { in: [...kinds] } } });
 }
 
-/** How many of a team member's own claimed requests still need them. */
-export async function getMyActiveGenCount(discordUserId: string): Promise<number> {
-  return prisma.genRequest.count({
-    where: { claimedBy: discordUserId, status: { in: ["CLAIMED", "PAID"] } },
-  });
-}
-
 export type GenRequestDetail = GenRequestRow & {
   ownEmails: string | null;
   note: string | null;

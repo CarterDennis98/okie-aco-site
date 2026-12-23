@@ -61,6 +61,9 @@ function TestResult({ state }: { state: ImapTestOutcome }) {
  */
 const RESULT_SLOT = "inline-flex min-w-[5.5rem] items-center justify-end";
 
+/** The slot on a phone, where the row has no width to spare: hung under the button instead. */
+const RESULT_BELOW = "max-sm:absolute max-sm:top-full max-sm:right-0 max-sm:mt-0.5";
+
 /**
  * OUTLINED, never tinted: a tool, so the style guide's 4px outline (BUTTON_OUTLINE_SM).
  *
@@ -95,9 +98,12 @@ const LABEL_CELL = "col-start-1 row-start-1";
 export function TestButton({
   email,
   action,
+  resultBelow = false,
 }: {
   email: string;
   action: (form: FormData) => Promise<ImapTestOutcome>;
+  /** On a phone, the result goes under the button. The row leaves about 20px for it. */
+  resultBelow?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(
     async (_previous: ImapTestOutcome | null, formData: FormData) => action(formData),
@@ -105,9 +111,11 @@ export function TestButton({
   );
 
   return (
-    <form action={formAction} className="flex items-center justify-end gap-2">
+    <form action={formAction} className="relative flex items-center justify-end gap-2">
       <input type="hidden" name="email" value={email} />
-      <span className={RESULT_SLOT}>{state && !pending && <TestResult state={state} />}</span>
+      <span className={`${RESULT_SLOT} ${resultBelow ? RESULT_BELOW : ""}`}>
+        {state && !pending && <TestResult state={state} />}
+      </span>
       <button type="submit" disabled={pending} className={TEST_BUTTON}>
         <span className={`${LABEL_CELL} ${pending ? "invisible" : ""}`}>Test</span>
         <span className={`${LABEL_CELL} ${pending ? "" : "invisible"}`}>Checking…</span>

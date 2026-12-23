@@ -175,7 +175,7 @@ export function AdminMemberEmailsPanel({
   return (
     <section className="mt-8">
       <h2 className="mb-1 flex flex-wrap items-center gap-2 text-lg font-bold text-white">
-        Email app passwords
+        App passwords
         <span className="text-sm font-normal text-[var(--color-muted)]">
           all retailers · {mailboxes.length} mailbox{mailboxes.length === 1 ? "" : "es"}
         </span>

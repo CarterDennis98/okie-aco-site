@@ -69,6 +69,7 @@
   --animate-reveal: rise 0.24s var(--ease-out-soft) backwards;
   --animate-fade-in: fade-in 0.2s ease-out backwards;
   --animate-underline: grow-x 0.3s var(--ease-out-soft) 0.15s backwards;
+  --animate-slide-in: slide-in 0.24s var(--ease-out-soft) backwards;
 }
 
 html {
@@ -151,9 +152,11 @@ body > main {
  * Motion.
  *
  * Quiet, like the colour. Motion here only ever explains a change:
- *   something arrived     -> it rises 6px into place (a page, a panel you open, a dialog)
+ *   something arrived     -> it rises 6px into place (a page, a dialog), or slides in from
+ *                            the right when that's where it sits (a side panel)
  *   something was chosen  -> its red underline grows (filters, the nav)
- * Under half a second, at most 8px of travel, no bounce, and nothing moves on its own.
+ * Under half a second, a short way (at most 8px, or 32px for a side panel), no bounce, and
+ * nothing moves on its own.
  *
  * All of it sits behind `prefers-reduced-motion`: the global rules below are inside the
  * media query, and components use the `motion-safe:` variant. With reduced motion on,
@@ -181,6 +184,13 @@ body > main {
   from {
     opacity: 0;
     transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(2rem);
+    opacity: 0;
   }
 }
 

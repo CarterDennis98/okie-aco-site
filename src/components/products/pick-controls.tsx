@@ -3,9 +3,9 @@
 import { FILTER, FILTER_GROUP, FILTER_OFF, FILTER_ON } from "@/components/ui/styles";
 
 /**
- * The controls a member picks with on Target Products -- a product's switch, its picture, and
- * "All profiles" or "Only some" -- shared by the product list and Live Raffles, so entering a
- * raffle works exactly like switching a product on.
+ * The controls a member picks with on Target Products -- a product's picture, and "All profiles"
+ * or "Only some" -- shared by the product list and Live Raffles, so entering a raffle works
+ * exactly like switching a product on (ui/switch.tsx).
  */
 
 /** Anything picked for every profile, or for the ones listed: a product pick, a raffle entry. */
@@ -21,45 +21,6 @@ export type PickProfile = {
    */
   raffleOnly?: boolean;
 };
-
-export function Switch({
-  on,
-  disabled,
-  label,
-  onChange,
-}: {
-  on: boolean;
-  disabled: boolean;
-  label: string;
-  onChange: () => void;
-}) {
-  return (
-    // 44px to hit on touch, around a 36x20 pill -- the same switch as the profile list's.
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onChange}
-      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center disabled:opacity-50"
-    >
-      <span
-        className={
-          "relative block h-5 w-9 rounded-full transition-colors " +
-          (on ? "bg-[var(--color-brand)]" : "bg-[var(--color-elevated)]")
-        }
-      >
-        <span
-          className={
-            "absolute top-0.5 size-4 rounded-full bg-white motion-safe:transition-[left] motion-safe:duration-200 motion-safe:ease-out-soft " +
-            (on ? "left-[1.125rem]" : "left-0.5")
-          }
-        />
-      </span>
-    </button>
-  );
-}
 
 export function ProductImage({ src }: { src: string | null }) {
   if (!src) {

@@ -259,7 +259,7 @@ export function AdminMemberPicker({
                 // `e.currentTarget` inside the updater instead looks equivalent and isn't:
                 // React nulls the field once the handler returns, the updater runs after
                 // that, and it throws — leaving the box visually ticked while the selection
-                // stayed empty. Same shape as onSelect in profile-manager.tsx.
+                // stayed empty.
                 onChange={(e) => {
                   const isChecked = e.currentTarget.checked;
                   setMoved(null);

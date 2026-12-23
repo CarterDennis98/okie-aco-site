@@ -2,12 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import {
-  ProductImage,
-  ProfileChoice,
-  Switch,
-  type PickProfile,
-} from "@/components/products/pick-controls";
+import { ProductImage, ProfileChoice, type PickProfile } from "@/components/products/pick-controls";
+import { Switch } from "@/components/ui/switch";
 import { DeleteRaffleButton, RaffleEditor } from "@/components/raffles/raffle-editor";
 import { Status } from "@/components/ui/status";
 import {
@@ -29,6 +25,7 @@ import {
   type EntryChoice,
   type RaffleView,
 } from "@/lib/raffles/entries";
+import { profilesHref } from "@/lib/vault/profile-tabs";
 
 /**
  * Live Raffles, at the top of Target Products: the raffles Target is running, what a win costs
@@ -140,7 +137,7 @@ export function LiveRaffles({
       {open.length > 0 && !raffleOnly && hasFull && (
         <p className="-mt-1 mb-3 max-w-2xl text-xs text-[var(--color-muted)]">
           Got Target accounts with no address or card on file? Add them as{" "}
-          <Link href="/dashboard/profiles" className="underline underline-offset-2">
+          <Link href={profilesHref({ site: "target" })} className="underline underline-offset-2">
             raffle-only profiles
           </Link>{" "}
           to enter them too. If one wins, we check out with one of your full profiles.

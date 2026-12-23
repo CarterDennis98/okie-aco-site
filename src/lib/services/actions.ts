@@ -64,7 +64,7 @@ type MailboxChoice = z.infer<typeof submitInput>["mailbox"];
 /**
  * The inbox a request's codes are read from, checked: a saved one must be the member's own; a
  * new one is saved through the vault's own action -- the same check on who serves the mail, the
- * same encryption and change log -- and is on their Email app passwords from then on.
+ * same encryption and change log -- and is on their app passwords from then on.
  */
 async function requestMailbox(
   choice: MailboxChoice,

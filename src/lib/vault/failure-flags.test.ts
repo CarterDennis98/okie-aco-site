@@ -194,6 +194,8 @@ describe("flagsByProfile", () => {
       risk: "high",
       lastAt: at("2026-11-12T01:00:00Z"),
       lastReason: "Policy - Item Demand",
+      // Only the last one was cancelled: the others gave no reason.
+      sameReason: false,
       // The same tidying the product name gets everywhere else on the site.
       lastProduct: "Mega Evolution-Pitch Black Booster Display Box",
     });

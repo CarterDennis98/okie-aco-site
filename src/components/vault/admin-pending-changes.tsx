@@ -24,9 +24,8 @@ import {
  *
  * The operator half of the pair described on `VaultChange.appliedAt`, and the same shape as
  * the payment queue: a member can only report, and only the operator can confirm. Confirming
- * these turns the amber "Pending confirmation" tag on the member's own profiles page into a
- * green tick, which is the whole reason the queue exists -- people were asking in the channel
- * whether their new card had taken effect.
+ * these takes "Change not live yet" off the member's own Profiles page, which is the whole reason
+ * the queue exists -- people were asking in the channel whether their new card had taken effect.
  *
  * ONE ROW AT A TIME by default. Confirming is a claim that a specific edit is live, and the
  * column never unsets, so there is no undo. The exception is "Confirm all" on ONE
@@ -344,9 +343,9 @@ export function AdminPendingChanges({
       </h2>
 
       <p className="mt-1 text-xs text-[var(--color-muted)]">
-        Confirming turns the member&rsquo;s &ldquo;pending confirmation&rdquo; tag into a green
-        tick. Do it after you have loaded the export, not before — row by row, or a whole
-        retailer&rsquo;s tab with Confirm all. There is no undo.
+        Confirming takes &ldquo;Change not live yet&rdquo; off the member&rsquo;s profile. Do it
+        after you have loaded the export, not before — row by row, or a whole retailer&rsquo;s tab
+        with Confirm all. There is no undo.
       </p>
 
       {/* Filter tabs, plus the open tab's "Confirm all". The counts are unfiltered on purpose:

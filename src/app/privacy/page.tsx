@@ -124,7 +124,7 @@ export default function PrivacyPage() {
         into a Marketplace claim.
       </p>
       <p>
-        <strong>Email app passwords are the one exception.</strong> You can reveal your own, and
+        <strong>App passwords are the one exception.</strong> You can reveal your own, and
         staff can reveal yours, because an app password is issued by your email provider for a
         single application and you can revoke it at any time from your provider&rsquo;s account
         settings — which is not true of a card number. Nothing is decrypted until someone clicks to
@@ -143,7 +143,7 @@ export default function PrivacyPage() {
         and our fee is billed separately.
       </p>
 
-      <h2>Email app passwords</h2>
+      <h2>App passwords</h2>
       <p>
         If you add an app password for your email, it is encrypted the same way and used for two
         things: reading the verification codes retailers send during a checkout, so nobody has to
@@ -199,7 +199,7 @@ export default function PrivacyPage() {
         and your DMs can never disagree about what you were asked to pay.
       </p>
 
-      <h2>Generation services</h2>
+      <h2>Account requests</h2>
       <p>
         If you ask the team to make accounts for you, we store your request: the services you picked,
         how many, the price you were quoted, any note you leave, and — if you bring your own email
@@ -296,7 +296,7 @@ export default function PrivacyPage() {
 
       <h2>Messages from the Okie bot</h2>
       <p>
-        For generation requests and Marketplace claims, the Okie bot sends you DMs: when someone
+        For account requests and Marketplace claims, the Okie bot sends you DMs: when someone
         claims your request and how to pay them, when it is done, when your order is placed, and —
         if the seller&rsquo;s order emails are connected — when it ships and arrives. While order
         tracking is on, it also DMs you when one of your ACO orders ships, is delivered, or runs
@@ -305,7 +305,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         If you are on the team or sell on the Marketplace, the payment handles you save are shown to
-        members: on your Marketplace listings and claims, and to anyone whose generation request you
+        members: on your Marketplace listings and claims, and to anyone whose account request you
         claim.
       </p>
 
@@ -335,7 +335,7 @@ export default function PrivacyPage() {
         lives in a private database we run on Google Cloud. Okie staff can see your profile details
         in order to run drops and fix problems, and can export them into the checkout bots — but not
         the card numbers, security codes, or passwords, which stay unreadable in the interface and
-        are logged whenever they are exported. The Services team sees the generation requests you
+        are logged whenever they are exported. The Services team sees the account requests you
         make, the team member who makes Premium Bandai accounts sees your requests for those, and the
         seller of a Marketplace win you claim sees the checkout details you chose for it, as
         described above.
@@ -347,8 +347,8 @@ export default function PrivacyPage() {
         deleting one removes its stored secrets with it. To have your whole account and its data
         deleted, message Okie staff on Discord. Checkout and billing records are kept as long as
         Okie ACO runs, because they are the record of what you were charged, and records for fees
-        already paid may be retained as proof of the transaction. The same goes for generation
-        requests and Marketplace claims; you can cancel a generation request yourself until someone
+        already paid may be retained as proof of the transaction. The same goes for account
+        requests and Marketplace claims; you can cancel an account request yourself until someone
         claims it.
       </p>
 

@@ -13,13 +13,22 @@
  * email should have been -- and a paste refused whole adds nothing. One operator notice per
  * paste, a trail row per account.
  *
+ * Switching or removing several at once reaches only the member's own raffle-only logins, however
+ * the ids were come by: another member's, or the login a full profile signs in with, is left
+ * alone.
+ *
  * Faked: who is signed in, Next's cache revalidation, and the change log's operator notice.
  * The passwords are real ciphertexts, under a throwaway key.
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
-import { addRaffleLogins, saveLogin } from "@/lib/vault/actions";
+import {
+  addRaffleLogins,
+  deleteRaffleLogins,
+  saveLogin,
+  setRaffleLoginsActive,
+} from "@/lib/vault/actions";
 import { decrypt, encrypt, resetKeyringCache } from "@/lib/vault/crypto";
 
 const MEMBER = "999900000000002401";
@@ -347,6 +356,88 @@ describe.skipIf(!canRun)("adding raffle-only Target profiles", () => {
       expect(recorded.bulk.map((change) => change.summary)).toEqual([
         "added 1000 target raffle-only accounts",
       ]);
+    });
+  });
+
+  describe("several at once", () => {
+    const ids = (list: string[], fields: Record<string, string> = {}) => {
+      const data = new FormData();
+      for (const id of list) data.append("loginId", id);
+      for (const [key, value] of Object.entries(fields)) data.set(key, value);
+      return data;
+    };
+
+    /** Two of theirs, one more already off, a full profile's login, and someone else's. */
+    async function someLogins() {
+      const profile = await fullProfile(true);
+      const make = (owner: string, local: string, active = true) =>
+        prisma.vaultAccount.create({
+          data: {
+            siteKey: SITE,
+            email: `${local}@${DOMAIN}`,
+            discordUserId: owner,
+            assigneeId: RUNNER,
+            raffleOnly: true,
+            active,
+          },
+          select: { id: true },
+        });
+      const [one, two, off, theirs] = await Promise.all([
+        make(MEMBER, "one"),
+        make(MEMBER, "two"),
+        make(MEMBER, "off", false),
+        make(OTHER, "theirs"),
+      ]);
+      return { all: [one.id, two.id, off.id, theirs.id, profile.accountId], one, off, theirs };
+    }
+    const activeEmails = async () =>
+      (
+        await prisma.vaultAccount.findMany({
+          where: { discordUserId: { in: [MEMBER, OTHER] }, active: true },
+          select: { email: true },
+          orderBy: { email: "asc" },
+        })
+      ).map((login) => login.email.split("@")[0]);
+
+    it("switches off only their own raffle-only ones that are on", async () => {
+      const { all } = await someLogins();
+      expect(await setRaffleLoginsActive(ids(all, { active: "false" }))).toEqual({ ok: true });
+      expect(await activeEmails()).toEqual(["full", "theirs"]);
+      expect(recorded.bulk).toEqual([
+        {
+          labels: [`one@${DOMAIN} (raffle only)`, `two@${DOMAIN} (raffle only)`],
+          summary: "disabled 2 raffle-only accounts",
+        },
+      ]);
+
+      // Nothing left to change: nothing to tell the runner.
+      expect(await setRaffleLoginsActive(ids(all, { active: "false" }))).toEqual({ ok: true });
+      expect(recorded.bulk).toHaveLength(1);
+    });
+
+    it("switches them back on", async () => {
+      const { off } = await someLogins();
+      expect(await setRaffleLoginsActive(ids([off.id], { active: "true" }))).toEqual({ ok: true });
+      expect(await activeEmails()).toEqual(["full", "off", "one", "theirs", "two"]);
+      expect(recorded.bulk.map((change) => change.summary)).toEqual([
+        "enabled 1 raffle-only account",
+      ]);
+    });
+
+    it("removes only their own raffle-only ones", async () => {
+      const { all, theirs } = await someLogins();
+      expect(await deleteRaffleLogins(ids(all))).toEqual({ ok: true });
+      expect(await activeEmails()).toEqual(["full", "theirs"]);
+      expect(await raffleLogins()).toEqual([]);
+      expect(recorded.bulk.map((change) => change.summary)).toEqual([
+        "removed 3 raffle-only accounts",
+      ]);
+
+      expect(await deleteRaffleLogins(ids([theirs.id]))).toEqual({
+        ok: false,
+        error: "Not found.",
+      });
+      expect(await activeEmails()).toEqual(["full", "theirs"]);
     });
   });
 });

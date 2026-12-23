@@ -50,7 +50,7 @@ export type SavedCardSummary = {
   cardLast4: string;
   cardExpMonth: string;
   cardExpYear: string;
-  /** "Visa ···· 3384" */
+  /** "Visa 3384" */
   cardLabel: string;
   cardExpired: boolean;
   updatedAt: Date;
@@ -88,10 +88,10 @@ export function addressLine(
   return `${street}, ${address.shipCity}, ${address.shipState} ${address.shipPostalCode}`;
 }
 
-/** What a list shows for a card: its label and the masked number, or the masked number. */
+/** What a list shows for a card: "Sapphire (Visa 3384)", or just "Visa 3384". */
 export function cardTitle(card: Pick<SavedCardSummary, "label" | "cardBrand" | "cardLast4">) {
   const masked = maskedLabel(card.cardBrand, card.cardLast4);
-  return card.label ? `${card.label} · ${masked}` : masked;
+  return card.label ? `${card.label} (${masked})` : masked;
 }
 
 /** The summary a list renders, from a row's clear columns. */

@@ -314,8 +314,8 @@ export type SiteStyle = {
   profilesPerAccount?: number;
 
   /**
-   * How this retailer's runner wants members to set their accounts up, shown above their profiles
-   * here from before they have any. For what the page can't enforce or work out for itself: a rule
+   * How this retailer's runner wants members to set their accounts up, shown when they add a
+   * profile here. For what the page can't enforce or work out for itself: a rule
    * the bot needs is a field of its own.
    */
   accountAdvice?: string;
@@ -519,7 +519,7 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
     makebot: true,
     profilesPerAccount: 5,
     accountAdvice:
-      "Topps cancels orders past its limits, so use one account per address. Up to 5 profiles can share an account: the same email and address, with a different card on each. Use the account’s exact email every time, not a version with dots added. Real addresses run first. Jigged ones need time to age, and may sit out some drops.",
+      "Topps cancels orders past its limits, so use one account per address. Up to 5 profiles can share an account, with the same email and address and a different card on each. Use the account’s exact email, without extra dots. Real addresses run first. Jigged ones need time to age, and may sit out some drops.",
     selfServe: true,
   },
   mattel: {

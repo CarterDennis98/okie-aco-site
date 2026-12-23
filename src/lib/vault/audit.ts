@@ -135,7 +135,7 @@ const ENTITY_NOUN: Record<VaultEntity, string> = {
   EMAIL_CREDENTIAL: "email app password",
   EMAIL_ALIAS: "email forwarding",
   // Reveal-only: no change notice is ever written for these, but the record type is shared.
-  GEN_REQUEST: "generation request",
+  GEN_REQUEST: "account request",
   MARKET_CLAIM: "marketplace claim",
   SELLER_MAILBOX: "seller mailbox",
 };

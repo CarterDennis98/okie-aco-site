@@ -144,10 +144,10 @@ export function profileErrorDm(dm: {
 }
 
 /**
- * What the member's Profiles page says about an open error, on tap: who flagged it and when,
- * and what clears it. The note itself sits on the row, where it needn't be tapped for.
+ * What the member's Profiles page says about an open error: who flagged it and when, and what
+ * clears it. The note itself comes first, on the row and in the panel (profile-status.ts).
  */
 export function errorDetail(error: OpenError, now?: Date): string {
   const who = error.flaggedByName ? `${error.flaggedByName} flagged it` : "Flagged";
-  return `${who} ${relativeTime(error.flaggedAt, now)}. It's left out of the bot until you fix it — edit it and save; a saved change clears this.`;
+  return `${who} ${relativeTime(error.flaggedAt, now)}. It's left out of the bot until you fix it and save.`;
 }
