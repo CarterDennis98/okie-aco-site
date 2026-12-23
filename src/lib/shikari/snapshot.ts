@@ -178,8 +178,8 @@ export const isDraw = (task: STask) =>
  * `target_kind`, which is the task type its own list shows, and its product row's
  * `target_method`.
  *
- *   drawing_entry     "Enter drawing": signs in and enters the drawing for its TCIN
- *   drawing_status    "Check drawing status": signs in and reads how the entry did
+ *   drawing_entry     "Enter drawing": signs in and enters the drawing for each of its TCINs
+ *   drawing_status    "Check drawing status": signs in and reads how the entries did
  *   drawing_checkout  a win's checkout: the one whose product row has a qty
  *
  * The first two are a raffle ENTRY, which the export builds, keeps and switches from one to the
@@ -269,14 +269,14 @@ export function groupKey(name: string | null | undefined): string {
 }
 
 /**
- * Raffle task groups: one per raffle, named for its product's TCIN -- "Target Raffle
- * 1012850572". By SKU rather than product name because Shikari's task_group.name is a
- * VARCHAR(25), and "Target - Raffle - " leaves no room for a name; a TCIN also never changes,
- * so neither does the group.
+ * Raffle task groups: "Target Raffles 1", "Target Raffles 2" and on, each holding up to
+ * RAFFLES_PER_TASK of the site's raffles. By number, since no name fits ten of them (Shikari's
+ * task_group.name is a VARCHAR(25)); a group keeps its number as raffles come and go.
  *
- * A group whose name starts that way, however it's spelled -- "Target - Raffle", set up by hand
- * -- is a raffle group too: the export finds a raffle's group by its name, or failing that by
- * the TCIN its entries are for, and takes a group out once no raffle on the site needs it.
+ * A group whose name starts that way, however it's spelled -- "Target - Raffle", set up by hand,
+ * or "Target Raffle 1012850572", the group each raffle had to itself until 2026-12-23 -- is a
+ * raffle group too: the export takes its entries into the numbered ones, renames it if it is the
+ * first, and takes a group out once no raffle on the site needs it.
  *
  * WINS_GROUP starts that way as well, and is no raffle's: see there.
  */
@@ -291,10 +291,20 @@ const RAFFLE_GROUP = "Target Raffle";
  */
 export const WINS_GROUP = "Target Raffle Wins";
 
-/** "Target Raffle 1012850572"; "Raffle 1012850572" for a TCIN too long to fit the 25. */
-export function raffleGroupName(sku: string): string {
-  const name = `${RAFFLE_GROUP} ${sku}`;
-  return name.length <= 25 ? name : `Raffle ${sku}`.slice(0, 25);
+/**
+ * The most raffles one Draw task can hold, a product row each: what Shikari allows since the
+ * 2026-12-23 backup, whose "TEST - Raffle Multi SKU" group shows the shape. Nothing in a backup
+ * says whether its Shikari has that update -- the schema is the one from before.
+ */
+export const RAFFLES_PER_TASK = 10;
+
+/** "Target Raffles 1". */
+export const raffleGroupName = (n: number) => `${RAFFLE_GROUP}s ${n}`;
+
+/** The number in a name raffleGroupName gave; null for any other raffle group's. */
+export function raffleGroupNumber(name: string | null | undefined): number | null {
+  const match = /^targetraffles(\d+)$/.exec(groupKey(name));
+  return match ? Number(match[1]) : null;
 }
 
 export function isRaffleGroupName(name: string | null | undefined): boolean {

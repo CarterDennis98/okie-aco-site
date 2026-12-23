@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import { buildInstance } from "@/lib/shikari/build";
 import { shikariChanges, type ShikariBuild } from "@/lib/shikari/changes";
 import { openBackup } from "@/lib/shikari/sqlite";
-import type { DesiredProfile } from "@/lib/shikari/types";
+import type { DesiredProfile, DesiredRaffle } from "@/lib/shikari/types";
 import {
   ALL_SECTIONS,
   SKU_A,
   SKU_B,
+  SKU_R,
+  SKU_S,
   TASKS,
   desiredInstance,
   fixtureBackup,
@@ -17,7 +19,10 @@ import {
 } from "../../../tests/shikari/fixture";
 
 /** A first export of the fixture with one of each kind of change in it. */
-async function build(over: Partial<ShikariBuild> = {}): Promise<ShikariBuild> {
+async function build(
+  over: Partial<ShikariBuild> = {},
+  raffles: DesiredRaffle[] = [],
+): Promise<ShikariBuild> {
   const carol: DesiredProfile = {
     ...vaultProfiles()[2],
     key: "vault-carol-1",
@@ -29,16 +34,23 @@ async function build(over: Partial<ShikariBuild> = {}): Promise<ShikariBuild> {
   const list = vaultProfiles();
   list[0].card = { ...list[0].card, cvv: "321" };
   list[2].skus = [];
+  // alice - 1 is in every raffle, alice - 2 in the first.
+  list[0].raffles = raffles.map((r) => r.sku);
+  list[1].raffles = raffles.slice(0, 1).map((r) => r.sku);
   const { bytes } = await fixtureBackup();
   const open = openBackup(await sqljs(), bytes);
-  const report = buildInstance(open.db, desiredInstance([...list, carol]), {
-    sections: ALL_SECTIONS,
-    removeProfileGroups: [],
-    proxyLists: [],
-    tasks: TASKS,
-    now: new Date("2026-10-05T12:00:00.000Z"),
-    random: seeded(),
-  });
+  const report = buildInstance(
+    open.db,
+    { ...desiredInstance([...list, carol]), raffles },
+    {
+      sections: ALL_SECTIONS,
+      removeProfileGroups: [],
+      proxyLists: [],
+      tasks: TASKS,
+      now: new Date("2026-10-05T12:00:00.000Z"),
+      random: seeded(),
+    },
+  );
   return {
     position: 1,
     fileName: "okie-shikari-1.bak",
@@ -67,6 +79,24 @@ describe("a Shikari backup's changes", () => {
       },
     ]);
     expect(text).toContain("Shikari 1, okie-shikari-1.bak");
+  });
+
+  it("lists each raffle group with the tasks to start, opening to its raffles", async () => {
+    const raffles = [
+      { sku: SKU_R, name: "Product R" },
+      { sku: SKU_S, name: "Product S" },
+    ];
+    const { sections } = shikariChanges(await build({}, raffles), false);
+    expect(sections.find((s) => s.title === "Raffles")?.rows).toEqual([
+      {
+        label: "Target Raffles 1",
+        value: "2 tasks: 2 to enter",
+        names: [
+          { label: "Raffles", items: ["Product R (2 to enter)", "Product S (1 to enter)"] },
+          { label: "New", items: ["alice - 1 (2 raffles)", "alice - 2 (Product R)"] },
+        ],
+      },
+    ]);
   });
 
   it("says a change many profiles share once, and leaves out sections with nothing in them", async () => {

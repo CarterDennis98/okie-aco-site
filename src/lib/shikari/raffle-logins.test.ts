@@ -3,8 +3,8 @@
  * learned on 2026-12-20 (task.account_id), against a synthetic backup on Shikari's real schema.
  *
  * The properties with something behind them:
- *   - a raffle-only login entered in a raffle gets ONE account-only Draw task in the raffle's
- *     group -- its login and no profile, after its member's profiles, shaped like the backup's
+ *   - a raffle-only login entered in raffles gets ONE account-only Draw task in their group
+ *     -- its login and no profile, after its member's profiles, shaped like the backup's
  *     own account-only entries -- and an account row to sign in with; exported twice, the file
  *     is unchanged the second time;
  *   - a login's entry is kept where it has got to, and comes out once the login isn't entered
@@ -39,7 +39,9 @@ import {
 } from "../../../tests/shikari/fixture";
 
 const RAFFLE_R: DesiredRaffle = { sku: SKU_R, name: "Product R" };
-const GROUP_R = `Target Raffle ${SKU_R}`;
+const GROUP = "Target Raffles 1";
+/** The raffle's own group, as exports before 2026-12-23 named it: where the fixture puts logins. */
+const OLD_GROUP = `Target Raffle ${SKU_R}`;
 const TEST_GROUP = "TEST - Account Only Raffle";
 const ALICE = "999900000000000501";
 const BOB = "999900000000000502";
@@ -158,7 +160,7 @@ describe("raffle-only logins", () => {
       login("alice.raffle@example.com"),
     ]);
 
-    const group = tasks(db, GROUP_R);
+    const group = tasks(db, GROUP);
     expect(group.map((t) => t.profile ?? t.login)).toEqual([
       "alice - 1",
       "alice.raffle@example.com",
@@ -221,7 +223,7 @@ describe("raffle-only logins", () => {
       // Shikari has run them: from here on they check how they did.
       state: '{"px": {"identity": "PX"}, "ffid": "FF"}',
     });
-    const before = tasks((await openFile(fixture)).db, GROUP_R);
+    const before = tasks((await openFile(fixture)).db, OLD_GROUP);
     const { db, report } = await build(entered({}), [login("kept@example.com")], {
       fixture,
       known: [
@@ -230,7 +232,7 @@ describe("raffle-only logins", () => {
       ],
     });
 
-    const group = tasks(db, GROUP_R);
+    const group = tasks(db, GROUP);
     expect(group).toEqual([
       expect.objectContaining({
         id: before.find((t) => t.login === "kept@example.com")!.id,
@@ -260,7 +262,7 @@ describe("raffle-only logins", () => {
       logins: ["kept@example.com", "kept@example.com", "stranger@example.com"],
     });
     const { db, report } = await build(entered({}), [login("kept@example.com")], { fixture });
-    expect(tasks(db, GROUP_R).map((t) => t.login)).toEqual(["kept@example.com"]);
+    expect(tasks(db, GROUP).map((t) => t.login)).toEqual(["kept@example.com"]);
     expect(report.raffles.groups[0].removed).toEqual([
       "kept@example.com (raffle only, a second copy)",
       "stranger@example.com (signs in with a login the site doesn't know)",
@@ -274,10 +276,10 @@ describe("raffle-only logins", () => {
       state: '{"px": {"identity": "PX"}, "ffid": "FF"}',
       test: false,
     });
-    const before = tasks((await openFile(fixture)).db, GROUP_R)[0];
+    const before = tasks((await openFile(fixture)).db, OLD_GROUP)[0];
     const { db, report } = await build(entered({ "alice - 1": [SKU_R] }), [], { fixture });
 
-    expect(tasks(db, GROUP_R)).toEqual([
+    expect(tasks(db, GROUP)).toEqual([
       expect.objectContaining({
         id: before.id,
         profile: "alice - 1",
@@ -299,7 +301,7 @@ describe("raffle-only logins", () => {
     const before = tasks((await openFile(fixture)).db, TEST_GROUP);
     const { db, report } = await build(entered({ "alice - 1": [SKU_R] }), [], { fixture });
     expect(tasks(db, TEST_GROUP)).toEqual(before);
-    expect(tasks(db, GROUP_R).map((t) => t.profile)).toEqual(["alice - 1"]);
+    expect(tasks(db, GROUP).map((t) => t.profile)).toEqual(["alice - 1"]);
     expect(report.raffles.groups[0].removed).toEqual(["bob - 1"]);
     expect(report.warnings.join(" ")).not.toContain(TEST_GROUP);
   });
@@ -325,7 +327,7 @@ describe("raffle-only logins", () => {
     expect(noPassword.report.raffles.missingLogin).toEqual([
       "new@example.com (no password on file)",
     ]);
-    expect(tasks(noPassword.db, GROUP_R)).toEqual([]);
+    expect(tasks(noPassword.db, GROUP)).toEqual([]);
 
     // The fixture as it was before Shikari 5eb2eec8afde: no task.account_id at all.
     const older = await build(entered({}), [login("new@example.com")], { fixture: cleanBackup });
@@ -348,7 +350,7 @@ describe("raffle-only logins", () => {
       [login("there@example.com"), login("missing@example.com")],
       { bytes: open.db.bytes(), opts: { sections: { ...ALL_SECTIONS, accounts: false } } },
     );
-    expect(tasks(db, GROUP_R).map((t) => t.login)).toEqual(["there@example.com"]);
+    expect(tasks(db, GROUP).map((t) => t.login)).toEqual(["there@example.com"]);
     expect(accountOf(db, "there@example.com")?.password).toBe("p");
     expect(report.raffles.missingLogin).toEqual([
       "missing@example.com (not a login in this backup, and Logins is off)",
@@ -361,7 +363,7 @@ describe("raffle-only logins", () => {
       login("bob.raffle@example.com", [SKU_R], { ownerId: BOB, ownerName: "bob" }),
       login("alice.raffle@example.com"),
     ]);
-    expect(tasks(db, GROUP_R).map((t) => t.profile ?? t.login)).toEqual([
+    expect(tasks(db, GROUP).map((t) => t.profile ?? t.login)).toEqual([
       "alice - 2",
       "alice.raffle@example.com",
       "bob - 1",

@@ -67,7 +67,7 @@ export type DesiredProfile = {
   qty: Record<string, number>;
   /**
    * The raffles this profile is entered in, by their product's TCIN, in DesiredInstance.raffles
-   * order. Each earns it a Draw task in that raffle's group. Empty: entered in none.
+   * order: what its Draw tasks hold, one task per raffle group. Empty: entered in none.
    */
   raffles: string[];
   /**
@@ -83,7 +83,7 @@ export type DesiredProfile = {
  * A RAFFLE-ONLY login (VaultAccount.raffleOnly), as an instance should enter it: a Target
  * account a member added to be entered in raffles and nothing else -- no address, no card, never
  * a checkout. Shikari enters it with an account-only Draw task: the login, its mailbox and the
- * raffle's TCIN, and no profile. Carries secrets -- never logged.
+ * raffles' TCINs, and no profile. Carries secrets -- never logged.
  */
 export type DesiredRaffleLogin = {
   /** The vault account's id. */
@@ -112,11 +112,11 @@ export type KnownLogin = {
 
 /**
  * A raffle on Target Products: a drawing Target runs for one product, which Shikari enters
- * with a Draw task per profile. Every raffle the site lists, open or closed -- a raffle's group
- * stays in the backups until it's deleted from the site (see Raffle in schema.prisma).
+ * with a Draw task per profile, up to ten raffles on each. Every raffle the site lists, open or
+ * closed: one stays in the backups until it's deleted from the site (see Raffle in schema.prisma).
  */
 export type DesiredRaffle = {
-  /** The product's TCIN: what the Draw tasks enter, and what names the raffle's group. */
+  /** The product's TCIN: what the Draw tasks enter. */
   sku: string;
   /** The product's name, for the review. */
   name: string;
@@ -225,8 +225,8 @@ export type Sections = {
    */
   wipes: boolean;
   /**
-   * A "Target Raffle <SKU>" task group per raffle: a Draw task per profile entered, and an
-   * account-only one per raffle-only login entered.
+   * "Target Raffles <n>" task groups of up to ten raffles: a Draw task per profile entered, and
+   * an account-only one per raffle-only login entered.
    */
   raffles: boolean;
 };
@@ -301,45 +301,51 @@ export type CheckoutReport = {
   untouched: string[];
 };
 
-/** One raffle's task group, as the export leaves it. */
+/** One raffle task group, as the export leaves it. */
 export type RaffleGroupReport = {
-  sku: string;
-  /** The raffle's product, as the site names it. */
-  product: string;
-  /** The group's name after the export: "Target Raffle 1012850572". */
+  /** The group's name after the export: "Target Raffles 1". */
   name: string;
   created: boolean;
-  /** The name it had, when it was found under another -- "Target - Raffle", set up by hand. */
+  /** The name it had: "Target Raffle 1012850572", from when each raffle had its own group. */
   renamedFrom: string | null;
   /**
-   * Profiles given an entry task -- always one set to enter the drawing. A raffle-only login's
-   * is named by its email, "(raffle only)" after it, here and in every list below.
+   * Its raffles, in the site's order, by the site's name for each, and how many entrants here
+   * have yet to enter it and are checking its status.
+   */
+  raffles: { sku: string; name: string; entering: number; checking: number }[];
+  /**
+   * Profiles given an entry task -- one set to enter the drawings. A raffle-only login's is
+   * named by its email, "(raffle only)" after it, here and in every list below. In a group of
+   * more than one raffle, each says which it is for, or how many.
    */
   added: string[];
   /** Profiles whose entry task came out: no longer entered, gone, or a second copy. */
   removed: string[];
   /**
-   * Entry tasks kept but changed, by profile, and what moved: "moved in", "mailbox", "set to
-   * enter: not run yet", .... Not the routine switch to checking status -- see `switched`.
+   * Entry tasks kept but changed, by profile, and what moved: "added <raffle>", "app password",
+   * "set to enter: not run yet", .... Not the routine switch to checking status (`switched`), nor
+   * raffles brought together from tasks it already had (`merged`).
    */
   changed: { profile: string; what: string[] }[];
-  /** Kept entries nothing was done to, a switch included. */
+  /** Entry tasks folded into another of the same profile's, which now holds their raffles. */
+  merged: number;
+  /** Kept entry tasks nothing was done to. */
   unchanged: number;
   /**
-   * How the group is left, which adds up to its entries: the ones set to enter the drawing --
-   * every new one, and kept ones Shikari has never started -- and the ones checking its
-   * status, which is every entry Shikari has run.
+   * How the group is left, which adds up to its entry tasks: the ones set to enter the drawings
+   * -- every new one, and kept ones Shikari has never started -- and the ones checking their
+   * status, which is every one Shikari has run.
    */
   entering: number;
   checking: number;
   /**
-   * Kept entries this export switched to checking status. Counted, not named: the day after a
-   * raffle is new it is every entry in the group.
+   * Kept entry tasks this export switched to checking status. Counted, not named: the day after
+   * a raffle is new it is every one in the group.
    */
   switched: number;
   /**
-   * Profiles entered here whose Draw task for this raffle is a win's checkout: left exactly
-   * as it is, wherever it is, with no entry made beside it.
+   * Profiles entered here whose Draw task for a raffle is a win's checkout: left exactly as it
+   * is, wherever it is, with no entry made beside it.
    */
   won: string[];
   /** Tasks in it for profiles the export keeps its hands off, left as they are. */
@@ -350,7 +356,7 @@ type RaffleReport = {
   groups: RaffleGroupReport[];
   /** Raffle groups taken out, emptied by this export, and why. */
   removed: { name: string; why: string; tasks: number }[];
-  /** Profiles entered in a raffle with no Shikari profile to attach an entry to. */
+  /** Profiles entered in raffles with no Shikari profile to attach an entry to, and which. */
   missingProfile: string[];
   /** Raffle-only logins entered in a raffle that got no entry, each with why. */
   missingLogin: string[];
@@ -457,7 +463,7 @@ export type BuildReport = {
     /** Where the new ones' shape came from: a Wipe Account task in the backup, or built in. */
     template: "copied" | "built-in" | null;
   };
-  /** The raffle groups: one per raffle anyone on this instance is entered in. */
+  /** The raffle groups: as many as the raffles anyone on this instance is entered in need. */
   raffles: RaffleReport;
   /** Things worth reading before exporting. None of them stop it. */
   warnings: string[];

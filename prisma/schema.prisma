@@ -1372,8 +1372,8 @@ model ProductSelectionQty {
 // ---------------------------------------------------------------------------
 // Target's drawings, which it added in November 2026: a product sold to whoever's entry is
 // drawn rather than to whoever checks out first. Shikari enters one with a "Draw" task per
-// profile, and the Shikari export builds those from these rows -- a "Target Raffle <SKU>"
-// task group per raffle, holding an entry for each profile entered (lib/shikari/build.ts).
+// profile, and the Shikari export builds those from these rows -- "Target Raffles <n>" task
+// groups of up to ten raffles, holding a task for each profile entered (lib/shikari/build.ts).
 //
 // An admin lists each raffle under "Live Raffles" on Target Products: the product, when the
 // raffle starts on Target, and when entries are due. Members can enter from the moment it is
@@ -1382,8 +1382,8 @@ model ProductSelectionQty {
 // no entry.
 //
 // A raffle stays in every export until an admin deletes it, due or not. What Shikari does
-// with an entry task once entries close isn't the site's to guess, so a raffle's group leaves
-// the backups only when the raffle leaves the site.
+// with an entry task once entries close isn't the site's to guess, so a raffle leaves the
+// backups only when it leaves the site.
 
 model Raffle {
   id      String @id @default(uuid())
@@ -1418,7 +1418,7 @@ model Raffle {
 
   entries RaffleEntry[]
 
-  // One raffle per product at a time: its Shikari group is found by the SKU, and two raffles
+  // One raffle per product at a time: its Shikari entries are found by the SKU, and two raffles
   // for one would enter every member twice. Delete the old one to raffle a product again.
   @@unique([siteKey, sku])
   @@index([siteKey, dueAt])

@@ -256,7 +256,7 @@ export async function buildShikariPayload(
     }),
     // The Miscellaneous line's sets: their products go only where the line runs.
     getSetsInLine(SHIKARI_SITE, MISC_LINE),
-    // Every raffle, open or closed: a raffle's group stays in the backups until it's deleted.
+    // Every raffle, open or closed: one stays in the backups until it's deleted.
     getRaffles(SHIKARI_SITE, { includeClosed: true }),
     // Every member's entries, not only the picked members': what the gaps are found from.
     getRaffleEntries(SHIKARI_SITE),
@@ -280,7 +280,7 @@ export async function buildShikariPayload(
   const runs = (runsLine: boolean) => (sku: string) =>
     listed.has(sku) && (runsLine || !inLine.has(sku));
 
-  // Raffles oldest first, so a backup's groups come in the order the raffles were listed.
+  // Raffles oldest first, so they fill a backup's raffle groups in the order they were listed.
   const raffleOrder = [...raffles].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   // Who's entered in what, over every active profile of the operator's whose member entered
   // anything: the instances' profiles, and the ones no instance runs.

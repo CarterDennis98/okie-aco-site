@@ -2,11 +2,15 @@
  * The Shikari export's raffle groups, against a synthetic backup on Shikari's real schema.
  *
  * The properties with something behind them:
- *   - each raffle anyone here is entered in gets ONE task group, "Target Raffle <TCIN>", with
- *     ONE Draw task per profile entered, in member order, shaped like the Draw tasks Shikari
- *     makes -- and a backup exported twice is unchanged the second time;
- *   - a raffle group made by hand ("Target - Raffle") is taken over and renamed, and an entry
- *     kept keeps its browser, session and state;
+ *   - the raffles anyone here is entered in go in task groups of up to TEN, "Target Raffles 1"
+ *     and on, with ONE Draw task per profile entered, holding just the raffles it's entered in,
+ *     in member order, shaped like the Draw tasks Shikari makes -- and a backup exported twice
+ *     is unchanged the second time;
+ *   - a raffle added to a profile whose task has run is entered on a task of its own, never by
+ *     sending the others in again, and the two are one once it has run;
+ *   - the groups of one raffle each from before ("Target Raffle <TCIN>"), and one made by hand
+ *     ("Target - Raffle"), come together in them, and an entry kept keeps its browser, session
+ *     and state; from then on a raffle stays in the group it's in;
  *   - an entry nobody needs comes out, and so does a raffle group nobody needs, once empty --
  *     never another runner's entries, never Walmart's raffle tasks, never with the section off.
  */
@@ -38,8 +42,9 @@ import {
 
 const RAFFLE_R: DesiredRaffle = { sku: SKU_R, name: "Product R" };
 const RAFFLE_S: DesiredRaffle = { sku: SKU_S, name: "Product S" };
-const GROUP_R = `Target Raffle ${SKU_R}`;
-const GROUP_S = `Target Raffle ${SKU_S}`;
+const GROUP = "Target Raffles 1";
+/** As the exports before 2026-12-23 named a raffle's own group. */
+const oldGroup = (sku: string) => `Target Raffle ${sku}`;
 
 function options(over: Partial<BuildOptions> = {}): BuildOptions {
   return {
@@ -132,11 +137,26 @@ function entries(db: ShikariDb, group: string): Entry[] {
   );
 }
 
+/** What each task in a raffle group does: profile, raffle, mode -- the same on both its places. */
+const modes = (db: ShikariDb, group = GROUP) =>
+  entries(db, group).map((e) => [
+    e.profile,
+    e.sku,
+    e.method === e.target_kind ? e.method : `${e.target_kind}, but ${e.method}`,
+  ]);
+
+/** As Shikari leaves the tasks it has run: something in the state of each, its mode unchanged. */
+const run = (db: ShikariDb) =>
+  db.run(
+    `UPDATE task SET state = '{"px": {"identity": "PX-' || id || '"}, "ffid": "FF"}', updated_at = '2026-12-23'
+      WHERE type = 'Draw' AND state = '{}'`,
+  );
+
 const groupNames = (db: ShikariDb) =>
   db.all<{ name: string }>("SELECT name FROM task_group ORDER BY id").map((g) => g.name);
 
 describe("raffle groups", () => {
-  it("gives each raffle a group of its own, with an entry per profile in member order", async () => {
+  it("puts the raffles in one group, with a task per profile in member order", async () => {
     const { db, report, diff } = await build(
       entered({
         "alice - 1": [SKU_R, SKU_S],
@@ -146,10 +166,16 @@ describe("raffle groups", () => {
       { raffles: [RAFFLE_R, RAFFLE_S] },
     );
 
-    const r = entries(db, GROUP_R);
-    expect(r.map((e) => e.profile)).toEqual(["alice - 1", "alice - 2", "bob - 1"]);
-    expect(entries(db, GROUP_S).map((e) => e.profile)).toEqual(["alice - 1"]);
-    // Shaped like the Draw tasks Shikari makes: the TCIN entered, nothing bought, no limits.
+    // alice - 1 is in both raffles, on one task with a product for each.
+    const r = entries(db, GROUP);
+    expect(r.map((e) => [e.profile, e.sku])).toEqual([
+      ["alice - 1", SKU_R],
+      ["alice - 1", SKU_S],
+      ["alice - 2", SKU_R],
+      ["bob - 1", SKU_R],
+    ]);
+    expect(new Set(r.map((e) => e.id)).size).toBe(3);
+    // Shaped like the Draw tasks Shikari makes: the TCINs entered, nothing bought, no limits.
     for (const e of r) {
       expect(e).toMatchObject({
         type: "Draw",
@@ -159,7 +185,6 @@ describe("raffle groups", () => {
         generic_data: "{}",
         state: "{}",
         method: "drawing_entry",
-        sku: SKU_R,
         qty: null,
         min_price: null,
         max_price: null,
@@ -171,40 +196,27 @@ describe("raffle groups", () => {
       expect(["macOS-Chrome-c1.json", "macOS-Chrome-c2.json"]).toContain(e.fingerprint_name);
     }
     // Each reads its own profile's mailbox, as its checkout task does; bob has none.
-    expect(r.map((e) => e.imap_account_id)).toEqual([1, 1, null]);
-    expect(db.get("SELECT color FROM task_group WHERE name = ?", [GROUP_R])).toEqual({
+    expect(r.map((e) => e.imap_account_id)).toEqual([1, 1, 1, null]);
+    expect(db.get("SELECT color FROM task_group WHERE name = ?", [GROUP])).toEqual({
       color: "#F09300",
     });
 
     expect(report.raffles).toEqual({
       groups: [
         {
-          sku: SKU_R,
-          product: "Product R",
-          name: GROUP_R,
+          name: GROUP,
           created: true,
           renamedFrom: null,
-          added: ["alice - 1", "alice - 2", "bob - 1"],
+          raffles: [
+            { sku: SKU_R, name: "Product R", entering: 3, checking: 0 },
+            { sku: SKU_S, name: "Product S", entering: 1, checking: 0 },
+          ],
+          added: ["alice - 1 (2 raffles)", "alice - 2 (Product R)", "bob - 1 (Product R)"],
           removed: [],
           changed: [],
+          merged: 0,
           unchanged: 0,
           entering: 3,
-          checking: 0,
-          switched: 0,
-          won: [],
-          untouched: [],
-        },
-        {
-          sku: SKU_S,
-          product: "Product S",
-          name: GROUP_S,
-          created: true,
-          renamedFrom: null,
-          added: ["alice - 1"],
-          removed: [],
-          changed: [],
-          unchanged: 0,
-          entering: 1,
           checking: 0,
           switched: 0,
           won: [],
@@ -220,10 +232,10 @@ describe("raffle groups", () => {
     // Nothing else moved: the checkout tasks and watchdogs are as they were.
     expect(report.checkout.unchanged).toBe(3);
     expect(touched(diff)).toEqual({
-      task_group: { added: 2, removed: 0, changed: 0 },
-      task: { added: 4, removed: 0, changed: 0 },
-      browser: { added: 4, removed: 0, changed: 0 },
-      cookie_jar: { added: 4, removed: 0, changed: 0 },
+      task_group: { added: 1, removed: 0, changed: 0 },
+      task: { added: 3, removed: 0, changed: 0 },
+      browser: { added: 3, removed: 0, changed: 0 },
+      cookie_jar: { added: 3, removed: 0, changed: 0 },
       target_product: { added: 4, removed: 0, changed: 0 },
     });
   });
@@ -236,7 +248,7 @@ describe("raffle groups", () => {
     expect(touched(again.diff)).toEqual({});
     expect(again.report.raffles.groups).toMatchObject([
       {
-        name: GROUP_R,
+        name: GROUP,
         created: false,
         added: [],
         removed: [],
@@ -264,9 +276,9 @@ describe("raffle groups", () => {
       bytes: before.bytes,
     });
 
-    expect(groupNames(db)).toContain(GROUP_R);
+    expect(groupNames(db)).toContain(GROUP);
     expect(groupNames(db)).not.toContain("Target - Raffle");
-    const r = entries(db, GROUP_R);
+    const r = entries(db, GROUP);
     expect(r.map((e) => e.profile)).toEqual(["alice - 1", "alice - 2"]);
     // alice - 1's is the one she had -- same task, browser, fingerprint and Shikari's state --
     // now reading her mailbox. Shikari has run it, so it has gone from entering the drawing to
@@ -290,7 +302,7 @@ describe("raffle groups", () => {
     expect(report.raffles).toMatchObject({
       groups: [
         {
-          name: GROUP_R,
+          name: GROUP,
           created: false,
           renamedFrom: "Target - Raffle",
           added: ["alice - 2"],
@@ -307,26 +319,42 @@ describe("raffle groups", () => {
     });
   });
 
-  it("finds a raffle's group by its name before the TCIN its entries are for", async () => {
+  it("goes on using the group it made, and moves entries made by hand into it", async () => {
+    // A group of the export's own, empty, listed after the hand-made one.
     const { db } = await withRaffleGroup(cleanBackup)();
-    // A group already named for Product R, empty, beside the hand-made one.
     db.run(
       `INSERT INTO task_group (created_at, name, color, order_index) VALUES ('2026-11-19', ?, '#F09300', 99)`,
-      [GROUP_R],
+      [GROUP],
     );
-    const { db: out, report } = await build(entered({ "alice - 1": [SKU_R] }), {
+    const crowd = await build(entered({ "bob - 1": [SKU_S], "alice - 1": [SKU_R] }), {
+      raffles: [RAFFLE_R, RAFFLE_S],
       bytes: db.bytes(),
     });
-    // Its entry moved into the group named for it; the hand-made one, emptied, came out.
-    expect(entries(out, GROUP_R).map((e) => e.profile)).toEqual(["alice - 1"]);
-    expect(report.raffles.groups[0]).toMatchObject({
-      renamedFrom: null,
-      changed: [
-        { profile: "alice - 1", what: ['moved in from "Target - Raffle"', "app password"] },
-      ],
+    // Empty, it holds no raffle, so the hand-made one is the first here -- under the next number.
+    expect(groupNames(crowd.db)).toContain("Target Raffles 2");
+
+    // Holding one, it comes first wherever Shikari lists it, and takes the hand-made one's in.
+    const task = Number(
+      db.get<{ id: number }>("SELECT id FROM task WHERE type = 'Draw' AND profile_id = 3")?.id,
+    );
+    db.run("UPDATE target_product SET target_data = ? WHERE task_id = ?", [SKU_S, task]);
+    db.run(
+      "UPDATE task SET task_group_id = (SELECT id FROM task_group WHERE name = ?) WHERE id = ?",
+      [GROUP, task],
+    );
+    const { db: out, report } = await build(entered({ "bob - 1": [SKU_S], "alice - 1": [SKU_R] }), {
+      raffles: [RAFFLE_R, RAFFLE_S],
+      bytes: db.bytes(),
     });
+    expect(entries(out, GROUP).map((e) => [e.profile, e.sku])).toEqual([
+      ["alice - 1", SKU_R],
+      ["bob - 1", SKU_S],
+    ]);
+    expect(report.raffles.groups).toMatchObject([
+      { name: GROUP, created: false, renamedFrom: null, merged: 0 },
+    ]);
     expect(report.raffles.removed).toEqual([
-      { name: "Target - Raffle", why: `its raffle's entries are in "${GROUP_R}"`, tasks: 1 },
+      { name: "Target - Raffle", why: `its raffle's entries are in "${GROUP}"`, tasks: 1 },
     ]);
     expect(groupNames(out)).not.toContain("Target - Raffle");
   });
@@ -382,11 +410,11 @@ describe("raffle groups", () => {
     const { db: out, report } = await build(entered({ "alice - 1": [SKU_R], "bob - 1": [SKU_R] }), {
       bytes: db.bytes(),
     });
-    expect(entries(out, GROUP_R).map((e) => e.profile)).toEqual(["alice - 1", "bob - 1"]);
+    expect(entries(out, GROUP).map((e) => e.profile)).toEqual(["alice - 1", "bob - 1"]);
     expect(out.get("SELECT 1 FROM task WHERE id = ?", [task])).toBeNull();
     expect(report.raffles.groups[0].removed).toEqual(["alice - 1 (a second copy)"]);
     expect(report.raffles.removed).toEqual([
-      { name: "Target Raffle copy", why: `its raffle's entries are in "${GROUP_R}"`, tasks: 1 },
+      { name: "Target Raffle copy", why: `its raffle's entries are in "${GROUP}"`, tasks: 1 },
     ]);
   });
 
@@ -396,7 +424,7 @@ describe("raffle groups", () => {
       entered({ "alice - 1": [SKU_R] }).filter((p) => p.name !== "bob - 1"),
       { fixture: withRaffleGroup(cleanBackup), absent: { "bob - 1": "member" } },
     );
-    expect(entries(db, GROUP_R).map((e) => e.profile)).toEqual(["alice - 1"]);
+    expect(entries(db, GROUP).map((e) => e.profile)).toEqual(["alice - 1"]);
     expect(report.raffles.groups[0].removed).toEqual(["bob - 1"]);
     expect(report.warnings.filter((w) => /Draw/.test(w))).toEqual([]);
   });
@@ -432,11 +460,7 @@ describe("raffle groups", () => {
       entered({ "alice - 1": [SKU_R], "alice - 2": [SKU_R], "bob - 1": [SKU_R] }),
       { fixture: legacy(withRaffleGroup(cleanBackup)) },
     );
-    expect(entries(db, GROUP_R).map((e) => e.profile)).toEqual([
-      "alice - 1",
-      "alice - 2",
-      "bob - 1",
-    ]);
+    expect(entries(db, GROUP).map((e) => e.profile)).toEqual(["alice - 1", "alice - 2", "bob - 1"]);
     expect(report.raffles.groups[0].added).toEqual(["alice - 2"]);
   });
 
@@ -457,9 +481,330 @@ describe("raffle groups", () => {
     });
   });
 
+  describe("of several raffles", () => {
+    /** `n` raffles, oldest first: TCINs "91000001" and on. */
+    const many = (n: number): DesiredRaffle[] =>
+      Array.from({ length: n }, (_, i) => ({ sku: String(91000001 + i), name: `Raffle ${i + 1}` }));
+    const skus = (raffles: DesiredRaffle[]) => raffles.map((r) => r.sku);
+    /** Each raffle group's raffles, as many products as any task in it has. */
+    const layout = (db: ShikariDb) =>
+      groupNames(db)
+        .filter((name) => name.startsWith("Target Raffle"))
+        .map((name) => [name, [...new Set(entries(db, name).map((e) => e.sku))].sort()]);
+
+    it("holds ten to a task, in as many groups as that takes", async () => {
+      const raffles = many(23);
+      const all = skus(raffles);
+      const profiles = entered({ "alice - 1": all, "bob - 1": [all[0], all[22]] });
+      const { db, report } = await build(profiles, { raffles });
+      expect(layout(db)).toEqual([
+        ["Target Raffles 1", all.slice(0, 10)],
+        ["Target Raffles 2", all.slice(10, 20)],
+        ["Target Raffles 3", all.slice(20)],
+      ]);
+      // alice - 1 has a task in each, bob - 1 only where he's entered in something.
+      const sizes = db.all<{ group: string; profile: string; n: number }>(
+        `SELECT g.name AS "group", p.name AS profile, COUNT(*) AS n FROM target_product tp
+           JOIN task t ON t.id = tp.task_id JOIN task_group g ON g.id = t.task_group_id
+           JOIN profile p ON p.id = t.profile_id
+          WHERE t.type = 'Draw' GROUP BY t.id ORDER BY g.name, t.order_index`,
+      );
+      expect(sizes.map((s) => [s.group, s.profile, s.n])).toEqual([
+        ["Target Raffles 1", "alice - 1", 10],
+        ["Target Raffles 1", "bob - 1", 1],
+        ["Target Raffles 2", "alice - 1", 10],
+        ["Target Raffles 3", "alice - 1", 3],
+        ["Target Raffles 3", "bob - 1", 1],
+      ]);
+      expect(report.raffles.groups.map((g) => g.added)).toEqual([
+        ["alice - 1 (10 raffles)", "bob - 1 (Raffle 1)"],
+        ["alice - 1 (10 raffles)"],
+        ["alice - 1 (3 raffles)", "bob - 1 (Raffle 23)"],
+      ]);
+
+      const again = await build(profiles, { raffles, bytes: db.bytes() });
+      expect(touched(again.diff)).toEqual({});
+    });
+
+    it("enters a raffle added later on a task of its own, and makes the two one once it has run", async () => {
+      const raffles = [RAFFLE_R, RAFFLE_S];
+      const first = await build(entered({ "alice - 1": [SKU_R], "bob - 1": [SKU_R] }), { raffles });
+      run(first.db);
+      const [had] = entries(first.db, GROUP);
+
+      // alice - 1 joins Product S. Her task has run, so it checks on Product R and nothing else.
+      const profiles = entered({ "alice - 1": [SKU_R, SKU_S], "bob - 1": [SKU_R] });
+      const { db, report } = await build(profiles, { raffles, bytes: first.db.bytes() });
+      expect(modes(db)).toEqual([
+        ["alice - 1", SKU_R, "drawing_status"],
+        ["alice - 1", SKU_S, "drawing_entry"],
+        ["bob - 1", SKU_R, "drawing_status"],
+      ]);
+      const [checks, enters] = entries(db, GROUP);
+      expect(checks.id).toBe(had.id);
+      expect(enters).toMatchObject({ state: "{}", imap_account_id: 1 });
+      expect(enters.id).not.toBe(had.id);
+      expect(report.raffles.groups).toMatchObject([
+        {
+          raffles: [
+            { sku: SKU_R, entering: 0, checking: 2 },
+            { sku: SKU_S, entering: 1, checking: 0 },
+          ],
+          added: ["alice - 1 (Product S)"],
+          changed: [],
+          entering: 1,
+          checking: 2,
+          switched: 2,
+        },
+      ]);
+
+      // Exported again before it's run, nothing moves.
+      const same = await build(profiles, { raffles, bytes: db.bytes() });
+      expect(touched(same.diff)).toEqual({});
+
+      // Once it has, her first task takes it on, and the second goes: one task, checking both.
+      run(db);
+      const after = await build(profiles, { raffles, bytes: db.bytes() });
+      expect(modes(after.db)).toEqual([
+        ["alice - 1", SKU_R, "drawing_status"],
+        ["alice - 1", SKU_S, "drawing_status"],
+        ["bob - 1", SKU_R, "drawing_status"],
+      ]);
+      expect(new Set(entries(after.db, GROUP).map((e) => e.id))).toEqual(
+        new Set([had.id, entries(db, GROUP)[2].id]),
+      );
+      expect(entries(after.db, GROUP)[0].state).toBe(entries(first.db, GROUP)[0].state);
+      expect(after.report.raffles.groups).toMatchObject([
+        { added: [], removed: [], changed: [], merged: 1, unchanged: 1, entering: 0, checking: 2 },
+      ]);
+      expect(touched(after.diff)).toMatchObject({
+        browser: { added: 0, removed: 1 },
+        cookie_jar: { added: 0, removed: 1 },
+      });
+    });
+
+    it("adds a raffle to a task Shikari hasn't started, and takes one off", async () => {
+      const raffles = [RAFFLE_R, RAFFLE_S];
+      const first = await build(entered({ "alice - 1": [SKU_R], "bob - 1": [SKU_R, SKU_S] }), {
+        raffles,
+      });
+      const ids = [...new Set(entries(first.db, GROUP).map((e) => e.id))];
+      const { db, report } = await build(
+        entered({ "alice - 1": [SKU_R, SKU_S], "bob - 1": [SKU_S] }),
+        { raffles, bytes: first.db.bytes() },
+      );
+      expect(modes(db)).toEqual([
+        ["alice - 1", SKU_R, "drawing_entry"],
+        ["alice - 1", SKU_S, "drawing_entry"],
+        ["bob - 1", SKU_S, "drawing_entry"],
+      ]);
+      expect([...new Set(entries(db, GROUP).map((e) => e.id))]).toEqual(ids);
+      expect(report.raffles.groups[0]).toMatchObject({
+        added: [],
+        removed: [],
+        changed: [
+          { profile: "alice - 1", what: ["added Product S"] },
+          { profile: "bob - 1", what: ["removed Product R"] },
+        ],
+        merged: 0,
+      });
+    });
+
+    /** A backup as the exports before left it: a group per raffle, a task per profile in each. */
+    async function apart(entries: Record<string, string[]>, raffles: DesiredRaffle[]) {
+      const { db } = await build(entered({}));
+      let place = 0;
+      for (const raffle of raffles) {
+        const group = db.insert(
+          `INSERT INTO task_group (created_at, name, color, order_index)
+           VALUES ('2026-12-12', ?, '#F09300', (SELECT MAX(order_index) + 1 FROM task_group))`,
+          [oldGroup(raffle.sku)],
+        );
+        for (const [name, skus] of Object.entries(entries)) {
+          if (!skus.includes(raffle.sku)) continue;
+          const browser = db.insert(
+            "INSERT INTO browser (created_at, proxy_group_id, proxy_id, fingerprint_name) VALUES ('2026-12-12', ?, NULL, 'macOS-Chrome-d1.json')",
+            [TASKS.checkoutProxyGroupId],
+          );
+          const task = db.insert(
+            `INSERT INTO task (created_at, updated_at, task_group_id, running, preloaded, type, website_id, profile_id,
+                               generic_data, browser_id, imap_account_id, flow_key, options, state, target_kind, order_index)
+             SELECT '2026-12-12', '2026-12-13', ?, 0, 0, 'Draw', 5, id, '{}', ?, CASE WHEN name LIKE 'alice%' THEN 1 END,
+                    'draw', '{"login_method": "password"}', ?, 'drawing_status', ? FROM profile WHERE name = ?`,
+            [group, browser, `{"px": {}, "ffid": "${raffle.sku} ${name}"}`, place++, name],
+          );
+          db.run(
+            "INSERT INTO target_product (created_at, task_id, target_method, target_data, miscellaneous_data) VALUES ('2026-12-12', ?, 'drawing_status', ?, '{}')",
+            [task, raffle.sku],
+          );
+        }
+      }
+      return db.bytes();
+    }
+
+    it("brings the groups of one raffle each together, a task per profile, all still checking", async () => {
+      const raffles = many(4);
+      const [a, b, c, d] = skus(raffles);
+      const wanted = { "alice - 1": [a, b, c], "alice - 2": [c], "bob - 1": [b, d] };
+      const bytes = await apart(wanted, raffles);
+
+      const { db, report } = await build(entered(wanted), { raffles, bytes });
+      expect(modes(db)).toEqual([
+        ["alice - 1", a, "drawing_status"],
+        ["alice - 1", b, "drawing_status"],
+        ["alice - 1", c, "drawing_status"],
+        ["alice - 2", c, "drawing_status"],
+        ["bob - 1", b, "drawing_status"],
+        ["bob - 1", d, "drawing_status"],
+      ]);
+      // The oldest of each profile's tasks, with the session it had.
+      const tasks = new Map(entries(db, GROUP).map((e) => [e.id, `${e.profile} ${e.state}`]));
+      expect([...tasks.values()]).toEqual([
+        `alice - 1 {"px": {}, "ffid": "${a} alice - 1"}`,
+        `alice - 2 {"px": {}, "ffid": "${c} alice - 2"}`,
+        `bob - 1 {"px": {}, "ffid": "${b} bob - 1"}`,
+      ]);
+      expect(report.raffles).toMatchObject({
+        groups: [
+          {
+            name: GROUP,
+            created: false,
+            renamedFrom: oldGroup(a),
+            added: [],
+            removed: [],
+            changed: [],
+            merged: 3,
+            entering: 0,
+            checking: 3,
+            switched: 0,
+          },
+        ],
+        removed: [b, c, d].map((sku) => ({
+          name: oldGroup(sku),
+          why: `its raffle's entries are in "${GROUP}"`,
+        })),
+      });
+      expect(groupNames(db).filter((name) => name.startsWith("Target Raffle"))).toEqual([GROUP]);
+      const again = await build(entered(wanted), { raffles, bytes: db.bytes() });
+      expect(touched(again.diff)).toEqual({});
+    });
+
+    it("keeps a raffle in its group as others go, fills the places, and closes a group up", async () => {
+      const raffles = many(13);
+      const all = skus(raffles);
+      const first = await build(entered({ "alice - 1": all, "bob - 1": [all[11]] }), { raffles });
+      run(first.db);
+      expect(layout(first.db).map(([, held]) => held.length)).toEqual([10, 3]);
+
+      // Two of the first ten are deleted from the site and one is listed: it takes a place there,
+      // and the second group's three stay where they are -- there isn't room for them all.
+      const next = [...raffles.slice(2), { sku: "91000099", name: "Raffle 99" }];
+      const mid = await build(entered({ "alice - 1": skus(next), "bob - 1": [all[11]] }), {
+        raffles: next,
+        bytes: first.db.bytes(),
+      });
+      expect(layout(mid.db)).toEqual([
+        ["Target Raffles 1", [...all.slice(2, 10), "91000099"]],
+        ["Target Raffles 2", all.slice(10)],
+      ]);
+      expect(mid.report.raffles.groups[0].changed).toEqual([
+        { profile: "alice - 1", what: ["removed 91000001, 91000002"] },
+      ]);
+      run(mid.db);
+
+      // Three more go from the first, and the second fits in it.
+      const left = next.slice(3);
+      const last = await build(entered({ "alice - 1": skus(left), "bob - 1": [all[11]] }), {
+        raffles: left,
+        bytes: mid.db.bytes(),
+      });
+      expect(layout(last.db)).toEqual([["Target Raffles 1", skus(left).sort()]]);
+      expect(new Set(modes(last.db).map(([, , mode]) => mode))).toEqual(
+        new Set(["drawing_status"]),
+      );
+      expect(new Set(entries(last.db, GROUP).map((e) => e.id)).size).toBe(2);
+      expect(last.report.raffles.removed).toEqual([
+        { name: "Target Raffles 2", why: `its raffles' entries are in "${GROUP}"`, tasks: 2 },
+      ]);
+    });
+
+    it("keeps a group's number when the ones before it have gone", async () => {
+      const raffles = many(12);
+      const all = skus(raffles);
+      const first = await build(entered({ "alice - 1": all }), { raffles });
+      const left = raffles.slice(10);
+      const { db, report } = await build(entered({ "alice - 1": skus(left) }), {
+        raffles: left,
+        bytes: first.db.bytes(),
+      });
+      expect(layout(db)).toEqual([["Target Raffles 2", skus(left)]]);
+      expect(report.raffles.removed).toEqual([
+        { name: GROUP, why: "its raffles aren't on the site", tasks: 1 },
+      ]);
+    });
+
+    it("checks raffles run on one task by hand, when they belong to two groups", async () => {
+      // Two groups of ten, and a task alice - 1 has run holding one raffle from each: whichever
+      // group keeps it, the other raffle goes on checking there and isn't entered again.
+      const raffles = many(20);
+      const all = skus(raffles);
+      const wanted = { "alice - 1": [all[0], all[15]], "bob - 1": all };
+      const first = await build(entered({ ...wanted, "alice - 1": [all[0]] }), { raffles });
+      const [task] = entries(first.db, GROUP).filter((e) => e.profile === "alice - 1");
+      first.db.run(
+        "INSERT INTO target_product (created_at, task_id, target_method, target_data, miscellaneous_data) VALUES ('2026-12-23', ?, 'drawing_entry', ?, '{}')",
+        [task.id, all[15]],
+      );
+      run(first.db);
+      const { db } = await build(entered(wanted), { raffles, bytes: first.db.bytes() });
+      const hers = (group: string) => modes(db, group).filter(([name]) => name === "alice - 1");
+      expect(hers(GROUP)).toEqual([["alice - 1", all[0], "drawing_status"]]);
+      expect(hers("Target Raffles 2")).toEqual([["alice - 1", all[15], "drawing_status"]]);
+      const again = await build(entered(wanted), { raffles, bytes: db.bytes() });
+      expect(touched(again.diff)).toEqual({});
+    });
+
+    it("leaves a task made outside the raffle groups alone when it holds a raffle the site doesn't", async () => {
+      // As the operator's "TEST - Raffle Multi SKU" group was, on 2026-12-23.
+      const raffles = [RAFFLE_R, RAFFLE_S];
+      const first = await build(entered({ "alice - 1": [SKU_R] }), { raffles });
+      first.db.run("UPDATE task_group SET name = 'TEST - Raffle Multi SKU' WHERE name = ?", [
+        GROUP,
+      ]);
+      const test = () => entries(first.db, "TEST - Raffle Multi SKU");
+      const [{ id }] = test();
+      first.db.run(
+        "INSERT INTO target_product (created_at, task_id, target_method, target_data, miscellaneous_data) VALUES ('2026-12-23', ?, 'drawing_entry', '95000000', '{}')",
+        [id],
+      );
+      const theirs = await build(entered({ "alice - 1": [SKU_R] }), {
+        raffles,
+        bytes: first.db.bytes(),
+      });
+      expect(entries(theirs.db, "TEST - Raffle Multi SKU")).toEqual(test());
+      expect(modes(theirs.db)).toEqual([["alice - 1", SKU_R, "drawing_entry"]]);
+
+      // Holding only raffles the site lists, it's her entry in them, and moves in.
+      first.db.run("UPDATE target_product SET target_data = ? WHERE target_data = '95000000'", [
+        SKU_S,
+      ]);
+      const { db, report } = await build(entered({ "alice - 1": [SKU_R, SKU_S] }), {
+        raffles,
+        bytes: first.db.bytes(),
+      });
+      expect(entries(db, GROUP).map((e) => [e.id, e.sku])).toEqual([
+        [id, SKU_R],
+        [id, SKU_S],
+      ]);
+      expect(report.raffles.groups[0].changed).toEqual([
+        { profile: "alice - 1", what: ['moved in from "TEST - Raffle Multi SKU"'] },
+      ]);
+    });
+  });
+
   describe("an entry's mode", () => {
-    const modes = (db: ShikariDb, group = GROUP_R) =>
-      entries(db, group).map((e) => [e.profile, e.target_kind, e.method]);
+    const modes = (db: ShikariDb) =>
+      entries(db, GROUP).map((e) => [e.profile, e.target_kind, e.method]);
 
     it("makes a new entry to enter the drawing, whatever the entries beside it are doing", async () => {
       const { db } = await withRaffleGroup(cleanBackup)();
@@ -573,19 +918,25 @@ describe("raffle groups", () => {
      * Wins" and switches it to a checkout of two -- the task and its product row, as both in
      * the 2026-12-12 backup were. `switched: false` stops after the move.
      */
-    function win(db: ShikariDb, profile: string, { switched = true } = {}): number {
+    function win(
+      db: ShikariDb,
+      profile: string,
+      { switched = true, task: which }: { switched?: boolean; task?: number } = {},
+    ): number {
       const group =
         db.get<{ id: number }>("SELECT id FROM task_group WHERE name = ?", [WINS])?.id ??
         db.insert(
           "INSERT INTO task_group (created_at, name, color, order_index) VALUES ('2026-08-06', ?, '#E4C441', 97)",
           [WINS],
         );
-      const task = Number(
-        db.get<{ id: number }>(
-          "SELECT t.id FROM task t JOIN profile p ON p.id = t.profile_id WHERE p.name = ? AND t.type = 'Draw'",
-          [profile],
-        )?.id,
-      );
+      const task =
+        which ??
+        Number(
+          db.get<{ id: number }>(
+            "SELECT t.id FROM task t JOIN profile p ON p.id = t.profile_id WHERE p.name = ? AND t.type = 'Draw'",
+            [profile],
+          )?.id,
+        );
       db.run("UPDATE task SET task_group_id = ?, order_index = 0 WHERE id = ?", [group, task]);
       if (switched) {
         db.run("UPDATE task SET target_kind = 'drawing_checkout', preloaded = 1 WHERE id = ?", [
@@ -620,10 +971,10 @@ describe("raffle groups", () => {
         ["alice - 1", "drawing_checkout", "drawing_checkout", 2],
       ]);
       // The raffle's group holds bob's entry alone: alice's became the checkout.
-      expect(entries(db, GROUP_R).map((e) => e.profile)).toEqual(["bob - 1"]);
+      expect(entries(db, GROUP).map((e) => e.profile)).toEqual(["bob - 1"]);
       expect(report.raffles.groups).toMatchObject([
         {
-          name: GROUP_R,
+          name: GROUP,
           renamedFrom: "Target - Raffle",
           added: [],
           removed: [],
@@ -635,6 +986,62 @@ describe("raffle groups", () => {
       ]);
       expect(report.raffles.removed).toEqual([]);
       expect(report.warnings.filter((w) => w.includes(WINS))).toEqual([]);
+    });
+
+    it("takes one raffle of several, and the rest go on where they are", async () => {
+      // The operator copied alice - 1's task into the wins group, and left there only the
+      // raffle that won: the task it came from still holds both.
+      const profiles = entered({ "alice - 1": [SKU_R, SKU_S], "bob - 1": [SKU_R] });
+      const raffles = [RAFFLE_R, RAFFLE_S];
+      const first = await build(profiles, { raffles });
+      run(first.db);
+      const [had] = entries(first.db, GROUP);
+      const copy = first.db.insert(
+        `INSERT INTO task (created_at, task_group_id, running, preloaded, type, website_id, profile_id,
+                           generic_data, browser_id, flow_key, options, state, target_kind, order_index)
+         SELECT created_at, task_group_id, running, preloaded, type, website_id, profile_id,
+                generic_data, browser_id, flow_key, options, state, target_kind, 50 FROM task WHERE id = ?`,
+        [had.id],
+      );
+      first.db.run(
+        "INSERT INTO target_product (created_at, task_id, target_method, target_data, miscellaneous_data) VALUES ('2026-12-23', ?, 'drawing_entry', ?, '{}')",
+        [copy, SKU_R],
+      );
+      win(first.db, "alice - 1", { task: copy });
+      const was = rows(first.db, copy);
+
+      const { db, report } = await build(profiles, { raffles, bytes: first.db.bytes() });
+      expect(rows(db, copy)).toBe(was);
+      expect(modes(db)).toEqual([
+        ["alice - 1", SKU_R, "drawing_status"],
+        ["alice - 1", SKU_S, "drawing_status"],
+        ["bob - 1", SKU_R, "drawing_status"],
+      ]);
+      expect(report.raffles.groups[0]).toMatchObject({
+        won: ["alice - 1 (Product R)"],
+        added: [],
+        removed: [],
+      });
+    });
+
+    it("isn't entered again when its task went to the wins group, and the others on it are", async () => {
+      // Moved, not copied, and cut down to the raffle that won: nothing in the backup says
+      // Product S was ever entered, so it is -- on a new task, without the one that won.
+      const profiles = entered({ "alice - 1": [SKU_R, SKU_S] });
+      const raffles = [RAFFLE_R, RAFFLE_S];
+      const first = await build(profiles, { raffles });
+      run(first.db);
+      const task = win(first.db, "alice - 1");
+      first.db.run("DELETE FROM target_product WHERE task_id = ? AND target_data = ?", [
+        task,
+        SKU_S,
+      ]);
+      const { db, report } = await build(profiles, { raffles, bytes: first.db.bytes() });
+      expect(modes(db)).toEqual([["alice - 1", SKU_S, "drawing_entry"]]);
+      expect(report.raffles.groups[0]).toMatchObject({
+        raffles: [{ sku: SKU_S }],
+        added: ["alice - 1"],
+      });
     });
 
     it("stays, with its group, once its raffle is off the site", async () => {
@@ -663,7 +1070,7 @@ describe("raffle groups", () => {
       });
       // Not moved back, not switched to checking, and not entered a second time.
       expect(rows(db, task)).toBe(was);
-      expect(entries(db, GROUP_R).map((e) => e.profile)).toEqual(["bob - 1"]);
+      expect(entries(db, GROUP).map((e) => e.profile)).toEqual(["bob - 1"]);
       expect(report.raffles.groups[0]).toMatchObject({ added: [], won: ["alice - 1"] });
     });
 
@@ -686,7 +1093,7 @@ describe("raffle groups", () => {
       );
       // bob's entry leads the group, as the export lays it out; the checkout follows, as it was.
       expect(
-        entries(out, GROUP_R).map((e) => [e.id, e.profile, e.target_kind, e.method, e.qty]),
+        entries(out, GROUP).map((e) => [e.id, e.profile, e.target_kind, e.method, e.qty]),
       ).toEqual([
         [expect.any(Number), "bob - 1", "drawing_status", "drawing_status", null],
         [task, "alice - 1", "drawing_checkout", "drawing_checkout", 2],
@@ -705,10 +1112,10 @@ describe("raffle groups", () => {
       const first = await build(profiles);
       win(first.db, "alice - 1");
       // The operator tidied the emptied group away.
-      first.db.run("DELETE FROM task_group WHERE name = ?", [GROUP_R]);
+      first.db.run("DELETE FROM task_group WHERE name = ?", [GROUP]);
 
       const { db, report, diff } = await build(profiles, { bytes: first.db.bytes() });
-      expect(groupNames(db)).not.toContain(GROUP_R);
+      expect(groupNames(db)).not.toContain(GROUP);
       expect(report.raffles.groups).toEqual([]);
       expect(touched(diff)).toEqual({});
     });
@@ -739,7 +1146,7 @@ describe("raffle groups", () => {
 
     it("leaves another runner's entry in the group alone", async () => {
       const { db, report } = await main(entered({ "alice - 1": [SKU_R] }), [RAFFLE_R]);
-      expect(entries(db, GROUP_R).map((e) => e.profile)).toEqual(["alice - 1", "crisp 81"]);
+      expect(entries(db, GROUP).map((e) => e.profile)).toEqual(["alice - 1", "crisp 81"]);
       expect(report.raffles.groups[0]).toMatchObject({
         added: [],
         removed: ["bob - 1"],

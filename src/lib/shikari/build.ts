@@ -7,6 +7,7 @@ import {
   DRAW_ENTRY,
   DRAW_STATUS,
   MISC_GROUP,
+  RAFFLES_PER_TASK,
   TARGET_GROUP,
   UPDATES_GROUP,
   WINS_GROUP,
@@ -25,6 +26,7 @@ import {
   mostCommon,
   neverStarted,
   raffleGroupName,
+  raffleGroupNumber,
   readSnapshot,
   targetGroups,
   untouched,
@@ -95,21 +97,25 @@ import type {
  * not taken out: Valor runs the line, and Shikari holds no task for it. Valor's export builds
  * the line either way, so which bot runs a drop of it is the operator's call.
  *
- * RAFFLES. Each raffle on the site that anyone on this instance is entered in gets a task group
- * of its own, "Target Raffle <TCIN>", holding one Draw task per profile entered -- in member
- * order, like "Target" -- with the raffle's TCIN as its one product. A raffle's group is the
- * one already named for it, or failing that the raffle group whose entries are for its TCIN
- * (one set up by hand, "Target - Raffle"), renamed; an entry kept keeps its browser, session
- * and state, like a checkout task. A raffle group no raffle on the site needs any more -- the
- * raffle was deleted, or nobody here is entered -- loses its entries of ours and goes once
- * empty. The main instance gets the entries of each member's first five profiles and a
- * backup the rest, because the profiles it runs are those.
+ * RAFFLES. A Draw task holds up to ten raffles since 2026-12-23 (RAFFLES_PER_TASK), so the site's
+ * raffles go in task groups of up to ten, "Target Raffles 1" and on, as many as they need -- and
+ * each holds one Draw task per profile entered in any of them, in member order, like "Target",
+ * with the TCIN of each it's entered in as its products. Two members in different raffles of a
+ * group just have different products. A profile in raffles from two groups has a task in each.
+ *
+ * Which group a raffle is in is read from the backup, not worked out afresh: it stays where its
+ * entries are, a new one takes the first place free, and groups come together once all of theirs
+ * fit in one (packRaffles) -- as the groups of one raffle each from before do, "Target Raffle
+ * <TCIN>", and one set up by hand, "Target - Raffle". An entry kept keeps its browser, session
+ * and state, like a checkout task. A raffle deleted from the site comes off every task, and a
+ * group no raffle needs goes once empty. The main instance gets the entries of each member's
+ * first five profiles and a backup the rest, because the profiles it runs are those.
  *
  * A RAFFLE-ONLY login (DesiredInstance.raffleLogins: an email and a password, no profile) is
  * entered the same way, by an ACCOUNT-ONLY Draw task -- the login and no profile, which Shikari
- * learned on 2026-12-20 (hasTaskAccounts) -- after its member's profiles in the raffle's group.
+ * learned on 2026-12-20 (hasTaskAccounts) -- after its member's profiles in the group.
  * Its login is an account row like a profile's, kept from the clean-up. An account-only entry
- * the export answers for is one in a raffle's group, or a raffle-only login's the site knows,
+ * the export answers for is one in a raffle group, or a raffle-only login's the site knows,
  * anywhere; any other -- the operator's "TEST - Account Only Raffle", signing in with full
  * profiles' logins -- is left as it is. And a raffle-only login that has become a profile
  * hands its entry on: the profile takes the task over, kept where it has got to.
@@ -117,8 +123,10 @@ import type {
  * An entry's MODE follows where it has got to, since the backups are rebuilt daily while
  * raffles run: a new entry is made to "Enter drawing", and stays so until Shikari has started
  * it; one Shikari has run is switched to "Check drawing status" -- see drawMode. So the day a
- * raffle is new its group enters, and from the next export on it checks, with only the entries
- * added since still to enter. A WIN'S CHECKOUT is a Draw task too -- a winner's entry, moved
+ * raffle is new its entries enter, and from the next export on they check. That mode is the
+ * whole task's, so raffles still to enter never go on a task that has run: a profile has a
+ * second task in the group for them, until it has run too and the two are one again. A WIN'S
+ * CHECKOUT is a Draw task too -- a winner's entry, moved
  * into "Target Raffle Wins" and switched over by hand -- and is never the export's: it isn't
  * moved back, rewritten or taken out, and its profile gets no second entry beside it.
  *
@@ -334,8 +342,8 @@ type DrawShape = {
 };
 
 /**
- * What an entry does next: enter its drawing until Shikari has started it, and check how it
- * did from then on.
+ * What an entry does next: enter its drawings until Shikari has started it, and check how they
+ * did from then on -- every raffle on it alike, since a task has one mode for all of them.
  *
  * "Started" and not "entered", because a backup can't say whether an entry went in -- only
  * that Shikari ran the task (neverStarted). That is the line the operator asked for: the
@@ -347,6 +355,67 @@ type DrawShape = {
  * as long as it hasn't run.
  */
 const drawMode = (task: STask): DrawMode => (neverStarted(task) ? DRAW_ENTRY : DRAW_STATUS);
+
+/** A profile or raffle-only login of ours entered in raffles here, and what the backup has for it. */
+type RaffleEntrant = {
+  who: Entrant;
+  label: string;
+  /** The raffles the site has it entered in, by TCIN. */
+  raffles: Set<string>;
+  /** Its entries, oldest first: its own, then any it had as a raffle-only login. */
+  tasks: STask[];
+  /** Its wins' checkouts, and the raffles they hold. */
+  checkouts: STask[];
+  won: Set<string>;
+};
+
+/** Raffles that go in one task group together: the group they're in already, or none yet. */
+type RaffleLot = { skus: string[]; group: { id: number; name: string } | null };
+
+type ClaimedGroup = { id: number; name: string; created: boolean; renamedFrom: string | null };
+
+/**
+ * Splits the raffles into lots of up to RAFFLES_PER_TASK, a task group each -- as few as will do
+ * without splitting a group up.
+ *
+ * The backups are rebuilt daily while raffles come and go, so a raffle stays with the ones it's
+ * with: moving one away from a group would leave an entrant's task there holding entries for
+ * two, and only one of them can have it. Groups come together whole, each in the first one it
+ * fits in, which is how the single-raffle groups of before 2026-12-23 become one; and a raffle
+ * with no group yet takes the first free place, a new group being made once there are none. No
+ * two lots that come out would fit in one, so the next export finds nothing to move.
+ */
+function packRaffles(
+  skus: string[],
+  groups: { id: number; name: string }[],
+  homes: Map<string, number>,
+): RaffleLot[] {
+  const lots: RaffleLot[] = [];
+  const withRoom = (n: number) => lots.find((lot) => lot.skus.length + n <= RAFFLES_PER_TASK);
+  // More than a group's worth in one, which only a group filled by hand can have, is left over.
+  const over: string[] = [];
+  for (const group of groups) {
+    const here = skus.filter((sku) => homes.get(sku) === group.id);
+    if (here.length === 0) continue;
+    const together = here.slice(0, RAFFLES_PER_TASK);
+    over.push(...here.slice(RAFFLES_PER_TASK));
+    const lot = withRoom(together.length);
+    if (lot) lot.skus.push(...together);
+    else lots.push({ skus: together, group });
+  }
+  for (const sku of skus) {
+    if (homes.has(sku) && !over.includes(sku)) continue;
+    const lot = withRoom(1);
+    if (lot) lot.skus.push(sku);
+    else lots.push({ skus: [sku], group: null });
+  }
+  for (const lot of lots) lot.skus.sort((a, b) => skus.indexOf(a) - skus.indexOf(b));
+  return lots;
+}
+
+/** "alice - 1 (a second copy)", and "x@y.com (raffle only, a second copy)" for one with a note. */
+const withNote = (label: string, note: string) =>
+  label.endsWith(")") ? `${label.slice(0, -1)}, ${note})` : `${label} (${note})`;
 
 /**
  * A task group the tasks section builds checkout tasks and watchdogs in, and which picks run
@@ -2133,30 +2202,37 @@ class InstanceBuilder {
   }
 
   // -------------------------------------------------------------------------
-  // Raffles: a "Target Raffle <TCIN>" task group per raffle, a Draw task per entry
+  // Raffles: "Target Raffles <n>" task groups of up to ten raffles, a Draw task per entrant
   // -------------------------------------------------------------------------
 
   /**
-   * Every profile of ours entered in a raffle gets exactly ONE Draw task for it, in that
-   * raffle's group -- see the note at the top -- and so does every raffle-only login of this
-   * instance's: an account-only one, after its member's profiles.
+   * Every profile of ours entered in raffles gets ONE Draw task per raffle group, holding the
+   * raffles of that group it's entered in -- see the note at the top -- and so does every
+   * raffle-only login of this instance's: an account-only one, after its member's profiles.
+   *
+   * Or TWO, while some of them are still to enter: a task has one mode for all its products, so
+   * the raffles Shikari has run for it stay together on a task checking their status, and the
+   * ones it hasn't go on another, entering. Which is which the backup says by the task alone:
+   * every raffle on a task Shikari has started counts as entered (neverStarted), as it did when
+   * a task held one. So a raffle listed later is entered without sending the others in again,
+   * and the export after it has run folds the two back into one.
    *
    * The entries the export answers for are the Target Draw ENTRIES of profiles it answers for
-   * (match.managed), in a raffle group or entering a raffle the site lists; and the ACCOUNT-ONLY
-   * entries in a raffle group -- the groups are the export's, so a login entered there before
-   * and not now is the export's to take out -- but a profile's login it keeps its hands off, and
-   * anywhere else a raffle-only login's the site knows (DesiredInstance.knownLogins), entering a
-   * raffle it lists. Of an entrant's entries in one raffle, the one already in the raffle's
-   * group stays, and failing that the oldest is moved in; any other is a second copy, and goes.
-   * A profile with none of its own takes over the account-only entry of the raffle-only login
-   * it was, kept where it has got to. An entry of ours that no raffle here needs -- not entered
-   * any more, the raffle deleted from the site, the profile gone, the login switched off or on
-   * the other bot -- goes too. Anyone else's Draw task stays exactly where it is, and keeps its
-   * group.
+   * (match.managed), in a raffle group or holding nothing but raffles the site lists; and the
+   * ACCOUNT-ONLY entries in a raffle group -- the groups are the export's, so a login entered
+   * there before and not now is the export's to take out -- but a profile's login it keeps its
+   * hands off, and anywhere else a raffle-only login's the site knows
+   * (DesiredInstance.knownLogins), under the same rule. Of an entrant's tasks holding a raffle,
+   * one in the raffle's group stays, and failing that the oldest is moved in; the others'
+   * raffles are folded into it, and they go. A profile with none of its own takes over the
+   * account-only entry of the raffle-only login it was, kept where it has got to. An entry of
+   * ours that no raffle here needs -- not entered any more, the raffle deleted from the site,
+   * the profile gone, the login switched off or on the other bot -- goes too. Anyone else's Draw
+   * task stays exactly where it is, and keeps its group.
    *
    * So does a WIN'S CHECKOUT, anybody's: a Draw task that isn't an entry (isDrawEntry), or
    * that sits in "Target Raffle Wins" whatever it says it does. Its entrant is still entered
-   * as far as the site knows, so the raffle's line names it (`won`) and it gets no entry made
+   * as far as the site knows, so the group's line names it (`won`) and it gets no entry made
    * beside the checkout -- which would enter a drawing it has already won.
    */
   private syncRaffles(match: ProfileMatch) {
@@ -2169,11 +2245,17 @@ class InstanceBuilder {
     }
     const skusOf = (taskId: number) => (productsOf.get(taskId) ?? []).map((p) => p.sku);
     const wins = findGroup(this.s.taskGroups, WINS_GROUP)?.id ?? null;
-    const raffleGroups = this.s.taskGroups.filter(
-      (g) => isRaffleGroupName(g.name) && g.id !== wins,
-    );
+    // The export's own first, by number, then the rest as Shikari lists them: raffles come
+    // together in the first of them with room (packRaffles).
+    const raffleGroups = this.s.taskGroups
+      .filter((g) => isRaffleGroupName(g.name) && g.id !== wins)
+      .sort(
+        (a, b) =>
+          (raffleGroupNumber(a.name) ?? Infinity) - (raffleGroupNumber(b.name) ?? Infinity) || 0,
+      );
     const inRaffleGroup = new Set(raffleGroups.map((g) => g.id));
-    const listed = new Set(this.desired.raffles.map((r) => r.sku));
+    const raffleName = new Map(this.desired.raffles.map((r) => [r.sku, r.name]));
+    const listed = (sku: string) => raffleName.has(sku);
 
     const draws = this.s.tasks.filter((t) => isDraw(t) && t.websiteId === website);
     const isEntry = (t: STask) =>
@@ -2189,12 +2271,14 @@ class InstanceBuilder {
     this.loginDrawEntries = entries.filter((t) => t.accountId !== null);
     /** The Draw tasks that aren't entries: wins' checkouts. Read, to know who won; never written. */
     const checkouts = draws.filter((t) => !isEntry(t));
+    // Outside the raffle groups, an entry made by hand: ours when the site lists every raffle on
+    // it. One holding any other is the operator's, entering something the site knows nothing of.
+    const allListed = (t: STask) => skusOf(t.id).length > 0 && skusOf(t.id).every(listed);
     const ours = entries.filter(
       (t) =>
         t.profileId !== null &&
         match.managed.has(t.profileId) &&
-        ((t.groupId !== null && inRaffleGroup.has(t.groupId)) ||
-          skusOf(t.id).some((sku) => listed.has(sku))),
+        ((t.groupId !== null && inRaffleGroup.has(t.groupId)) || allListed(t)),
     );
 
     // Account-only entries, by the address they sign in with.
@@ -2217,88 +2301,116 @@ class InstanceBuilder {
       if (t.groupId !== null && inRaffleGroup.has(t.groupId)) {
         return raffleOnly || !keptProfiles.has(email);
       }
-      return raffleOnly && skusOf(t.id).some((sku) => listed.has(sku));
+      return raffleOnly && allListed(t);
     });
 
-    // The TCIN a raffle group is for: the one most of its entries -- anyone's -- enter.
-    const groupSku = new Map(
-      raffleGroups.map((g) => [
-        g.id,
-        mostCommon(entries.filter((t) => t.groupId === g.id).flatMap((t) => skusOf(t.id))),
-      ]),
-    );
-
-    // Each raffle's entrants of ours, in the order the group lists them: each member's profiles
-    // and then their raffle-only logins, members as their profiles put them (byMember) and the
-    // ones with logins alone after. A raffle with none here gets no group.
+    // Our entrants, in the order a group lists them: each member's profiles and then their
+    // raffle-only logins, members as their profiles put them (byMember) and the ones with
+    // logins alone after.
     type Entry = { profile: DesiredProfile } | { login: DesiredRaffleLogin };
     const byOwner = new Map<string, Entry[]>();
     for (const d of this.byMember) push(byOwner, d.ownerId, { profile: d });
     for (const l of this.raffleLogins) push(byOwner, l.ownerId, { login: l });
-    const entrants = new Map<string, Entry[]>();
-    for (const list of byOwner.values()) {
-      for (const entry of list) {
-        const skus = "profile" in entry ? entry.profile.raffles : entry.login.raffles;
-        for (const sku of new Set(skus)) if (listed.has(sku)) push(entrants, sku, entry);
+    const entrants: RaffleEntrant[] = [];
+    const missingLogins: string[] = [];
+    for (const entry of [...byOwner.values()].flat()) {
+      const of = "login" in entry ? entry.login : entry.profile;
+      const raffles = new Set(of.raffles.filter(listed));
+      if (raffles.size === 0) continue;
+      const asLogin = loginOurs.filter((t) => emailOf(t) === lower(of.email));
+      if ("login" in entry) {
+        const { login } = entry;
+        const why = this.unenterable(login);
+        if (why !== null) {
+          missingLogins.push(`${login.email} (${why})`);
+          continue;
+        }
+        const won = checkouts.filter((t) => emailOf(t) === lower(login.email));
+        entrants.push({
+          who: {
+            profileId: null,
+            accountId: this.raffleAccountByKey.get(login.key) as number,
+            mailbox: login.mailbox,
+          },
+          label: loginName(login.email),
+          raffles,
+          tasks: asLogin,
+          checkouts: won,
+          won: new Set(won.flatMap((t) => skusOf(t.id))),
+        });
+        continue;
       }
+      const d = entry.profile;
+      const profileId = this.profileIdByKey.get(d.key);
+      if (profileId === undefined) {
+        const into = [...raffles].map((sku) => raffleName.get(sku));
+        report.missingProfile.push(`${d.name} (${into.join(", ")})`);
+        continue;
+      }
+      const won = checkouts.filter((t) => t.profileId === profileId);
+      entrants.push({
+        who: { profileId, accountId: null, mailbox: d.mailbox },
+        label: d.name,
+        raffles,
+        // Its own, then any it had as a raffle-only login, before it became this profile: the
+        // same account, so the same entries.
+        tasks: [...ours.filter((t) => t.profileId === profileId), ...asLogin],
+        checkouts: won,
+        won: new Set(won.flatMap((t) => skusOf(t.id))),
+      });
+    }
+    const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+    report.missingLogin.push(...missingLogins.sort(collator.compare));
+
+    // The raffles there is something to build for. One whose every entrant here has won, and
+    // holds no entry, has none: a group made for it would only ever be empty.
+    const holds = (t: STask, sku: string) => skusOf(t.id).includes(sku);
+    const enters = (e: RaffleEntrant, sku: string) =>
+      e.raffles.has(sku) && (e.tasks.some((t) => holds(t, sku)) || !e.won.has(sku));
+    const building = this.desired.raffles
+      .map((r) => r.sku)
+      .filter((sku) => entrants.some((e) => enters(e, sku)));
+
+    // Where each is now: the raffle group most of its entries -- anyone's -- are in.
+    const homes = new Map<string, number>();
+    for (const sku of building) {
+      const held = entries.filter((t) => t.groupId !== null && holds(t, sku));
+      const count = (id: number) => held.filter((t) => t.groupId === id).length;
+      const most = raffleGroups.reduce<number | null>(
+        (best, g) => (count(g.id) > (best === null ? 0 : count(best)) ? g.id : best),
+        null,
+      );
+      if (most !== null) homes.set(sku, most);
     }
 
-    const handled = new Set<number>();
+    const used = new Set<number>();
     const claimed = new Map<number, RaffleGroupReport>();
-    /** Wins' checkouts a raffle's line has named: not said again among "others' tasks". */
+    const lineOf = new Map<string, RaffleGroupReport>();
+    /** Wins' checkouts a group's line has named: not said again among "others' tasks". */
     const wonTasks = new Set<number>();
-    /** Raffle-only logins entered here that can't be, by email, with why. */
-    const missingLogins = new Map<string, string>();
-    for (const raffle of this.desired.raffles) {
-      const here = (entrants.get(raffle.sku) ?? []).filter((entry) => {
-        if ("login" in entry) {
-          const why = this.unenterable(entry.login);
-          if (why !== null) missingLogins.set(entry.login.email, why);
-          return why === null;
-        }
-        if (this.profileIdByKey.has(entry.profile.key)) return true;
-        report.missingProfile.push(`${entry.profile.name} (${raffle.name})`);
-        return false;
-      });
-      if (here.length === 0) continue;
-
-      // A profile's entries in this raffle, wherever they are, and its win's checkout.
-      const entriesOf = (profileId: number) =>
-        ours.filter(
-          (t) =>
-            t.profileId === profileId && !handled.has(t.id) && skusOf(t.id).includes(raffle.sku),
-        );
-      const checkoutsOf = (profileId: number) =>
-        checkouts.filter((t) => t.profileId === profileId && skusOf(t.id).includes(raffle.sku));
-      // A login's: the account-only ones signing in with its address.
-      const loginEntriesOf = (email: string) =>
-        loginOurs.filter(
-          (t) => emailOf(t) === email && !handled.has(t.id) && skusOf(t.id).includes(raffle.sku),
-        );
-      const loginCheckoutsOf = (email: string) =>
-        checkouts.filter((t) => emailOf(t) === email && skusOf(t.id).includes(raffle.sku));
-      // Every entrant here has won and holds no entry: nothing to build, so no group either --
-      // one made for it would only ever be empty.
-      const building = here.some((entry) => {
-        if ("login" in entry) {
-          const email = lower(entry.login.email);
-          return loginEntriesOf(email).length > 0 || loginCheckoutsOf(email).length === 0;
-        }
-        const profileId = this.profileIdByKey.get(entry.profile.key) as number;
-        return entriesOf(profileId).length > 0 || checkoutsOf(profileId).length === 0;
-      });
-      if (!building) continue;
-
-      const group = this.claimRaffleGroup(raffle.sku, raffleGroups, groupSku, claimed);
+    /** An entrant as a group's line names it: with the raffles meant, where the group has more. */
+    const named = (line: RaffleGroupReport, label: string, skus: string[]) => {
+      if (line.raffles.length < 2 || skus.length === 0) return label;
+      const what =
+        skus.length === 1 ? (raffleName.get(skus[0]) ?? skus[0]) : `${skus.length} raffles`;
+      return withNote(label, what);
+    };
+    const plans = this.nameRaffleGroups(packRaffles(building, raffleGroups, homes), raffleGroups);
+    for (const { group, skus } of plans) {
       const line: RaffleGroupReport = {
-        sku: raffle.sku,
-        product: raffle.name,
         name: group.name,
         created: group.created,
         renamedFrom: group.renamedFrom,
+        raffles: skus.map((sku) => ({
+          sku,
+          name: raffleName.get(sku) as string,
+          entering: 0,
+          checking: 0,
+        })),
         added: [],
         removed: [],
         changed: [],
+        merged: 0,
         unchanged: 0,
         entering: 0,
         checking: 0,
@@ -2307,116 +2419,111 @@ class InstanceBuilder {
         untouched: [],
       };
       claimed.set(group.id, line);
+      for (const sku of skus) lineOf.set(sku, line);
       report.groups.push(line);
       const order: number[] = [];
       this.raffleGroups.push({ id: group.id, order });
 
-      /**
-       * One entrant's entry here, from what it has: its entries in this raffle (`spare`) -- the
-       * one in the group stays, failing that the oldest; the rest are second copies -- and its
-       * win's checkout.
-       */
-      const enter = (
-        who: Entrant,
-        label: string,
-        spare: STask[],
-        won: STask[],
-        takenOver: Set<number>,
-        secondCopy = `${label} (a second copy)`,
-      ) => {
-        const inGroup = spare.findIndex((t) => t.groupId === group.id);
-        const task = inGroup < 0 ? spare.shift() : spare.splice(inGroup, 1)[0];
-        for (const copy of spare) {
-          this.deleteTask(copy.id);
-          handled.add(copy.id);
-          line.removed.push(secondCopy);
-        }
+      for (const e of entrants) {
+        const won = skus.filter((sku) => e.raffles.has(sku) && e.won.has(sku));
         if (won.length > 0) {
-          line.won.push(label);
-          for (const checkout of won) wonTasks.add(checkout.id);
+          line.won.push(named(line, e.label, won));
+          for (const t of e.checkouts) if (won.some((sku) => holds(t, sku))) wonTasks.add(t.id);
         }
-        if (!task) {
-          // Its entry became the checkout: there is nothing left to enter.
-          if (won.length > 0) return;
-          const id = this.createDrawTask(group.id, who, raffle.sku);
-          handled.add(id);
-          order.push(id);
-          line.added.push(label);
-          line.entering += 1;
-          return;
-        }
-        handled.add(task.id);
-        order.push(task.id);
-        const kept = this.syncDrawTask(task, who, raffle.sku, group.id);
-        if (takenOver.has(task.id)) kept.what.unshift("was its raffle-only login's entry");
-        if (kept.mode === DRAW_ENTRY) line.entering += 1;
-        else line.checking += 1;
-        if (kept.switched) line.switched += 1;
-        if (kept.what.length > 0) line.changed.push({ profile: label, what: kept.what });
-        else if (!kept.switched) line.unchanged += 1;
-      };
-
-      for (const entry of here) {
-        if ("login" in entry) {
-          const login = entry.login;
-          const email = lower(login.email);
-          enter(
-            {
-              profileId: null,
-              accountId: this.raffleAccountByKey.get(login.key) as number,
-              mailbox: login.mailbox,
-            },
-            loginName(login.email),
-            loginEntriesOf(email),
-            loginCheckoutsOf(email),
-            new Set(),
-            loginName(login.email, "a second copy"),
-          );
-          continue;
-        }
-        const d = entry.profile;
-        const profileId = this.profileIdByKey.get(d.key) as number;
-        const spare = entriesOf(profileId);
-        // The entry it had as a raffle-only login, before it became this profile: taken over
-        // when it has none of its own -- the same account, so the same entry -- and a second
-        // copy when it has. Shikari's CHECK allows a profile or an account, never both, so the
-        // one is swapped for the other in one statement.
-        const before = loginEntriesOf(lower(d.email));
-        const takenOver = new Set<number>();
-        if (spare.length === 0 && before.length > 0) {
-          const inGroup = before.findIndex((t) => t.groupId === group.id);
-          const task = inGroup < 0 ? before.shift()! : before.splice(inGroup, 1)[0];
-          this.db.run("UPDATE task SET profile_id = ?, account_id = NULL WHERE id = ?", [
-            profileId,
-            task.id,
-          ]);
-          task.profileId = profileId;
-          task.accountId = null;
-          spare.push(task);
-          takenOver.add(task.id);
-        }
-        // Any other is a second copy of the profile's own: never kept in its place, since it
-        // still signs in as a login alone.
-        for (const copy of before) {
-          this.deleteTask(copy.id);
-          handled.add(copy.id);
-          line.removed.push(`${d.name} (a second copy)`);
-        }
-        enter(
-          { profileId, accountId: null, mailbox: d.mailbox },
-          d.name,
-          spare,
-          checkoutsOf(profileId),
-          takenOver,
+        const needed = skus.filter((sku) => enters(e, sku));
+        const entered = needed.filter((sku) =>
+          e.tasks.some((t) => !neverStarted(t) && holds(t, sku)),
         );
+        const toEnter = needed.filter((sku) => !entered.includes(sku));
+        for (const [mode, wanted] of [
+          [DRAW_STATUS, entered],
+          [DRAW_ENTRY, toEnter],
+        ] as const) {
+          if (wanted.length === 0) continue;
+          for (const raffle of line.raffles) {
+            if (!wanted.includes(raffle.sku)) continue;
+            raffle[mode === DRAW_ENTRY ? "entering" : "checking"] += 1;
+          }
+          line[mode === DRAW_ENTRY ? "entering" : "checking"] += 1;
+
+          // Of its tasks at that point holding any of them: its own before one it had as a
+          // login, one in the group before the rest, and then the oldest.
+          const own = (t: STask) => t.accountId === e.who.accountId || e.who.accountId !== null;
+          const [task] = e.tasks
+            .filter((t) => !used.has(t.id) && drawMode(t) === mode)
+            .filter((t) => wanted.some((sku) => holds(t, sku)))
+            .sort(
+              (a, b) =>
+                Number(own(b)) - Number(own(a)) ||
+                Number(b.groupId === group.id) - Number(a.groupId === group.id) ||
+                a.id - b.id,
+            );
+          if (!task) {
+            // Raffles already entered, whose task is in another group: only ever one made by
+            // hand, holding raffles from two (packRaffles keeps an export's together). Its state
+            // goes with them, so they're checked here and not entered twice.
+            const from = e.tasks.find(
+              (t) => drawMode(t) === mode && wanted.some((sku) => holds(t, sku)),
+            );
+            const id = this.createDrawTask(group.id, e.who, wanted, mode, from?.state ?? "{}");
+            order.push(id);
+            line.added.push(named(line, e.label, wanted));
+            continue;
+          }
+          used.add(task.id);
+          order.push(task.id);
+          const what: string[] = [];
+          if (!own(task)) {
+            // Shikari's CHECK allows a profile or an account, never both, so the one is swapped
+            // for the other in one statement.
+            this.db.run("UPDATE task SET profile_id = ?, account_id = NULL WHERE id = ?", [
+              e.who.profileId,
+              task.id,
+            ]);
+            task.profileId = e.who.profileId;
+            task.accountId = null;
+            what.push("was its raffle-only login's entry");
+          }
+          const kept = this.syncDrawTask(task, e.who, wanted, group.id, mode);
+          what.push(...kept.what);
+          // Raffles it has joined and left. One that only came from another of its tasks, or
+          // went to one, isn't news about the profile: it was entered in it before and still is.
+          const list = (some: string[]) => some.map((sku) => raffleName.get(sku) ?? sku).join(", ");
+          const joined = kept.added.filter((sku) => !e.tasks.some((t) => holds(t, sku)));
+          const left = kept.removed.filter((sku) => !building.includes(sku) || !enters(e, sku));
+          if (joined.length > 0) what.push(`added ${list(joined)}`);
+          if (left.length > 0) what.push(`removed ${list(left)}`);
+          const from = this.s.taskGroups.find((g) => g.id === task.groupId);
+          if (task.groupId !== group.id && !inRaffleGroup.has(task.groupId ?? -1)) {
+            what.push(from ? `moved in from "${from.name}"` : "moved in");
+          }
+          if (kept.switched) line.switched += 1;
+          if (what.length > 0) line.changed.push({ profile: e.label, what });
+          else if (!kept.touched) line.unchanged += 1;
+        }
       }
     }
-    const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-    report.missingLogin.push(
-      ...[...missingLogins]
-        .sort(([a], [b]) => collator.compare(a, b))
-        .map(([email, why]) => `${email} (${why})`),
-    );
+
+    // An entrant's other tasks holding a raffle it's entered in: their raffles are on the ones
+    // kept above, so they go. One that brought a raffle those didn't have was folded in; one
+    // that brought none was a second copy. Never read as a loss: it is entered as it was.
+    const gone = new Set<number>();
+    for (const e of entrants) {
+      const covered = new Set(e.tasks.filter((t) => used.has(t.id)).flatMap((t) => skusOf(t.id)));
+      for (const task of e.tasks) {
+        const still = skusOf(task.id).filter((sku) => building.includes(sku) && enters(e, sku));
+        if (used.has(task.id) || still.length === 0) continue;
+        this.deleteTask(task.id);
+        gone.add(task.id);
+        const line = lineOf.get(still[0]) as RaffleGroupReport;
+        if (still.every((sku) => covered.has(sku))) {
+          line.removed.push(withNote(e.label, "a second copy"));
+        } else {
+          line.merged += 1;
+          for (const sku of still) covered.add(sku);
+        }
+      }
+    }
 
     // What's left of ours enters a raffle nobody here needs: it comes off, under the group it
     // was in. A profile deleted above has already taken its tasks with it, and is listed all
@@ -2435,17 +2542,14 @@ class InstanceBuilder {
       if (known.instance !== undefined) return loginName(email, `on Shikari ${known.instance}`);
       return loginName(email, known.why === null ? "not entered in this raffle" : AWAY[known.why]);
     };
-    const lost = new Map<number, number>();
     const strays = new Map<string, number>();
     for (const task of [...ours, ...loginOurs]) {
-      if (handled.has(task.id)) continue;
+      if (used.has(task.id) || gone.has(task.id)) continue;
       this.deleteTask(task.id);
       const line = task.groupId === null ? undefined : claimed.get(task.groupId);
       if (line) {
-        line.removed.push(leftBehind(task));
-      } else if (task.groupId !== null && inRaffleGroup.has(task.groupId)) {
-        lost.set(task.groupId, (lost.get(task.groupId) ?? 0) + 1);
-      } else {
+        line.removed.push(named(line, leftBehind(task), skusOf(task.id)));
+      } else if (task.groupId === null || !inRaffleGroup.has(task.groupId)) {
         // An entry in a raffle the site lists, made by hand outside the raffle groups.
         const where = this.s.taskGroups.find((g) => g.id === task.groupId)?.name ?? "no group";
         strays.set(where, (strays.get(where) ?? 0) + 1);
@@ -2457,14 +2561,13 @@ class InstanceBuilder {
       );
     }
 
-    // Anyone else's tasks in a raffle's group stay as they are, and are said to -- the ones
+    // Anyone else's tasks in a raffle group stay as they are, and are said to -- the ones
     // still there: a checkout task in one is the tasks section's, and may have moved out. A
     // win's checkout left in its raffle's group has been named already, under who won.
     const oursIds = new Set([...ours, ...loginOurs].map((t) => t.id));
     for (const task of this.s.tasks) {
       const line = task.groupId === null ? undefined : claimed.get(task.groupId);
-      if (!line || handled.has(task.id) || oursIds.has(task.id)) continue;
-      if (wonTasks.has(task.id)) continue;
+      if (!line || oursIds.has(task.id) || wonTasks.has(task.id)) continue;
       if (
         !this.db.get("SELECT 1 FROM task WHERE id = ? AND task_group_id = ?", [
           task.id,
@@ -2482,28 +2585,29 @@ class InstanceBuilder {
       );
     }
 
-    // A raffle group that no raffle here needs goes once nothing is left in it -- never one
-    // that held no entries to begin with, which somebody made on purpose or keeps for
-    // something else, and never one still holding anyone else's tasks.
-    const home = new Map([...claimed.values()].map((line) => [line.sku, line.name]));
+    // A raffle group that no raffle here needs, or whose raffles now run from another, goes once
+    // nothing is left in it -- never one that held no entries to begin with, which somebody made
+    // on purpose or keeps for something else, and never one still holding anyone else's tasks.
     for (const group of raffleGroups) {
       if (claimed.has(group.id)) continue;
-      const had = entries.filter((t) => t.groupId === group.id).length;
-      if (had === 0) continue;
+      const had = entries.filter((t) => t.groupId === group.id);
+      if (had.length === 0) continue;
+      const skus = [...new Set(had.flatMap((t) => skusOf(t.id)))];
+      const now = [...new Set(skus.flatMap((sku) => lineOf.get(sku)?.name ?? []))];
+      const one = skus.length === 1;
+      const why =
+        skus.length === 0
+          ? "no raffle on the site"
+          : now.length > 0
+            ? `its ${one ? "raffle's" : "raffles'"} entries are in ${now.map((n) => `"${n}"`).join(" and ")}`
+            : !skus.some(listed)
+              ? `its ${one ? "raffle isn't" : "raffles aren't"} on the site`
+              : "nobody on this instance is entered";
       const left = Number(
         this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM task WHERE task_group_id = ?", [
           group.id,
         ])?.n,
       );
-      const sku = groupSku.get(group.id) ?? null;
-      const why =
-        sku === null
-          ? "no raffle on the site"
-          : !listed.has(sku)
-            ? "its raffle isn't on the site"
-            : home.has(sku)
-              ? `its raffle's entries are in "${home.get(sku)}"`
-              : "nobody on this instance is entered";
       if (left > 0) {
         this.report.warnings.push(
           `"${group.name}" holds ${left} task${left === 1 ? "" : "s"} the export leaves alone, so it was kept, though ${why}.`,
@@ -2511,40 +2615,52 @@ class InstanceBuilder {
         continue;
       }
       this.db.run("DELETE FROM task_group WHERE id = ?", [group.id]);
-      report.removed.push({ name: group.name, why, tasks: lost.get(group.id) ?? had });
+      report.removed.push({ name: group.name, why, tasks: had.length });
     }
   }
 
   /**
-   * The task group a raffle's entries go in: the one already named for it, failing that the
-   * raffle group whose entries are for its TCIN -- renamed -- and failing both a new one.
+   * The task group each of packRaffles's lots goes in, by name: the one it's in already, kept
+   * under its number -- "Target Raffles 2" stays 2 after 1 has gone -- or given the lowest one
+   * free if it's from before the groups held several raffles; and a new one for the rest.
    */
-  private claimRaffleGroup(
-    sku: string,
+  private nameRaffleGroups(
+    lots: RaffleLot[],
     raffleGroups: { id: number; name: string }[],
-    groupSku: Map<number, string | null>,
-    claimed: Map<number, RaffleGroupReport>,
-  ): { id: number; name: string; created: boolean; renamedFrom: string | null } {
-    const name = raffleGroupName(sku);
-    const free = raffleGroups.filter((g) => !claimed.has(g.id));
-    const found =
-      free.find((g) => groupKey(g.name) === groupKey(name)) ??
-      free.find((g) => groupSku.get(g.id) === sku);
-    if (!found) {
-      return {
-        id: this.ensureGroup("task_group", name, RAFFLE_COLOR),
+  ): { skus: string[]; group: ClaimedGroup }[] {
+    const claimed = new Set(lots.flatMap((lot) => (lot.group ? [lot.group.id] : [])));
+    // Numbers in use: by a group staying. One of ours that isn't -- its raffles gone to another,
+    // or empty -- is what a new lot takes over, under the name it has.
+    const taken = new Set<number | null>(
+      raffleGroups.filter((g) => claimed.has(g.id)).map((g) => raffleGroupNumber(g.name)),
+    );
+    const next = (free: (n: number) => boolean) => {
+      let n = 1;
+      while (!free(n)) n += 1;
+      taken.add(n);
+      return n;
+    };
+    const existing = (n: number) => findGroup(raffleGroups, raffleGroupName(n));
+    return lots.map(({ skus, group }) => {
+      if (!group) {
+        const n = next((i) => !taken.has(i));
+        const created = !existing(n);
+        const id = this.ensureGroup("task_group", raffleGroupName(n), RAFFLE_COLOR);
+        return { skus, group: { id, name: raffleGroupName(n), created, renamedFrom: null } };
+      }
+      const n =
+        raffleGroupNumber(group.name) ?? next((i) => !taken.has(i) && existing(i) === undefined);
+      const name = raffleGroupName(n);
+      if (group.name === name) {
+        return { skus, group: { id: group.id, name, created: false, renamedFrom: null } };
+      }
+      this.db.run("UPDATE task_group SET name = ?, updated_at = ? WHERE id = ?", [
         name,
-        created: true,
-        renamedFrom: null,
-      };
-    }
-    if (found.name === name) return { id: found.id, name, created: false, renamedFrom: null };
-    this.db.run("UPDATE task_group SET name = ?, updated_at = ? WHERE id = ?", [
-      name,
-      this.now,
-      found.id,
-    ]);
-    return { id: found.id, name, created: false, renamedFrom: found.name };
+        this.now,
+        group.id,
+      ]);
+      return { skus, group: { id: group.id, name, created: false, renamedFrom: group.name } };
+    });
   }
 
   /**
@@ -2616,11 +2732,19 @@ class InstanceBuilder {
   private loginDrawEntries: STask[] = [];
 
   /**
-   * A new entry for a profile or a raffle-only login: its own browser, its mailbox, the
-   * raffle's TCIN -- and set to enter the drawing, whatever the entries around it are doing. A
-   * login's signs in with its account row and has no profile.
+   * A new entry for a profile or a raffle-only login: its own browser, its mailbox, a product
+   * row per raffle -- as Shikari lays out its own, no qty and no limits on any -- and set to
+   * enter the drawings, whatever the entries around it are doing. A login's signs in with its
+   * account row and has no profile. (`mode` and `state` are only ever anything else for raffles
+   * already entered from a task that can't hold them all: see syncRaffles.)
    */
-  private createDrawTask(groupId: number, who: Entrant, sku: string) {
+  private createDrawTask(
+    groupId: number,
+    who: Entrant,
+    skus: string[],
+    mode: DrawMode,
+    state: string,
+  ) {
     const shape =
       who.accountId === null
         ? (this.drawShape ??= this.drawTemplate())
@@ -2637,7 +2761,7 @@ class InstanceBuilder {
       groupId,
       type: shape.type,
       flowKey: shape.flowKey,
-      targetKind: DRAW_ENTRY,
+      targetKind: mode,
       profileId: who.profileId,
       accountId: who.accountId,
       browserId: this.createBrowser(shape.proxyGroupId, this.fingerprintFor("draw")),
@@ -2646,31 +2770,33 @@ class InstanceBuilder {
       imapId: who.mailbox ? (this.imapIdByMailbox.get(lower(who.mailbox.username)) ?? null) : null,
       genericData: "ios_device_data" in generic ? pyJson(generic) : shape.genericData,
       options: shape.options,
-      state: "{}",
+      state,
     });
-    this.syncProducts(id, [sku], () => null, DRAW_ENTRY);
+    this.syncProducts(id, skus, () => null, mode);
     return id;
   }
 
   /**
-   * Brings a kept entry in line, where it stands: the raffle's TCIN as its one product, in the
-   * raffle's group, reading its entrant's mailbox -- and a login's signing in with its account
-   * row -- its browser in the checkout proxy group, and in the mode it has got to (drawMode), on
-   * the task and on its product row alike.
+   * Brings a kept entry in line, where it stands: the raffles in `skus` as its products and no
+   * others, in their group, reading its entrant's mailbox -- and a login's signing in with its
+   * account row -- its browser in the checkout proxy group, and in `mode`, the one it has got to
+   * (drawMode), on the task and on every product row alike.
    *
-   * Answers that mode; what else changed, in words; and whether this export SWITCHED it to
-   * checking its status. That one is kept apart from the words because it isn't news about
-   * any one entry: the day after a raffle is new it is every entry in the group.
+   * Answers what else changed about it, in words; the products it gained and lost; whether this
+   * export SWITCHED it to checking its status; and whether it was touched at all. The switch is
+   * kept apart from the words because it isn't news about any one entry: the day after a raffle
+   * is new it is every entry in the group. So are the products and the group, which move
+   * whenever raffles are brought together.
    */
   private syncDrawTask(
     task: STask,
     who: Entrant,
-    sku: string,
+    skus: string[],
     groupId: number,
-  ): { mode: DrawMode; switched: boolean; what: string[] } {
+    mode: DrawMode,
+  ): { what: string[]; added: string[]; removed: string[]; switched: boolean; touched: boolean } {
     const what: string[] = [];
-    const mode = drawMode(task);
-    // Its mode first, on the row it has, so the row is kept rather than swapped for a new one.
+    // Its mode first, on the rows it has, so they are kept rather than swapped for new ones.
     const rows = this.db.run(
       "UPDATE target_product SET target_method = ?, updated_at = ? WHERE task_id = ? AND target_method IS NOT ?",
       [mode, this.now, task.id, mode],
@@ -2680,9 +2806,9 @@ class InstanceBuilder {
     const moved = kind || rows > 0;
     const switched = moved && mode === DRAW_STATUS;
     if (moved && mode === DRAW_ENTRY) what.push("set to enter: not run yet");
-    const products = this.syncProducts(task.id, [sku], () => null, mode);
-    if (products.added.length > 0 || products.removed.length > 0) what.push("product");
-    if (task.groupId !== groupId) {
+    const { added, removed } = this.syncProducts(task.id, skus, () => null, mode);
+    const regrouped = task.groupId !== groupId;
+    if (regrouped) {
       // In at the bottom, as a new task would be; orderGroupTasks finds it its place.
       if (this.s.taskOrder) {
         this.db.run("UPDATE task SET task_group_id = ?, order_index = ? WHERE id = ?", [
@@ -2693,8 +2819,6 @@ class InstanceBuilder {
       } else {
         this.db.run("UPDATE task SET task_group_id = ? WHERE id = ?", [groupId, task.id]);
       }
-      const from = this.s.taskGroups.find((g) => g.id === task.groupId)?.name;
-      what.push(from ? `moved in from "${from}"` : "moved in");
     }
     const imapId = who.mailbox ? this.imapIdByMailbox.get(lower(who.mailbox.username)) : undefined;
     if (imapId !== undefined && imapId !== task.imapId) {
@@ -2708,9 +2832,9 @@ class InstanceBuilder {
     }
     if (this.moveBrowser(task.browserId, this.options.tasks.checkoutProxyGroupId))
       what.push("proxy group");
-    if (what.length > 0 || switched)
-      this.db.run("UPDATE task SET updated_at = ? WHERE id = ?", [this.now, task.id]);
-    return { mode, switched, what };
+    const touched = moved || regrouped || added.length > 0 || removed.length > 0 || what.length > 0;
+    if (touched) this.db.run("UPDATE task SET updated_at = ? WHERE id = ?", [this.now, task.id]);
+    return { what, added, removed, switched, touched };
   }
 
   // -------------------------------------------------------------------------

@@ -33,11 +33,14 @@
  *
  *   And raffles: the entries a backup already has (its Target Draw tasks) are read back as
  *   raffles the site lists, each profile entered in what it enters. The round trip must keep
- *   every entry -- same task, browser and state -- in a group named for its raffle; the drop
- *   enters more profiles, takes one out, and lists a second raffle; and every file must hold
- *   exactly one entry per profile per raffle, in member order, in the raffle's own group,
- *   set to enter the drawing until Shikari has started it and to check its status from then
- *   on, the task and its product row alike. An entry that WON is the operator's from there:
+ *   every profile entered in the same raffles, the ones Shikari has run still run, on tasks the
+ *   backup had -- same browser and state; the drop enters more profiles, takes one out, and
+ *   lists eleven more raffles, which is more than one group holds; and every file must hold
+ *   exactly one entry per profile per raffle, in member order, in "Target Raffles <n>" groups
+ *   of up to ten raffles and no more of them than that takes, a profile's on one task per group
+ *   -- two while some are still to enter -- set to enter until Shikari has started it and to
+ *   check its status from then on, the task and its product rows alike. An entry that WON is
+ *   the operator's from there:
  *   its checkout (and anything in "Target Raffle Wins") must come out of every pass exactly as
  *   it went in, with no second entry made for a profile the site still holds as entered.
  *
@@ -45,9 +48,10 @@
  *      stay as it is -- nothing more to remove, nothing activated or deactivated -- and the
  *      drop's wipes, which nobody has run, must be kept as they are.
  *
- *   4. THE WIPES RUN. The same again, after marking the drop's wipes as Shikari marks a task it
- *      has had: they must all go, and only a profile whose change is still unconfirmed gets
- *      a new one.
+ *   4. THE WIPES AND RAFFLES RUN. The same again, after marking the drop's wipes and raffle
+ *      tasks as Shikari marks a task it has had: the wipes must all go, and only a profile whose
+ *      change is still unconfirmed gets a new one; and each profile's raffles must come together
+ *      on one checking task per group, with none lost and none set to enter.
  *
  * This file reads members' cards and passwords. It NEVER prints them: every line of output
  * is a count, a table name or a profile name. Keep it that way.
@@ -60,6 +64,7 @@ import { diffTables, forbiddenChanges, tableHashes, type TableDiff } from "../sr
 import {
   MISC_GROUP,
   PAUSED_PROFILE_GROUP,
+  RAFFLES_PER_TASK,
   TARGET_GROUP,
   UPDATES_GROUP,
   WINS_GROUP,
@@ -70,7 +75,7 @@ import {
   isRaffleGroupName,
   isTargetGroupName,
   isWatchdog,
-  raffleGroupName,
+  raffleGroupNumber,
   readSnapshot,
   summarize,
   targetGroups,
@@ -472,8 +477,9 @@ function describe(report: BuildReport) {
   }
   for (const g of report.raffles.groups) {
     console.log(
-      `  raffle "${g.name}"${g.created ? " (created)" : ""}${g.renamedFrom ? ` (renamed from "${g.renamedFrom}")` : ""}: ` +
-        `+${g.added.length} ~${g.changed.length} -${g.removed.length} =${g.unchanged}; ` +
+      `  raffles "${g.name}"${g.created ? " (created)" : ""}${g.renamedFrom ? ` (renamed from "${g.renamedFrom}")` : ""}, ` +
+        `${g.raffles.length} of them: +${g.added.length} ~${g.changed.length} -${g.removed.length} =${g.unchanged}, ` +
+        `${g.merged} folded into another; ` +
         `${g.entering} to enter, ${g.checking} checking (${g.switched} switched); ` +
         `${g.won.length} won, ${g.untouched.length} untouched`,
     );
@@ -724,63 +730,75 @@ function checkFile(
     winRows(db, winIds) === winRows(original.db, winIds),
     `every win's checkout left exactly as it was (${wins.length})`,
   );
-  // Exactly one entry per desired profile per raffle it's entered in, in the raffle's own
-  // group, on its TCIN and nothing else -- unless that entry won, and is now its checkout; none
-  // for anything else; every entry set to enter the drawing until Shikari has started it and to
-  // check its status from then on, on the task and its product row alike; each group in member
-  // order, every entry on a place of its own.
+  // Exactly one entry per desired profile per raffle it's entered in -- unless that entry won,
+  // and is now its checkout -- and none for anything else; one per raffle-only login per raffle
+  // the same way, on a Shikari that can enter with a login alone. (Every login here has a
+  // password to sign in with.) Each with no qty: nothing is bought.
   const draws = drawTasks(db).filter((t) => byEmail.has(t.email));
-  const entries = draws.filter((t) => t.entry);
+  const loginEmails = new Set(desired.raffleLogins.map((l) => lower(l.email)));
+  const loginEntries = drawTasks(db).filter((t) => t.entry && loginEmails.has(t.login));
+  const entries = [...draws.filter((t) => t.entry), ...loginEntries];
   const won = new Set(
     draws.filter((t) => !t.entry).flatMap((t) => t.products.map((x) => `${t.email}|${x.data}`)),
   );
-  const want = desired.profiles.flatMap((d) =>
-    d.raffles
-      .filter((sku) => !won.has(`${lower(d.email)}|${sku}`))
-      .map((sku) => `${lower(d.email)}|${raffleGroupName(sku)}|${sku}:null`),
-  );
-  const have = entries.map(
-    (t) => `${t.email}|${t.group}|${t.products.map((x) => `${x.data}:${x.qty}`).join(",")}`,
-  );
+  const pairs = (list: { email: string; raffles: string[] }[]) =>
+    list.flatMap((d) => d.raffles.map((sku) => `${lower(d.email)}|${sku}`));
+  const want = [
+    ...pairs(desired.profiles).filter((pair) => !won.has(pair)),
+    ...pairs(s.taskAccounts ? desired.raffleLogins : []),
+  ].map((pair) => `${pair}:null`);
+  const who = (t: (typeof entries)[number]) => t.email || t.login;
+  const have = entries.flatMap((t) => t.products.map((x) => `${who(t)}|${x.data}:${x.qty}`));
   check(
     JSON.stringify([...want].sort()) === JSON.stringify([...have].sort()),
-    `one entry per desired profile per raffle, in its group, on its TCIN (${want.length}; ${won.size} more won, and are checkouts)`,
+    `one entry per profile and raffle-only login per raffle (${want.length} on ${entries.length} tasks; ${won.size} more won, and are checkouts)`,
   );
-  // And one account-only entry per raffle-only login per raffle, the same way -- on a Shikari
-  // that can enter with a login alone. (Every login here has a password to sign in with.)
-  const loginEmails = new Set(desired.raffleLogins.map((l) => lower(l.email)));
-  const loginEntries = drawTasks(db).filter((t) => t.entry && loginEmails.has(t.login));
-  const wantLogins = (s.taskAccounts ? desired.raffleLogins : []).flatMap((l) =>
-    l.raffles.map((sku) => `${lower(l.email)}|${raffleGroupName(sku)}|${sku}:null`),
-  );
-  const haveLogins = loginEntries.map(
-    (t) => `${t.login}|${t.group}|${t.products.map((x) => `${x.data}:${x.qty}`).join(",")}`,
+  // In numbered groups of up to ten raffles, each raffle in one, and as few as that takes
+  // without splitting a group up: no two would fit in one.
+  const inGroup = new Map<string, Set<string>>();
+  for (const t of entries) {
+    const held = inGroup.get(t.group ?? "none") ?? new Set<string>();
+    for (const x of t.products) held.add(x.data);
+    inGroup.set(t.group ?? "none", held);
+  }
+  const sizes = [...inGroup.values()].map((held) => held.size).sort((a, b) => a - b);
+  check(
+    [...inGroup.keys()].every((name) => raffleGroupNumber(name) !== null) &&
+      sizes.every((n) => n <= RAFFLES_PER_TASK) &&
+      sizes.reduce((n, size) => n + size, 0) ===
+        new Set([...inGroup.values()].flatMap((held) => [...held])).size,
+    `every raffle in one group of up to ${RAFFLES_PER_TASK} (${[...inGroup].map(([name, held]) => `${name}: ${held.size}`).join(", ") || "none"})`,
   );
   check(
-    JSON.stringify([...wantLogins].sort()) === JSON.stringify([...haveLogins].sort()),
-    `one account-only entry per raffle-only login per raffle, in its group, on its TCIN (${wantLogins.length})`,
+    sizes.length < 2 || sizes[0] + sizes[1] > RAFFLES_PER_TASK,
+    `no more groups than they need (${sizes.length})`,
   );
-  entries.push(...loginEntries);
+  // One task per entrant per group, or two while some of its raffles are still to enter.
+  const lanes = entries.map((t) => `${who(t)}|${t.group}|${t.fresh}`);
+  check(
+    new Set(lanes).size === lanes.length &&
+      entries.every((t) => t.products.length > 0 && t.products.length <= RAFFLES_PER_TASK),
+    `one task per entrant per group for the raffles entered, and one for those still to enter`,
+  );
   const fresh = entries.filter((t) => t.fresh).length;
   check(
     entries.every((t) => {
       const mode = t.fresh ? ENTERING : CHECKING;
       return t.kind === mode && t.products.every((x) => lower(x.method) === mode);
     }),
-    `every entry enters until Shikari has started it, then checks its status -- task and product row alike (${fresh} to enter, ${entries.length - fresh} checking)`,
+    `every task enters until Shikari has started it, then checks its status -- task and product rows alike (${fresh} to enter, ${entries.length - fresh} checking)`,
   );
-  for (const raffle of desired.raffles) {
-    const name = raffleGroupName(raffle.sku);
+  for (const name of inGroup.keys()) {
     const group = findGroup(s.taskGroups, name);
     if (!group) continue;
     // Who each entry is: its profile's address, or the login an account-only one signs in with.
-    const who = s.taskAccounts
+    const address = s.taskAccounts
       ? "COALESCE(p.email, (SELECT a.username FROM account a WHERE a.id = t.account_id))"
       : "p.email";
     const listed = db
       .values(
-        `SELECT ${who} FROM task t LEFT JOIN profile p ON p.id = t.profile_id
-          WHERE t.task_group_id = ? AND ${who} IS NOT NULL
+        `SELECT ${address} FROM task t LEFT JOIN profile p ON p.id = t.profile_id
+          WHERE t.task_group_id = ? AND ${address} IS NOT NULL
           ORDER BY ${s.taskOrder ? "t.order_index, " : ""}t.id`,
         [group.id],
       )
@@ -788,7 +806,7 @@ function checkFile(
     const runs = listed.filter((owner, i) => i === 0 || listed[i - 1] !== owner).length;
     check(
       runs === new Set(listed).size,
-      `each member's entries in "${name}" together (${listed.length} entries)`,
+      `each member's entries in "${name}" together (${listed.length} tasks)`,
     );
     if (s.taskOrder) {
       check(
@@ -796,7 +814,7 @@ function checkFile(
           "SELECT COUNT(DISTINCT order_index) = COUNT(*) AS apart FROM task WHERE task_group_id = ?",
           [group.id],
         )?.apart === 1,
-        `each entry in "${name}" on a place of its own`,
+        `each task in "${name}" on a place of its own`,
       );
     }
   }
@@ -886,7 +904,22 @@ async function main() {
             t.state, t.generic_data, t.options
        FROM task t WHERE (lower(t.type) = 'draw' OR lower(t.flow_key) = 'draw') AND t.website_id = ?
       ORDER BY t.id`;
-  const entriesBefore = rows(original.db, ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]);
+  const entryRows = (db: ShikariDb) =>
+    db.values(ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]).map((row) => JSON.stringify(row));
+  const entriesBefore = new Set(entryRows(original.db));
+  // Who is entered in what, and whether Shikari has run it: what bringing raffles together on
+  // fewer tasks must not change. Of two copies of one, that either has run.
+  const standing = (db: ShikariDb) => {
+    const found = new Map<string, boolean>();
+    for (const t of drawTasks(db)) {
+      if (!t.entry) continue;
+      for (const x of t.products) {
+        const key = `${t.email || t.login}|${x.data}`;
+        found.set(key, (found.get(key) ?? false) || !t.fresh);
+      }
+    }
+    return JSON.stringify([...found].sort(([a], [b]) => (a < b ? -1 : 1)));
+  };
   const drawsBefore = drawTasks(original.db);
   const entriesHad = drawsBefore.filter((t) => t.entry);
   console.log(
@@ -995,19 +1028,26 @@ async function main() {
     "no product's qty changed",
   );
   check(
-    trip.report.raffles.groups.every((g) => g.added.length === 0 && g.removed.length === 0) &&
-      trip.report.raffles.removed.length === 0,
-    `no raffle entry added or removed (${trip.report.raffles.groups.length} raffle groups)`,
+    trip.report.raffles.groups.every((g) => g.added.length === 0 && g.removed.length === 0),
+    `nobody given a raffle task or losing one (${trip.report.raffles.groups.length} raffle groups)`,
   );
   check(
-    rows(trip.open.db, ENTRY_ROWS, [snapshot.targetWebsiteId ?? -1]) === entriesBefore,
-    "every raffle entry kept: same task, profile or login, browser, state and options",
+    standing(trip.open.db) === standing(original.db),
+    "everyone entered in the raffles they were, and what Shikari has run still counted as run",
+  );
+  const entriesAfter = entryRows(trip.open.db);
+  check(
+    entriesAfter.every((row) => entriesBefore.has(row)),
+    `every raffle task one the backup had: same profile or login, browser, state and options (${entriesBefore.size} -> ${entriesAfter.length})`,
   );
   // An entry Shikari has run and that still says "enter", in either place, is switched over --
   // and only those are: one already checking, task and product row, isn't touched.
+  const keptIds = new Set(drawTasks(trip.open.db).map((t) => t.id));
   const toSwitch = entriesHad.filter(
     (t) =>
-      !t.fresh && (t.kind !== CHECKING || t.products.some((x) => lower(x.method) !== CHECKING)),
+      keptIds.has(t.id) &&
+      !t.fresh &&
+      (t.kind !== CHECKING || t.products.some((x) => lower(x.method) !== CHECKING)),
   ).length;
   const switched = trip.report.raffles.groups.reduce((n, g) => n + g.switched, 0);
   check(
@@ -1017,7 +1057,7 @@ async function main() {
   const named = trip.report.raffles.groups.reduce((n, g) => n + g.won.length, 0);
   check(
     named === [...wonBy].filter((win) => ours.has(win.split("|")[0])).length,
-    `every win's checkout named on its raffle's line (${named})`,
+    `every win's checkout named on its group's line (${named})`,
   );
   checkFile(SQL, original, trip, desired, settings);
   trip.open.db.close();
@@ -1067,8 +1107,8 @@ async function main() {
     });
     edited.known.push({ name: "verify-new - 1", email: "verify-new-1@example.invalid", why: null });
   }
-  // Raffles: one profile already entered withdraws, five more are entered in a second raffle
-  // the site lists now -- the new member is entered wherever the profile it copies is.
+  // Raffles: one profile already entered withdraws, and a few are entered in the eleven the site
+  // lists now -- the new member is entered wherever the profile it copies is.
   const withdrawn = edited.profiles.find(
     (p) => p !== first && p !== second && entersIn(p).length > 0,
   );
@@ -1095,10 +1135,17 @@ async function main() {
     });
     edited.knownLogins.push({ email: RAFFLE_LOGIN, why: null });
   }
-  const NEW_RAFFLE = "96100000";
-  edited.raffles.push({ sku: NEW_RAFFLE, name: "Synthetic raffle" });
-  const newEntrants = edited.profiles.slice(5, 10);
-  for (const p of newEntrants) p.raffles = [...p.raffles, NEW_RAFFLE];
+  const newRaffles = Array.from({ length: RAFFLES_PER_TASK + 1 }, (_, i) => String(96100000 + i));
+  edited.raffles.push(...newRaffles.map((sku) => ({ sku, name: `Synthetic raffle ${sku}` })));
+  // Three already in a raffle, whose task there may have run, and three more.
+  const others = edited.profiles.filter((p) => p !== first && p !== second && p !== withdrawn);
+  const newEntrants = [
+    ...new Set([
+      ...others.filter((p) => entersIn(p).length > 0).slice(0, 3),
+      ...others.slice(3, 6),
+    ]),
+  ];
+  for (const p of newEntrants) p.raffles = [...p.raffles, ...newRaffles];
 
   // The list the checkout tasks use, swapped for one 10% shorter.
   const swapped =
@@ -1131,8 +1178,8 @@ async function main() {
   );
   check(
     !moved ||
-      p.deactivated.some((l) => l.name === moved.name && l.why === "runs on Instance 2") ||
-      p.removed.some((l) => l.name === moved.name && l.why === "runs on Instance 2"),
+      p.deactivated.some((l) => l.name === moved.name && l.why === "runs on Shikari 2") ||
+      p.removed.some((l) => l.name === moved.name && l.why === "runs on Shikari 2"),
     "profile moved to another instance taken out, with where it went",
   );
   check(
@@ -1148,37 +1195,46 @@ async function main() {
       ),
     "profile with no products reported as deactivated",
   );
-  const raffleLine = (sku: string) =>
-    drop.report.raffles.groups.find((g) => g.name === raffleGroupName(sku));
+  // How a file stands for one entrant: the raffles its tasks hold, by whether they've been run.
+  // Whose each is, by address -- none for an account-only task signing in with a full profile's
+  // login, which is the operator's own ("TEST - Account Only Raffle").
+  const raffleOnly = new Set(edited.raffleLogins.map((l) => lower(l.email)));
+  const entrant = (t: { email: string; login: string }) =>
+    t.email || (raffleOnly.has(t.login) ? t.login : "");
+  const dropDraws = drawTasks(drop.open.db).filter((t) => t.entry);
+  const heldBy = (email: string, run: boolean) =>
+    dropDraws
+      .filter((t) => entrant(t) === lower(email) && t.fresh !== run)
+      .flatMap((t) => t.products.map((x) => x.data));
   check(
-    raffleLine(NEW_RAFFLE)?.created === true &&
-      JSON.stringify(raffleLine(NEW_RAFFLE)?.added) ===
-        JSON.stringify(
-          [...newEntrants]
-            .sort((a, b) =>
-              new Intl.Collator("en", { numeric: true, sensitivity: "base" }).compare(
-                a.name,
-                b.name,
-              ),
-            )
-            .map((x) => x.name),
-        ),
-    `a new raffle's group made, with its ${newEntrants.length} entries`,
+    newEntrants.every((p) => newRaffles.every((sku) => heldBy(p.email, false).includes(sku))),
+    `${newRaffles.length} new raffles set to enter for each of ${newEntrants.length} profiles`,
   );
   check(
-    !withdrawn || withdrewFrom.every((sku) => raffleLine(sku)?.removed.includes(withdrawn.name)),
-    `an entry withdrawn (${withdrawn?.name ?? "none"}) taken out of its raffle's group`,
+    newEntrants.every((p) => {
+      const had = new Set(
+        entriesHad
+          .filter((t) => t.email === lower(p.email) && !t.fresh)
+          .flatMap((t) => t.products.map((x) => x.data)),
+      );
+      return [...had].every((sku) => heldBy(p.email, true).includes(sku));
+    }),
+    "and the raffles they were in already go on checking, not entered again",
   );
   check(
-    !moved || entersIn(moved).every((sku) => raffleLine(sku)?.removed.includes(moved.name)),
+    !withdrawn ||
+      withdrewFrom.every(
+        (sku) => ![true, false].some((run) => heldBy(withdrawn.email, run).includes(sku)),
+      ),
+    `an entry withdrawn (${withdrawn?.name ?? "none"}) taken out`,
+  );
+  check(
+    !moved || !dropDraws.some((t) => t.email === lower(moved.email)),
     "the moved profile's entries went with it",
   );
   check(
-    newEntrants.length === 0 || raffleLine(NEW_RAFFLE)?.entering === newEntrants.length,
-    "every entry in the new raffle set to enter the drawing",
-  );
-  check(
-    !first || first.raffles.every((sku) => raffleLine(sku)?.added.includes("verify-new - 1")),
+    !first ||
+      first.raffles.every((sku) => heldBy("verify-new-1@example.invalid", false).includes(sku)),
     "the new member entered where the profile it copies is",
   );
   if (first && loginRaffle) {
@@ -1191,7 +1247,8 @@ async function main() {
         [RAFFLE_LOGIN, snapshot.targetWebsiteId],
       );
       check(
-        raffleLine(loginRaffle.sku)?.added.includes(label) === true &&
+        heldBy(RAFFLE_LOGIN, false).includes(loginRaffle.sku) &&
+          drop.report.raffles.groups.some((g) => g.added.some((l) => l.startsWith(RAFFLE_LOGIN))) &&
           task?.profile_id === null &&
           task.box === "verify-raffle@example.invalid",
         "a raffle-only login entered with an account-only entry, reading its mailbox",
@@ -1327,7 +1384,7 @@ async function main() {
       (g) =>
         !g.created &&
         !g.renamedFrom &&
-        g.added.length + g.changed.length + g.removed.length + g.switched === 0,
+        g.added.length + g.changed.length + g.removed.length + g.merged + g.switched === 0,
     ) && a.raffles.removed.length === 0,
     `no raffle entry changes the second time (${a.raffles.groups.reduce((n, g) => n + g.unchanged, 0)} entries)`,
   );
@@ -1339,7 +1396,7 @@ async function main() {
   );
 
   // --- 4. the wipes run -------------------------------------------------------
-  console.log("\n4. Again, once Shikari has run the wipes");
+  console.log("\n4. Again, once Shikari has run the wipes and the raffles");
   const updates = findGroup(readSnapshot(again.open.db).taskGroups, UPDATES_GROUP);
   // What Shikari does to a task it starts: stamps the row, and keeps what it picked up.
   const ran = updates
@@ -1349,12 +1406,35 @@ async function main() {
         [updates.id],
       )
     : 0;
+  const entering = drawTasks(again.open.db).filter((t) => t.entry && t.fresh);
+  again.open.db.run(
+    `UPDATE task SET updated_at = '2026-12-12 20:00:00.000000', state = '{"ffid": "run"}'
+      WHERE id IN (${entering.map((t) => t.id).join(",") || "-1"})`,
+  );
   const afterRun = buildFrom(SQL, backupBytes(again.open), edited, {
     ...dropOptions,
     proxyLists: [],
   });
-  again.open.db.close();
   describe(afterRun.report);
+  const ofOurs = (db: ShikariDb) => {
+    const emails = new Set([...edited.profiles, ...edited.raffleLogins].map((x) => lower(x.email)));
+    return drawTasks(db).filter((t) => t.entry && emails.has(entrant(t)));
+  };
+  const together = ofOurs(afterRun.open.db);
+  const held = (list: typeof together) =>
+    JSON.stringify(
+      list.flatMap((t) => t.products.map((x) => `${t.email || t.login}|${x.data}`)).sort(),
+    );
+  check(
+    held(together) === held(ofOurs(again.open.db)),
+    "nobody's raffles lost or doubled by bringing them together",
+  );
+  check(
+    together.every((t) => !t.fresh && t.kind === CHECKING) &&
+      new Set(together.map((t) => `${t.email || t.login}|${t.group}`)).size === together.length,
+    `every raffle entered and checking, one task per entrant per group (${together.length})`,
+  );
+  again.open.db.close();
   const w = afterRun.report.wipes;
   const sorted = (names: string[]) => [...names].sort().join("|");
   const stillUnconfirmed = edited.profiles.filter((p) => p.pending).map((p) => p.name);

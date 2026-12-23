@@ -167,19 +167,21 @@ function watchdogRows(watchdogs: WatchdogReport, name: (sku: string) => string):
 }
 
 /**
- * A line per raffle. "To enter" is the number to act on: the tasks to start once the backup is
- * loaded.
+ * A line per raffle group, opening to its raffles. "To enter" is the number to act on: on the
+ * line, the tasks to start once the backup is loaded; on a raffle, the profiles still to enter.
  */
 function raffleRows({ raffles }: BuildReport): ChangeRow[] {
+  const progress = (of: { entering: number; checking: number }) =>
+    tally([
+      [of.entering, "to enter"],
+      [of.checking, "checking status"],
+    ]);
   return [
     ...raffles.groups.map((g) => ({
-      label: g.product,
-      value: tally([
-        [g.entering, "to enter"],
-        [g.checking, "checking status"],
-      ]),
+      label: g.name,
+      value: `${count(g.entering + g.checking, "task")}: ${progress(g)}`,
       names: named([
-        ["Task group", [g.name]],
+        ["Raffles", g.raffles.map((raffle) => `${raffle.name} (${progress(raffle)})`)],
         ["Renamed from", g.renamedFrom ? [g.renamedFrom] : []],
         ["New", g.added],
         ["Changed", g.changed.map((c) => `${c.profile} (${c.what.join(", ")})`)],

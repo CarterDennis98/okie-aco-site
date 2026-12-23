@@ -55,7 +55,7 @@ const SECTIONS: { key: keyof Sections; label: string; hint: string; within?: key
   {
     key: "raffles",
     label: "Raffles",
-    hint: "A task group for each raffle, with every profile that entered it.",
+    hint: "Task groups of up to 10 raffles, with every profile that entered.",
   },
 ];
 
