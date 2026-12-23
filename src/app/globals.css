@@ -32,6 +32,8 @@
  *   edge-strong #646464  -- the edge of anything you type into or press: fields and outlined
  *                           buttons. 3.2:1 on ink, which clears the 3:1 a control's boundary
  *                           needs to be found.
+ *   good-dark #258A5C    -- a switch that's on. 3.8:1 on surface, 3.2:1 on elevated, and 4.3:1
+ *                           under its white knob.
  *   focus #F5EFE6        -- the keyboard focus ring, warm white. Red was the old ring, but red
  *                           is the primary button's fill, so a focused red button lost its
  *                           ring against itself.
@@ -54,6 +56,7 @@
   --color-focus: #f5efe6;
   --color-warn: #fbbf24;
   --color-good: #2af598;
+  --color-good-dark: #258a5c;
   --color-risk: #f97316;
 
   --radius-panel: 0.375rem;

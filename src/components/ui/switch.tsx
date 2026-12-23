@@ -1,8 +1,8 @@
 /**
  * On or off, for one thing in a list: a profile, a product, a raffle. The one switch.
  *
- * Light grey when it's on, not red: red is the page's one main button, and a list of red
- * switches read as a list of warnings.
+ * Green when it's on, not red: red is the page's one main button, and a list of red switches
+ * read as a list of warnings.
  */
 export function Switch({
   on,
@@ -30,13 +30,13 @@ export function Switch({
       <span
         className={
           "relative block h-5 w-9 rounded-full transition-colors " +
-          (on ? "bg-[var(--color-fg)]" : "bg-[var(--color-edge)]")
+          (on ? "bg-[var(--color-good-dark)]" : "bg-[var(--color-edge)]")
         }
       >
         <span
           className={
             "absolute top-0.5 size-4 rounded-full motion-safe:transition-[left] motion-safe:duration-200 motion-safe:ease-out-soft " +
-            (on ? "left-[1.125rem] bg-[var(--color-ink)]" : "left-0.5 bg-[var(--color-muted)]")
+            (on ? "left-[1.125rem] bg-white" : "left-0.5 bg-[var(--color-muted)]")
           }
         />
       </span>
