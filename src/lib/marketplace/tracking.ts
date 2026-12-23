@@ -454,7 +454,20 @@ export async function checkSellerMail(
     shipLine1: c.shipLine1,
     shipPostalCode: c.shipPostalCode,
   }));
-  const { matches, notes } = matchOrderEmails(emails, matchable);
+  // The seller's delivered and cancelled claims aren't followed any more, but their orders have
+  // to be known: a late email about one would look like a new order for whoever is still waiting.
+  const finished = await prisma.marketClaim.findMany({
+    where: {
+      status: { in: ["DELIVERED", "CANCELLED"] },
+      listing: { sellerId, siteKey: { in: [...TRACKED_SITES] } },
+    },
+    select: { orderNumber: true, trackingNumber: true, listing: { select: { siteKey: true, accountEmail: true } } },
+  });
+  const { matches, notes } = matchOrderEmails(
+    emails,
+    matchable,
+    finished.map(({ listing, ...numbers }) => ({ ...numbers, ...listing })),
+  );
 
   // Where each claim started and ended up in this read, for the buyer's DM.
   const reached = new Map<string, Reached>();

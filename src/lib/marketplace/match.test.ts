@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchOrderEmails, type MatchableClaim } from "@/lib/marketplace/match";
+import { matchOrderEmails, type FinishedClaim, type MatchableClaim } from "@/lib/marketplace/match";
 import type { OrderEmail } from "@/lib/marketplace/order-emails";
 
 const DAY = 86_400_000;
@@ -132,5 +132,61 @@ describe("matchOrderEmails", () => {
     const result = matchOrderEmails([email({ kind: "shipped" })], [a, b]);
     expect(result.matches).toEqual([]);
     expect(result.notes.get(a.id)).toContain("same order number");
+  });
+});
+
+describe("matchOrderEmails: orders on claims that are finished", () => {
+  /** A delivered or cancelled claim, as tracking.ts passes it in. */
+  const finished = (over: Partial<FinishedClaim> = {}): FinishedClaim => ({
+    siteKey: "target",
+    orderNumber: null,
+    trackingNumber: null,
+    accountEmail: null,
+    ...over,
+  });
+
+  it("leaves an email about one alone, though the next win fits its address or its account", () => {
+    const old = finished({ orderNumber: "912-000-000-000-001", accountEmail: "win1@icloud.com" });
+    for (const kind of ["delivered", "cancelled", "shipped"] as const) {
+      const late = email({ kind, recipients: ["win1@icloud.com"] });
+      // The same buyer's next win, to the same address.
+      const next = matchOrderEmails([late], [claim({ accountEmail: "win2@icloud.com" })], [old]);
+      expect(next).toEqual({ matches: [], notes: new Map() });
+      // The same win, relisted and claimed again: the same account.
+      const relisted = matchOrderEmails([late], [claim({ accountEmail: "win1@icloud.com" })], [old]);
+      expect(relisted).toEqual({ matches: [], notes: new Map() });
+    }
+  });
+
+  it("knows one with no order number by its tracking number, or its account", () => {
+    const tracked = email({ kind: "delivered", tracking: [{ number: "1Z999AA10123456784", carrier: "UPS", url: null }] });
+    expect(matchOrderEmails([tracked], [claim()], [finished({ trackingNumber: "1Z 999AA1 0123456784" })]).matches).toEqual([]);
+    const sent = email({ kind: "delivered", recipients: ["win1@icloud.com"] });
+    expect(matchOrderEmails([sent], [claim()], [finished({ accountEmail: "Win1@icloud.com" })]).matches).toEqual([]);
+  });
+
+  it("still gives the next win its own order", () => {
+    const old = finished({ orderNumber: "912000000000777", trackingNumber: "1Z999AA10123456784", accountEmail: "win1@icloud.com" });
+    const next = claim();
+    // To the same address, and even on the same account: another order number is another order.
+    expect(matchOrderEmails([email()], [next], [old]).matches).toMatchObject([{ claimId: next.id, by: "address" }]);
+    expect(matchOrderEmails([email({ recipients: ["win1@icloud.com"] })], [next], [old]).matches).toMatchObject([
+      { claimId: next.id, by: "address", orderNumber: "912000000000001" },
+    ]);
+    // Relisted after a claim that never got an order: the account's order is the new claim's.
+    const relisted = claim({ accountEmail: "win1@icloud.com" });
+    expect(
+      matchOrderEmails([email({ recipients: ["win1@icloud.com"] })], [relisted], [finished({ accountEmail: "win1@icloud.com" })]).matches,
+    ).toMatchObject([{ claimId: relisted.id, by: "account" }]);
+  });
+
+  it("follows an order the seller moved from one to an open claim, and minds only its own retailer's", () => {
+    const moved = claim({ orderNumber: "912000000000001", status: "ORDERED" });
+    expect(matchOrderEmails([email({ kind: "shipped" })], [moved], [finished({ orderNumber: "912000000000001" })]).matches).toMatchObject([
+      { claimId: moved.id, by: "order" },
+    ]);
+    const waiting = claim();
+    const elsewhere = finished({ siteKey: "pokemon-center", orderNumber: "912000000000001" });
+    expect(matchOrderEmails([email()], [waiting], [elsewhere]).matches).toHaveLength(1);
   });
 });

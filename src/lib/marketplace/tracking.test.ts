@@ -5,7 +5,8 @@
  * an email is used once, however many times the inbox is read, and the inbox is read on from
  * where the last read stopped; the buyer gets one DM per step, not one per email, and hears
  * about a delay, a new release date and a preorder's coming charge; a preorder is Target's word
- * only, never Pokémon Center's; a jigged address still matches; a cancellation the retailer
+ * only, never Pokémon Center's; a jigged address still matches; a finished order's late email
+ * never lands on another claim; a cancellation the retailer
  * announces goes to the seller and doesn't cancel anything by itself; a refused password is
  * recorded where the seller sees it; every inbox -- and its spam folder -- is read with its own
  * login and from its own place, an email in two of them counts once, and one that fails doesn't stop the rest -- named to
@@ -39,6 +40,7 @@ import {
   retailerEmail,
   targetCancelled,
   targetDelayed,
+  targetDelivered,
   targetPaymentSoon,
   targetPlaced,
   targetReleaseMoved,
@@ -111,7 +113,9 @@ const BUYER = "999900000000001402";
 const OUTSIDER = "999900000000001403";
 // A seller whose mail is on their own domain's mail host, not one of the providers.
 const OWN_SERVER_SELLER = "999900000000001404";
-const IDS = [SELLER, BUYER, OUTSIDER, OWN_SERVER_SELLER];
+// A seller with claims already delivered and cancelled.
+const FINISHED_SELLER = "999900000000001405";
+const IDS = [SELLER, BUYER, OUTSIDER, OWN_SERVER_SELLER, FINISHED_SELLER];
 const PREFIX = "track-spec-";
 const people: Record<string, FakeViewer> = {
   [SELLER]: { discordUserId: SELLER, displayName: "chess", isAdmin: false, isSeller: true, isServices: false },
@@ -128,6 +132,7 @@ const PREORDER_BATCH = "7a2e3b5f-1d4a-4c66-8b52-7f3c4e8d9b12";
 const PKC_BATCH = "8b3f4c60-2e5b-4d77-9c63-8a4d5f9eac23";
 const TWO_INBOX_BATCH = "9c4a5d71-3f6c-4e88-ad74-9b5e6fadbd34";
 const SPAM_BATCH = "ad5b6e82-4a7d-4f99-be85-ac7f6a0bce45";
+const FINISHED_BATCH = "be6c7f93-5b8e-4a00-8f96-bd807b1cdf56";
 const claims = { first: "", second: "", third: "", preorder: "", pokemon: "", spam: "", twoInboxes: "" };
 
 /** An email's Date header a few minutes after the claims were made. */
@@ -798,5 +803,42 @@ describe.skipIf(!canRun)("order tracking", () => {
     expect((await tick(request("test-ingest-token"))).status).toBe(200);
     expect(posts.sent.filter(ours)).toEqual([]);
     expect(await prisma.marketClaimEvent.count({ where: { claimId: stale, kind: "card_erased" } })).toBe(1);
+  });
+
+  it("never puts a finished order's late email on the buyer's next win", async () => {
+    await prisma.sellerMailbox.create({
+      data: { sellerId: FINISHED_SELLER, email: "finished@gmail.com", appPasswordEnc: encrypt("abcdefghijklmnop", MAILBOX_BINDING), imapHost: "imap.gmail.com" },
+    });
+    const by = { sellerId: FINISHED_SELLER };
+    const done = { batchId: FINISHED_BATCH, cardNumberEnc: null, cardCvvEnc: null, cardErasedAt: new Date() };
+    // Delivered by the seller's hand, before Target's own email says so.
+    await listingAndClaim("w21@icloud.com", { ...done, status: "DELIVERED", orderNumber: "102003900000501" }, by);
+    // Cancelled, and the win put back on the market: claimed again, on the same account.
+    await listingAndClaim("w22@icloud.com", { ...done, status: "CANCELLED", orderNumber: "102003900000502" }, by);
+    const next = await listingAndClaim("w23@icloud.com", { batchId: FINISHED_BATCH }, by);
+    const relisted = await listingAndClaim("w22@icloud.com", { batchId: FINISHED_BATCH }, by);
+
+    const late = [
+      { uid: 1, raw: targetDelivered({ order: "102003900000501", to: relay("w21@icloud.com"), messageId: "<d21@oe.target.com>", date: soon(5) }) },
+      { uid: 2, raw: targetCancelled({ order: "102003900000502", to: relay("w22@icloud.com"), messageId: "<x22@oe.target.com>", date: soon(6) }) },
+    ];
+    serve(late);
+    expect(await checkSellerMail(FINISHED_SELLER)).toEqual({ ok: true, read: 2, updated: 0, failed: [] });
+    for (const id of [next, relisted]) {
+      const claim = await prisma.marketClaim.findUniqueOrThrow({ where: { id }, include: { events: true } });
+      expect(claim).toMatchObject({ status: "CLAIMED", orderNumber: null, checkNote: null, cardErasedAt: null, events: [] });
+      expect(claim.cardNumberEnc).not.toBeNull();
+    }
+    expect(await prisma.discordDm.count({ where: { OR: [{ entityId: FINISHED_BATCH }, { recipientId: FINISHED_SELLER }] } })).toBe(0);
+
+    // Each one's own confirmation still finds it.
+    serve([
+      ...late,
+      { uid: 3, raw: targetPlaced({ order: "102003900000503", to: relay("w23@icloud.com"), messageId: "<c23@oe.target.com>", date: soon(7) }) },
+      { uid: 4, raw: targetPlaced({ order: "102003900000504", to: relay("w22@icloud.com"), messageId: "<c24@oe.target.com>", date: soon(8) }) },
+    ]);
+    expect(await checkSellerMail(FINISHED_SELLER)).toEqual({ ok: true, read: 2, updated: 2, failed: [] });
+    expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: next } })).toMatchObject({ status: "ORDERED", orderNumber: "102003900000503" });
+    expect(await prisma.marketClaim.findUniqueOrThrow({ where: { id: relisted } })).toMatchObject({ status: "ORDERED", orderNumber: "102003900000504" });
   });
 });

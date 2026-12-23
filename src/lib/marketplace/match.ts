@@ -14,6 +14,10 @@ import { normalizeOrderNumber, type OrderEmail } from "@/lib/marketplace/order-e
  *      that fits only such a group goes to its oldest claim still waiting for one. An email
  *      that fits claims that are NOT interchangeable is left alone, and both are told why.
  *
+ * An order on a FINISHED claim, delivered or cancelled, is never a new order: a late email about
+ * one is left alone, rather than given to the same buyer's next win or, when the win was
+ * relisted, to its next buyer.
+ *
  * Nothing here moves a claim backwards or replaces an order number someone typed -- that's for
  * the caller (tracking.ts), which also writes the result. Pure, so every rule above has a test.
  */
@@ -32,6 +36,12 @@ export type MatchableClaim = {
   shipLine1: string;
   shipPostalCode: string;
 };
+
+/** What's known of the order on a delivered or cancelled claim, to know its late emails by. */
+export type FinishedClaim = Pick<
+  MatchableClaim,
+  "siteKey" | "orderNumber" | "trackingNumber" | "accountEmail"
+>;
 
 export type EmailMatch = {
   claimId: string;
@@ -92,13 +102,20 @@ function sameOrderKey(claim: MatchableClaim): string {
 const byAge = (a: MatchableClaim, b: MatchableClaim) =>
   a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 
-export function matchOrderEmails(emails: OrderEmail[], claims: MatchableClaim[]): MatchResult {
+/** The numbers as emails have them, to compare with. */
+const keysOf = (claim: Pick<MatchableClaim, "orderNumber" | "trackingNumber">) => ({
+  orderKey: claim.orderNumber ? normalizeOrderNumber(claim.orderNumber) : null,
+  trackingKey: claim.trackingNumber ? claim.trackingNumber.replace(/\s+/g, "").toUpperCase() : null,
+});
+
+export function matchOrderEmails(
+  emails: OrderEmail[],
+  claims: MatchableClaim[],
+  finished: FinishedClaim[] = [],
+): MatchResult {
   // Copies, so a number learned from one email matches the next one in the same pass.
-  const state = claims.map((claim) => ({
-    ...claim,
-    orderKey: claim.orderNumber ? normalizeOrderNumber(claim.orderNumber) : null,
-    trackingKey: claim.trackingNumber ? claim.trackingNumber.replace(/\s+/g, "").toUpperCase() : null,
-  }));
+  const state = claims.map((claim) => ({ ...claim, ...keysOf(claim) }));
+  const past = finished.map((claim) => ({ ...claim, ...keysOf(claim) }));
   const accounts = new Set(state.map((c) => c.accountEmail?.toLowerCase()).filter(Boolean));
   const matches: EmailMatch[] = [];
   const notes = new Map<string, string>();
@@ -127,6 +144,15 @@ export function matchOrderEmails(emails: OrderEmail[], claims: MatchableClaim[])
       continue;
     }
 
+    // A finished claim's order, by either number.
+    const samePast = past.filter((c) => c.siteKey === email.siteKey);
+    const isPast = samePast.some(
+      (c) =>
+        (c.orderKey && email.orderNumbers.includes(c.orderKey)) ||
+        (c.trackingKey && email.tracking.some((t) => t.number === c.trackingKey)),
+    );
+    if (isPast) continue;
+
     // 2. A new order: only an email naming exactly one order can give a claim its number.
     if (email.orderNumbers.length !== 1) continue;
     const [orderNumber] = email.orderNumbers;
@@ -146,6 +172,10 @@ export function matchOrderEmails(emails: OrderEmail[], claims: MatchableClaim[])
     } else if (email.recipients.some((address) => accounts.has(address))) {
       // Sent to a winning account that's on some claim, just not one waiting for an order:
       // it's that claim's business, and no other's.
+      continue;
+    } else if (samePast.some((c) => !c.orderKey && c.accountEmail && recipients.has(c.accountEmail.toLowerCase()))) {
+      // The same for a finished claim whose order number was never known. One whose number is
+      // known has been told apart by it above: this is another order on that account.
       continue;
     } else {
       const byAddress = waiting.filter((c) => addressFits(c, email));
