@@ -1,13 +1,12 @@
 /**
- * Raffles listed, entered and deleted, and read back the way the page and the export read them.
+ * Raffles listed, entered and taken down, and read back the way the page and the export read them.
  *
  * The properties with something behind them: a member can only narrow an entry to their OWN
- * profiles -- full ones, or raffle-only logins, and no other login -- and once entries are due
- * nothing can be added to one, though all or part of it can still be withdrawn; a raffle-only
- * login's entries pass to the profile it becomes; a raffle can't be listed twice for one product, or listed already due;
- * what the export enters each profile in is exactly what its member chose -- all profiles,
- * some, or none; and deleting a raffle takes its entries with it, but never ones made since
- * the page was loaded.
+ * profiles -- full ones, or raffle-only logins, and no other login -- and can enter, change it
+ * and withdraw for as long as the raffle is listed, however old it is; a raffle-only login's
+ * entries pass to the profile it becomes; a raffle can't be listed twice for one product; what
+ * the export enters each profile in is exactly what its member chose -- all profiles, some, or
+ * none; and taking a raffle down takes its entries with it.
  *
  * Faked: who is signed in (the guard reads a session cookie that can't exist outside a
  * request) and Next's cache revalidation. Everything else is the real database.
@@ -19,11 +18,11 @@ import {
   getRaffleCounts,
   getRaffleEntries,
   getRaffles,
+  hasRaffles,
 } from "@/db/queries/raffles";
 import { saveRaffleEntry } from "@/lib/raffles/actions";
 import { createRaffle, deleteRaffle, updateRaffle } from "@/lib/raffles/admin-actions";
 import { rafflesByLogin, rafflesByProfile } from "@/lib/raffles/entries";
-import { toZonedInput } from "@/lib/raffles/time";
 import { promoteRaffleLogin } from "@/lib/vault/raffle-logins";
 
 const asking = vi.hoisted(() => ({ viewer: { discordUserId: "" } }));
@@ -99,9 +98,8 @@ async function profile(owner: string, name: string, accountId?: string) {
 
 const as = (discordUserId: string) => (asking.viewer = { discordUserId });
 
-/** Form fields for a raffle on `sku`, starting in a day and due in `dueInDays`. */
-function fields(sku: string, dueInDays = 3, name = `${PREFIX}raffle ${sku}`) {
-  const day = 86_400_000;
+/** Form fields for a raffle on `sku`. */
+function fields(sku: string, name = `${PREFIX}raffle ${sku}`) {
   return {
     url: `https://www.target.com/p/x/-/A-${sku}`,
     sku: "",
@@ -110,8 +108,6 @@ function fields(sku: string, dueInDays = 3, name = `${PREFIX}raffle ${sku}`) {
     price: "",
     pasFee: "",
     imageUrl: "",
-    startsAt: toZonedInput(new Date(Date.now() + day)),
-    dueAt: toZonedInput(new Date(Date.now() + dueInDays * day)),
   };
 }
 
@@ -140,7 +136,7 @@ describe.skipIf(!canRun)("raffles", () => {
     await prisma.$disconnect();
   });
 
-  it("lists a raffle once per product, never already due, and audits it", async () => {
+  it("lists a raffle once per product, and audits it", async () => {
     as(ALICE);
     const made = await createRaffle({
       fields: { ...fields(SKU), setName: "30th Celebration", pasFee: "$15" },
@@ -149,9 +145,8 @@ describe.skipIf(!canRun)("raffles", () => {
     raffleId = made.ok ? made.id : "";
     expect(await createRaffle({ fields: fields(SKU) })).toEqual({
       ok: false,
-      error: `There's already a raffle for SKU ${SKU}: “${PREFIX}raffle ${SKU}”. Delete it first to raffle it again.`,
+      error: `SKU ${SKU} is already listed: “${PREFIX}raffle ${SKU}”.`,
     });
-    expect(await createRaffle({ fields: fields(SKU_2, -1) })).toMatchObject({ ok: false });
     expect(await createRaffle({ fields: { ...fields(SKU_2), extra: "x" } })).toMatchObject({
       ok: false,
     });
@@ -176,7 +171,7 @@ describe.skipIf(!canRun)("raffles", () => {
     expect(await getMemberRaffleEntries(ALICE, SITE)).toEqual({
       [raffleId]: { all: true, profileIds: [] },
     });
-    const raffles = await getRaffles(SITE, { includeClosed: true });
+    const raffles = await getRaffles(SITE);
     const entered = rafflesByProfile(
       [
         { id: profileIds.a1, discordUserId: ALICE },
@@ -272,7 +267,7 @@ describe.skipIf(!canRun)("raffles", () => {
         { id: loginIds.l3, discordUserId: BOB },
       ],
       await getRaffleEntries(SITE, [ALICE, BOB]),
-      await getRaffles(SITE, { includeClosed: true }),
+      await getRaffles(SITE),
     );
     expect(entered.get(loginIds.l1)).toEqual([SKU]);
     expect(entered.get(loginIds.l2)).toEqual([SKU]);
@@ -312,16 +307,56 @@ describe.skipIf(!canRun)("raffles", () => {
     await saveRaffleEntry({ raffleId, mode: "all" });
   });
 
-  it("adds nothing once entries are due, still withdraws, and lists the raffle as past", async () => {
+  it("lets a member change who's in a raffle at any point, an old one included", async () => {
+    // Listed two months ago, from when raffles had dates: long past the day entries were due.
+    const old = new Date(Date.now() - 60 * 86_400_000);
+    await prisma.raffle.update({
+      where: { id: raffleId },
+      data: { createdAt: old, startsAt: old, dueAt: old },
+    });
+    const entered = async (who: string) => (await getMemberRaffleEntries(who, SITE))[raffleId];
+
     as(ALICE);
-    const now = Date.now();
-    // Closed early by an edit: started yesterday, due a minute ago.
-    const closed = {
-      ...fields(SKU),
-      startsAt: toZonedInput(new Date(now - 86_400_000)),
-      dueAt: toZonedInput(new Date(now - 60_000)),
-    };
-    expect(await updateRaffle({ id: raffleId, fields: closed })).toEqual({
+    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({ ok: true });
+    // One taken out, put back beside a raffle-only login, then every profile again.
+    for (const ids of [
+      [profileIds.a2],
+      [profileIds.a1, profileIds.a2],
+      [profileIds.a2, loginIds.l1],
+    ]) {
+      expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: ids })).toEqual({
+        ok: true,
+      });
+      const entry = await entered(ALICE);
+      expect(entry.all).toBe(false);
+      expect(entry.profileIds.toSorted()).toEqual(ids.toSorted());
+    }
+    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({ ok: true });
+    expect(await entered(ALICE)).toEqual({ all: true, profileIds: [] });
+    // Still nobody else's profile.
+    expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.b1] })).toEqual({
+      ok: false,
+      error: "Those aren't your profiles.",
+    });
+
+    // Bob withdraws altogether, and comes back.
+    as(BOB);
+    expect(await saveRaffleEntry({ raffleId, mode: "off" })).toEqual({ ok: true });
+    expect(await entered(BOB)).toBeUndefined();
+    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({ ok: true });
+    expect(await entered(BOB)).toEqual({ all: true, profileIds: [] });
+  });
+
+  it("lists every raffle, newest first, and keeps entries through an edit", async () => {
+    as(ALICE);
+    const newer = await createRaffle({ fields: fields(SKU_2) });
+    if (!newer.ok) throw new Error(newer.error);
+    // Read by these two alone, since other test files add and remove raffles of their own.
+    const ours = (await getRaffles(SITE)).map((r) => r.id);
+    expect(ours.filter((id) => id === raffleId || id === newer.id)).toEqual([newer.id, raffleId]);
+    expect(await hasRaffles()).toBe(true);
+
+    expect(await updateRaffle({ id: raffleId, fields: fields(SKU) })).toEqual({
       ok: true,
       id: raffleId,
     });
@@ -330,82 +365,28 @@ describe.skipIf(!canRun)("raffles", () => {
       where: { action: "raffle.update", entityId: raffleId },
     });
     expect(edit).toMatchObject({ before: { pasFeeCents: 1500 }, after: { pasFeeCents: null } });
-
-    // Entered with every profile: saving the same again changes nothing, and is let through.
-    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({ ok: true });
-    // One profile withdrawn: the entry is narrowed to the other...
-    expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.a2] })).toEqual({
-      ok: true,
-    });
-    expect((await getMemberRaffleEntries(ALICE, SITE))[raffleId]).toEqual({
-      all: false,
-      profileIds: [profileIds.a2],
-    });
-    // ...and can't be put back: not on its own, not with the one still in, not by "all".
-    const added = {
-      ok: false,
-      error: expect.stringMatching(
-        /^Entries were due .* CT, so a profile can't be added now\. You can still withdraw\.$/,
-      ),
-    };
-    for (const attempt of [
-      { mode: "some", profileIds: [profileIds.a1] },
-      { mode: "some", profileIds: [profileIds.a1, profileIds.a2] },
-      // A raffle-only login no more than a profile.
-      { mode: "some", profileIds: [profileIds.a2, loginIds.l1] },
-      { mode: "all" },
-    ]) {
-      expect(await saveRaffleEntry({ raffleId, ...attempt })).toMatchObject(added);
-    }
-    // Nor somebody else's profile, closed or not.
-    expect(await saveRaffleEntry({ raffleId, mode: "some", profileIds: [profileIds.b1] })).toEqual({
-      ok: false,
-      error: "Those aren't your profiles.",
-    });
-    expect((await getMemberRaffleEntries(ALICE, SITE))[raffleId]).toEqual({
-      all: false,
-      profileIds: [profileIds.a2],
-    });
-
-    // Bob withdraws altogether, and can't come back in.
-    as(BOB);
-    expect(await saveRaffleEntry({ raffleId, mode: "off" })).toEqual({ ok: true });
-    expect((await getMemberRaffleEntries(BOB, SITE))[raffleId]).toBeUndefined();
-    for (const attempt of [{ mode: "all" }, { mode: "some", profileIds: [profileIds.b1] }]) {
-      expect(await saveRaffleEntry({ raffleId, ...attempt })).toMatchObject({
-        ok: false,
-        error: expect.stringMatching(/^Entries were due .* CT, so you can't enter now\.$/),
-      });
-    }
-    expect(await prisma.raffleEntry.count({ where: { raffleId } })).toBe(1);
-
-    // Alice's entry is still hers to read, under "Closed": the raffle is off the open
-    // list, and on the one with closed raffles, after every open one.
-    as(ALICE);
-    const open = await getRaffles(SITE);
-    expect(open.some((r) => r.id === raffleId)).toBe(false);
-    const all = await getRaffles(SITE, { includeClosed: true });
-    const at = all.findIndex((r) => r.id === raffleId);
-    expect(at).toBeGreaterThanOrEqual(0);
-    // After every open one: from it on, the list is closed raffles only. Read off the one list,
-    // since other test files add and remove raffles of their own meanwhile.
-    expect(all.slice(at).every((r) => r.dueAt <= new Date())).toBe(true);
+    expect(await prisma.raffleEntry.count({ where: { raffleId } })).toBe(2);
   });
 
-  it("deletes a raffle with its entries, but not if more came in since the page loaded", async () => {
+  it("takes a raffle down with its entries, whoever has entered since the page loaded", async () => {
     as(ALICE);
-    // Bob withdrew after entries closed, so one entry is left -- not the two a page loaded
-    // before then would send.
-    expect(await deleteRaffle({ id: raffleId, entries: 2 })).toEqual({
-      ok: false,
-      error: "Entries changed since the page loaded. Reload the page and check before deleting.",
-    });
-    expect(await deleteRaffle({ id: raffleId, entries: 1 })).toEqual({ ok: true, entries: 1 });
+    expect(await deleteRaffle({ id: raffleId })).toEqual({ ok: true });
     expect(await prisma.raffleEntry.count({ where: { raffleId } })).toBe(0);
     expect(await prisma.raffle.findUnique({ where: { id: raffleId } })).toBeNull();
-    // And the product can be raffled again.
+    const audit = await prisma.adminAudit.findFirst({
+      where: { action: "raffle.delete", entityId: raffleId },
+    });
+    expect(audit?.before).toMatchObject({ sku: SKU, entries: 2 });
+    // Nobody can enter it now, and it can't be taken down twice.
+    expect(await saveRaffleEntry({ raffleId, mode: "all" })).toEqual({
+      ok: false,
+      error: "That raffle isn't listed any more. Reload the page.",
+    });
+    expect(await deleteRaffle({ id: raffleId })).toMatchObject({ ok: false });
+    // The product can be listed again, with nobody entered.
     const again = await createRaffle({ fields: fields(SKU) });
-    expect(again).toMatchObject({ ok: true });
+    if (!again.ok) throw new Error(again.error);
+    expect(await prisma.raffleEntry.count({ where: { raffleId: again.id } })).toBe(0);
   });
 });
 

@@ -3,19 +3,12 @@
  * entry enters.
  *
  * The properties with something behind them: a time typed is read as Central whatever the
- * machine's own zone, across both DST changes; a raffle is never saved with entries due before
- * it starts, or already due when it's new; and "all profiles" enters every profile the member
- * holds, including ones added later, exactly as a product pick runs on them.
+ * machine's own zone, across both DST changes; a raffle's product is held to a listed product's
+ * rules; and "all profiles" enters every profile the member holds, including ones added later,
+ * exactly as a product pick runs on them.
  */
 import { describe, expect, it } from "vitest";
-import {
-  enteredWith,
-  rafflePhase,
-  rafflesByLogin,
-  rafflesByProfile,
-  toRaffleView,
-  withdrawFrom,
-} from "@/lib/raffles/entries";
+import { enteredWith, rafflesByLogin, rafflesByProfile } from "@/lib/raffles/entries";
 import { parseRaffleInput, type RaffleFields } from "@/lib/raffles/raffle-input";
 import { fromZonedInput, raffleTimeLabel, toZonedInput } from "@/lib/raffles/time";
 import { readInstanceConfig, runsMiscLine } from "@/lib/shikari/config";
@@ -52,7 +45,6 @@ describe("raffle times", () => {
 });
 
 describe("parseRaffleInput", () => {
-  const NOW = new Date("2026-11-19T18:00:00.000Z");
   const fields = (over: Partial<RaffleFields> = {}): RaffleFields => ({
     url: "https://www.target.com/p/pokemon-prismatic-evolutions-elite-trainer-box/-/A-1012850572?preselect=1#lnk=x",
     sku: "",
@@ -61,13 +53,11 @@ describe("parseRaffleInput", () => {
     price: "$59.99",
     pasFee: "",
     imageUrl: "",
-    startsAt: "2026-11-21T09:00",
-    dueAt: "2026-11-23T23:59",
     ...over,
   });
 
-  it("takes the product from its link, and the times as Central", () => {
-    const parsed = parseRaffleInput(fields(), { now: NOW, isNew: true });
+  it("takes the product from its link", () => {
+    const parsed = parseRaffleInput(fields());
     expect(parsed).toEqual({
       ok: true,
       value: {
@@ -78,15 +68,13 @@ describe("parseRaffleInput", () => {
         imageUrl: null,
         priceCents: 5999,
         pasFeeCents: null,
-        startsAt: new Date("2026-11-21T15:00:00.000Z"),
-        dueAt: new Date("2026-11-24T05:59:00.000Z"),
       },
     });
   });
 
   it("takes a win's PAS fee by a product's rules: blank lists none, $0 says it's free", () => {
     const fee = (pasFee: string) => {
-      const parsed = parseRaffleInput(fields({ pasFee }), { now: NOW, isNew: true });
+      const parsed = parseRaffleInput(fields({ pasFee }));
       return parsed.ok ? parsed.value.pasFeeCents : parsed.error;
     };
     expect(fee("")).toBeNull();
@@ -99,7 +87,7 @@ describe("parseRaffleInput", () => {
 
   it("takes a set by a product's rules, or none", () => {
     const set = (setName: string) => {
-      const parsed = parseRaffleInput(fields({ setName }), { now: NOW, isNew: true });
+      const parsed = parseRaffleInput(fields({ setName }));
       return parsed.ok ? parsed.value.setName : parsed.error;
     };
     expect(set("")).toBeNull();
@@ -109,33 +97,14 @@ describe("parseRaffleInput", () => {
   });
 
   it("holds the product to a listed product's rules", () => {
-    expect(
-      parseRaffleInput(fields({ url: "https://example.com/x" }), { now: NOW, isNew: true }),
-    ).toMatchObject({ ok: false, error: "Paste the product's target.com link." });
-    expect(parseRaffleInput(fields({ sku: "123456" }), { now: NOW, isNew: true })).toMatchObject({
+    expect(parseRaffleInput(fields({ url: "https://example.com/x" }))).toMatchObject({
+      ok: false,
+      error: "Paste the product's target.com link.",
+    });
+    expect(parseRaffleInput(fields({ sku: "123456" }))).toMatchObject({
       ok: false,
       error: "That SKU doesn't match the link, which is A-1012850572.",
     });
-  });
-
-  it("wants both times, entries due after the start, and a new raffle still open", () => {
-    const refused = (over: Partial<RaffleFields>, isNew = true) => {
-      const parsed = parseRaffleInput(fields(over), { now: NOW, isNew });
-      return parsed.ok ? null : parsed.error;
-    };
-    expect(refused({ startsAt: "" })).toBe("When does the raffle start?");
-    expect(refused({ dueAt: "" })).toBe("When are entries due?");
-    expect(refused({ dueAt: "2026-02-30T10:00" })).toBe(
-      "That due date isn't a real date and time.",
-    );
-    expect(refused({ dueAt: "2026-11-21T09:00" })).toBe(
-      "Entries have to be due after the raffle starts.",
-    );
-    expect(refused({ startsAt: "2026-11-01T09:00", dueAt: "2026-11-19T11:59" })).toBe(
-      "Entries for that would already be due. Check the date.",
-    );
-    // An edit may close entries early.
-    expect(refused({ startsAt: "2026-11-01T09:00", dueAt: "2026-11-19T11:59" }, false)).toBeNull();
   });
 });
 
@@ -249,7 +218,7 @@ describe("raffle entries", () => {
     expect(rafflesByProfile(profiles, entries, raffles).get("a2")).toEqual(["222222"]);
   });
 
-  it("says what an entry comes to on a past raffle: none, every profile, or the ones listed", () => {
+  it("says what an entry comes to: none, every profile, or the ones listed", () => {
     const mine = [
       { id: "p1", name: "carter - 1", active: true },
       { id: "p2", name: "carter - 2", active: false },
@@ -269,65 +238,6 @@ describe("raffle entries", () => {
       all: false,
       names: [],
     });
-  });
-
-  it("leaves, of an entry withdrawn from, only what was in it -- or nothing", () => {
-    // p1 and p3 are switched on; p2 is off.
-    const active = ["p1", "p3"];
-    const all = { all: true, profileIds: [] };
-    // An entry of every profile becomes a list of the switched-on ones that stay.
-    expect(withdrawFrom(all, active, ["p3"])).toEqual({ all: false, profileIds: ["p1"] });
-    // Every profile it enters withdrawn: the entry goes, rather than staying on empty.
-    expect(withdrawFrom(all, active, ["p1", "p3"])).toBeNull();
-    // A listed entry keeps its list less what came out -- a switched-off profile's place too.
-    const some = { all: false, profileIds: ["p3", "p2", "p1"] };
-    expect(withdrawFrom(some, active, ["p1"])).toEqual({ all: false, profileIds: ["p3", "p2"] });
-    // ...but goes once nothing it enters is left, whatever is switched off in it.
-    expect(withdrawFrom(some, active, ["p1", "p3"])).toBeNull();
-    // What's left never names a profile that wasn't in the entry, whatever is asked to go.
-    const one = { all: false, profileIds: ["p1"] };
-    expect(withdrawFrom(one, active, ["p3"])).toEqual({ all: false, profileIds: ["p1"] });
-    expect(withdrawFrom(one, active, ["p1"])).toBeNull();
-    // Nothing switched on in it at all: there's only the whole entry to withdraw.
-    expect(withdrawFrom({ all: false, profileIds: ["p2"] }, active, [])).toBeNull();
-    expect(withdrawFrom(all, [], [])).toBeNull();
-  });
-
-  it("is upcoming until it starts, live until entries are due, then closed", () => {
-    const raffle = {
-      startsAt: new Date("2026-11-21T15:00:00.000Z"),
-      dueAt: new Date("2026-11-24T05:59:00.000Z"),
-    };
-    expect(rafflePhase(raffle, new Date("2026-11-20T00:00:00.000Z"))).toBe("upcoming");
-    expect(rafflePhase(raffle, new Date("2026-11-21T15:00:00.000Z"))).toBe("live");
-    expect(rafflePhase(raffle, new Date("2026-11-24T05:58:59.999Z"))).toBe("live");
-    expect(rafflePhase(raffle, new Date("2026-11-24T05:59:00.000Z"))).toBe("closed");
-  });
-
-  it("is put into words for the page once, on the server", () => {
-    const view = toRaffleView(
-      {
-        id: "r1",
-        sku: "1012850572",
-        name: "Elite Trainer Box",
-        setName: "30th Celebration",
-        url: "https://www.target.com/p/x/-/A-1012850572",
-        imageUrl: null,
-        priceCents: 5999,
-        pasFeeCents: 1500,
-        startsAt: new Date("2026-11-21T15:00:00.000Z"),
-        dueAt: new Date("2026-11-24T05:59:00.000Z"),
-      },
-      new Date("2026-11-19T18:00:00.000Z"),
-    );
-    expect(view).toMatchObject({
-      setName: "30th Celebration",
-      pasFeeCents: 1500,
-      phase: "upcoming",
-      startsInput: "2026-11-21T09:00",
-      dueInput: "2026-11-23T23:59",
-    });
-    expect(view.dueLabel).toMatch(/^Mon, Nov 23, 11:59\sPM CT$/);
   });
 });
 

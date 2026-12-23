@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ProductImage } from "@/components/products/product-image";
 import type { PickProfile } from "@/components/products/profile-picks";
 import { usePicks } from "@/components/products/use-picks";
@@ -11,38 +11,35 @@ import { Chevron } from "@/components/ui/chevron";
 import { PageTabs, type PageTab } from "@/components/ui/page-tabs";
 import { SidePanel } from "@/components/ui/side-panel";
 import {
-  BUTTON_OUTLINE_SM,
   BUTTON_PRIMARY,
+  FIELD,
   LIST,
   LIST_PAD,
   LIST_ROW,
   LIST_ROW_OFF,
   LIST_ROW_ON,
-  SECTION_TITLE,
 } from "@/components/ui/styles";
 import { Switch } from "@/components/ui/switch";
+import { useQuery } from "@/components/ui/use-query";
 import type { CatalogProduct } from "@/db/queries/products";
-import type { RaffleCount } from "@/db/queries/raffles";
+import type { RaffleCount, RaffleRow } from "@/db/queries/raffles";
 import { money } from "@/lib/money";
 import { runsOn } from "@/lib/products/pick-draft";
+import { matchesSearch, SEARCHABLE, searchTerms } from "@/lib/products/sets";
 import { saveRaffleEntry } from "@/lib/raffles/actions";
-import { enteredWith, type EntryChoice, type RaffleView } from "@/lib/raffles/entries";
+import { enteredWith, type EntryChoice } from "@/lib/raffles/entries";
 import { profilesHref } from "@/lib/vault/profile-tabs";
 
 /**
  * Target's raffles, and which the member is entered in. Works as the products do: a switch enters
  * every profile they hold there, raffle-only ones included, and the row opens the raffle's panel.
  *
- * Once entries are due a raffle moves under "Closed", where a member still sees the ones they
- * entered and can withdraw. An admin sees them all: each stays in the exports until it's deleted.
+ * Every raffle listed is active: members come and go as they like until an admin takes it down.
  */
 
 type Panel = { kind: "add" } | { kind: "raffle" | "edit"; id: string };
 
 const EVERY_PROFILE: EntryChoice = { all: true, profileIds: [] };
-
-/** Closed raffles listed before the rest are asked for. */
-const FIRST_CLOSED = 10;
 
 export function RafflesView({
   tabs,
@@ -54,8 +51,8 @@ export function RafflesView({
   products,
 }: {
   tabs: PageTab[];
-  /** The open ones, soonest due first, then the closed ones, latest first. */
-  raffles: RaffleView[];
+  /** Newest first. */
+  raffles: RaffleRow[];
   /** The member's full profiles, then their raffle-only ones. */
   profiles: PickProfile[];
   initialEntries: Record<string, EntryChoice>;
@@ -65,13 +62,12 @@ export function RafflesView({
   products: CatalogProduct[];
 }) {
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [allClosed, setAllClosed] = useState(false);
   const close = () => setPanel(null);
   const { picks: entries, saving, errors, put, save } = usePicks(initialEntries);
 
-  const open = raffles.filter((r) => r.phase !== "closed");
-  const closed = raffles.filter((r) => r.phase === "closed" && (admin || entries[r.id]));
-  const shownClosed = allClosed ? closed : closed.slice(0, FIRST_CLOSED);
+  const [query, setQuery] = useQuery();
+  const terms = useMemo(() => searchTerms(query), [query]);
+  const shown = raffles.filter((r) => matchesSearch({ ...r, setName: r.setName ?? "" }, terms));
   const active = profiles.filter((p) => p.active);
   const hasFull = profiles.some((p) => !p.raffleOnly);
   const opened = panel && "id" in panel ? raffles.find((r) => r.id === panel.id) : undefined;
@@ -85,7 +81,7 @@ export function RafflesView({
       Add raffle
     </button>
   );
-  const row = (raffle: RaffleView) => (
+  const row = (raffle: RaffleRow) => (
     <RaffleRow
       key={raffle.id}
       raffle={raffle}
@@ -106,10 +102,10 @@ export function RafflesView({
 
   return (
     <>
-      <PageTabs title="Raffles" tabs={tabs} action={add} />
+      <PageTabs title="Active Raffles" tabs={tabs} action={add} />
       {add && <div className="mt-5 sm:hidden">{add}</div>}
 
-      {open.length > 0 && (active.length === 0 || !hasFull) && (
+      {raffles.length > 0 && (active.length === 0 || !hasFull) && (
         <p className="mt-5 text-sm text-[var(--color-warn)]">
           {active.length === 0
             ? "You can’t be entered until you "
@@ -121,40 +117,39 @@ export function RafflesView({
         </p>
       )}
 
-      {open.length > 0 ? (
-        <div className="mt-2">
-          <ul className={LIST}>{open.map(row)}</ul>
-        </div>
-      ) : (
-        <p className="py-20 text-center text-xl font-bold tracking-tight text-white">
-          No raffles are open
-        </p>
-      )}
-      {/* Only with a full profile: a raffle-only one's win is checked out with it. */}
-      {open.length > 0 && hasFull && (
-        <Link
-          href={profilesHref({ site: "target" })}
-          data-tip="Enter Target accounts that have no address or card saved. A win is checked out with one of your full profiles."
-          className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] underline decoration-[var(--color-edge-strong)] underline-offset-2 hover:text-white"
-        >
-          Add raffle-only profiles
-        </Link>
-      )}
+      <div className="mt-2 flex flex-wrap-reverse items-center justify-between gap-x-6 empty:hidden">
+        {/* Only with a full profile: a raffle-only one's win is checked out with it. */}
+        {raffles.length > 0 && hasFull && (
+          <Link
+            href={profilesHref({ site: "target" })}
+            data-tip="Enter Target accounts that have no address or card saved. A win is checked out with one of your full profiles."
+            className="inline-flex min-h-11 items-center text-sm text-[var(--color-muted)] underline decoration-[var(--color-edge-strong)] underline-offset-2 hover:text-white"
+          >
+            Add raffle-only profiles
+          </Link>
+        )}
+        {(raffles.length >= SEARCHABLE || terms.length > 0) && (
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            placeholder="Search"
+            aria-label="Search raffles"
+            className={`${FIELD} mt-3 min-h-11 w-full sm:mt-0 sm:min-h-0 sm:w-72`}
+          />
+        )}
+      </div>
 
-      {closed.length > 0 && (
-        <section className="mt-12">
-          <h2 className={SECTION_TITLE}>Closed</h2>
-          <ul className={LIST}>{shownClosed.map(row)}</ul>
-          {shownClosed.length < closed.length && (
-            <button
-              type="button"
-              onClick={() => setAllClosed(true)}
-              className={`${BUTTON_OUTLINE_SM} mt-4 min-h-11 sm:min-h-9`}
-            >
-              Show all {closed.length} closed raffles
-            </button>
-          )}
-        </section>
+      {raffles.length === 0 ? (
+        <p className="py-20 text-center text-xl font-bold tracking-tight text-white">
+          No active raffles
+        </p>
+      ) : shown.length === 0 ? (
+        <p role="status" className="py-14 text-center text-sm text-[var(--color-muted)]">
+          Nothing matches “{query.trim()}”
+        </p>
+      ) : (
+        <ul className={`${LIST} mt-2`}>{shown.map(row)}</ul>
       )}
 
       {panel?.kind === "add" && (
@@ -198,7 +193,7 @@ function RaffleRow({
   onSwitch,
   onOpen,
 }: {
-  raffle: RaffleView;
+  raffle: RaffleRow;
   entry: EntryChoice | undefined;
   profiles: PickProfile[];
   open: boolean;
@@ -207,23 +202,20 @@ function RaffleRow({
   onSwitch: () => void;
   onOpen: () => void;
 }) {
-  const closed = raffle.phase === "closed";
   return (
     <li>
       <div
         className={`${LIST_ROW} min-h-[4.75rem] py-3 sm:gap-x-4 ${open ? LIST_ROW_ON : LIST_ROW_OFF}`}
       >
         {/* Over the row's own button, which covers the rest of it. */}
-        {!closed && (
-          <span className="relative z-10 -mx-1 lg:mx-0">
-            <Switch
-              on={Boolean(entry)}
-              disabled={saving}
-              label={`Enter the ${raffle.name} raffle`}
-              onChange={onSwitch}
-            />
-          </span>
-        )}
+        <span className="relative z-10 -mx-1 lg:mx-0">
+          <Switch
+            on={Boolean(entry)}
+            disabled={saving}
+            label={`Enter the ${raffle.name} raffle`}
+            onChange={onSwitch}
+          />
+        </span>
         <ProductImage src={raffle.imageUrl} size="size-12 sm:size-14" />
         <span className="min-w-0 flex-1">
           {raffle.setName && (
@@ -239,11 +231,6 @@ function RaffleRow({
             {raffle.name}
           </button>
           <span className="mt-0.5 flex flex-wrap gap-x-3.5 text-xs text-[var(--color-muted)]">
-            <span>
-              {closed
-                ? `Closed ${raffle.dueDay}`
-                : `${raffle.phase === "upcoming" ? `Starts ${raffle.startsDay}. ` : ""}Enter by ${raffle.dueLabel}`}
-            </span>
             {raffle.priceCents !== null && <span>{money(raffle.priceCents)}</span>}
             {raffle.pasFeeCents !== null && (
               <span>PAS fee {money(raffle.pasFeeCents)} if you win</span>

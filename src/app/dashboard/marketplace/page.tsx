@@ -139,7 +139,7 @@ export default async function MarketplacePage({
     const [open, batches, products, payment, mailboxes] = await Promise.all([
       getOpenClaims(me, now),
       getSellerBatches(me, now),
-      getProductChoices(now),
+      getProductChoices(),
       getStaffPayment(me),
       getSellerMailboxes(me),
     ]);

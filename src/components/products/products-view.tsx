@@ -41,7 +41,13 @@ import { TARGET_PRODUCTS_PATH } from "@/lib/products/paths";
 import { draftOf, qtyIn, runsOn, sharedQty } from "@/lib/products/pick-draft";
 import { overLimit } from "@/lib/products/qty";
 import type { Choice } from "@/lib/products/selection";
-import { groupByLine, groupBySet, searchGroups, searchTerms } from "@/lib/products/sets";
+import {
+  groupByLine,
+  groupBySet,
+  SEARCHABLE,
+  searchGroups,
+  searchTerms,
+} from "@/lib/products/sets";
 import { SKU_LISTS } from "@/lib/products/sku-lists";
 import { siteStyle } from "@/lib/sites";
 
@@ -60,9 +66,6 @@ type Panel =
 
 /** A product just switched on, which is what the server makes of it. */
 const SWITCHED_ON: Choice = { all: true, profileIds: [], qty: null, profileQty: {} };
-
-/** Fewer than this are all in view already. */
-const SEARCHABLE = 9;
 
 const tool = `${BUTTON_OUTLINE_SM} min-h-11 sm:min-h-9`;
 const quiet = `${BUTTON_QUIET} min-h-11 whitespace-nowrap sm:min-h-8`;

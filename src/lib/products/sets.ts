@@ -26,6 +26,9 @@ export function bySetOrder(a: Listed, b: Listed): number {
 /** Lowercased with accents taken off, so "pokemon" finds "Pokémon". */
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/** How many it takes for a list to have a search box: fewer are all in view already. */
+export const SEARCHABLE = 9;
+
 /** A search box's text as the words to find: "Pokémon  ETB" -> ["pokemon", "etb"]. */
 export function searchTerms(query: string): string[] {
   return fold(query).split(/\s+/).filter(Boolean);

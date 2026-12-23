@@ -11,22 +11,18 @@ import {
   getRaffles,
 } from "@/db/queries/raffles";
 import { requireMember } from "@/lib/auth/guard";
-import { toRaffleView } from "@/lib/raffles/entries";
 
 export const dynamic = "force-dynamic";
 
 /** The only retailer whose raffles are run. */
 const SITE = "target";
 
-/** Target's raffles, and which of a member's profiles are entered in each. */
+/** Target's active raffles, and which of a member's profiles are entered in each. */
 export default async function RafflesPage() {
   const viewer = await requireMember();
-  // One instant for the whole page, so a raffle is open or closed everywhere on it at once.
-  const now = new Date();
-
   const [tabs, raffles, entries, profiles, logins, counts, products] = await Promise.all([
     productTabs(viewer, "raffles"),
-    getRaffles(SITE, { includeClosed: true, now }),
+    getRaffles(SITE),
     getMemberRaffleEntries(viewer.discordUserId, SITE),
     getPickableProfiles(viewer.discordUserId, SITE),
     getMemberRaffleLogins(viewer.discordUserId, SITE),
@@ -40,7 +36,7 @@ export default async function RafflesPage() {
       <main className={MEMBER_PAGE}>
         <RafflesView
           tabs={tabs}
-          raffles={raffles.map((raffle) => toRaffleView(raffle, now))}
+          raffles={raffles}
           profiles={[
             ...profiles,
             ...logins.map(({ id, email, active }) => ({

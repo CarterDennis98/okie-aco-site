@@ -1375,15 +1375,14 @@ model ProductSelectionQty {
 // profile, and the Shikari export builds those from these rows -- "Target Raffles <n>" task
 // groups of up to ten raffles, holding a task for each profile entered (lib/shikari/build.ts).
 //
-// An admin lists each raffle under "Live Raffles" on Target Products: the product, when the
-// raffle starts on Target, and when entries are due. Members can enter from the moment it is
-// listed until entries are due -- before it starts included -- with every profile they hold
-// there or only the ones they pick, exactly like a product pick. OPT-IN, like a pick: no row,
-// no entry.
+// An admin lists each raffle the bots are checking under "Active Raffles", beside Target
+// Products, and takes it down when they stop. It has no dates (since 2026-12-23): while it's
+// listed, members can enter it, change which profiles are in it and withdraw, with every profile
+// they hold there or only the ones they pick, exactly like a product pick. OPT-IN, like a pick:
+// no row, no entry.
 //
-// A raffle stays in every export until an admin deletes it, due or not. What Shikari does
-// with an entry task once entries close isn't the site's to guess, so a raffle leaves the
-// backups only when it leaves the site.
+// A raffle is in every export for as long as it's listed, and leaves the backups with the next
+// one after it's taken down.
 
 model Raffle {
   id      String @id @default(uuid())
@@ -1410,10 +1409,11 @@ model Raffle {
   // listed.
   pasFeeCents Int?    @map("pas_fee_cents")
 
-  // When the raffle starts on Target, and when entries are due. Members can enter, change or
-  // withdraw an entry until `dueAt`; before `startsAt` too.
-  startsAt DateTime @map("starts_at") @db.Timestamptz(3)
-  dueAt    DateTime @map("due_at") @db.Timestamptz(3)
+  // NOT USED since 2026-12-23, when raffles stopped having dates: nothing reads or writes these.
+  // Kept, and only made optional, because the release before still read them while this one's
+  // migration went in. A later migration can drop both.
+  startsAt DateTime? @map("starts_at") @db.Timestamptz(3)
+  dueAt    DateTime? @map("due_at") @db.Timestamptz(3)
 
   createdBy String   @map("created_by")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1422,9 +1422,8 @@ model Raffle {
   entries RaffleEntry[]
 
   // One raffle per product at a time: its Shikari entries are found by the SKU, and two raffles
-  // for one would enter every member twice. Delete the old one to raffle a product again.
+  // for one would enter every member twice.
   @@unique([siteKey, sku])
-  @@index([siteKey, dueAt])
   @@map("raffles")
 }
 

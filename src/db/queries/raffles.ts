@@ -27,8 +27,6 @@ export type RaffleRow = {
   priceCents: number | null;
   /** The PAS fee per unit on a win; null for none listed. See Raffle.pasFeeCents. */
   pasFeeCents: number | null;
-  startsAt: Date;
-  dueAt: Date;
   createdAt: Date;
 };
 
@@ -41,38 +39,21 @@ const RAFFLE_SELECT = {
   imageUrl: true,
   priceCents: true,
   pasFeeCents: true,
-  startsAt: true,
-  dueAt: true,
   createdAt: true,
 } as const;
 
-/**
- * A retailer's raffles still taking entries, soonest due first. `includeClosed` adds the ones
- * that are due, after them -- for the page's "Closed" list, and the export's groups.
- */
-export async function getRaffles(
-  siteKey: string,
-  { includeClosed = false, now = new Date() }: { includeClosed?: boolean; now?: Date } = {},
-): Promise<RaffleRow[]> {
-  const rows = await prisma.raffle.findMany({
-    where: { siteKey, ...(includeClosed ? {} : { dueAt: { gt: now } }) },
-    orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }],
+/** A retailer's raffles, newest first. Each is open to entries until an admin takes it down. */
+export async function getRaffles(siteKey: string): Promise<RaffleRow[]> {
+  return prisma.raffle.findMany({
+    where: { siteKey },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     select: RAFFLE_SELECT,
   });
-  // Closed ones after every open one, most recently closed first: an admin's list leads with
-  // what members can still enter.
-  const open = rows.filter((r) => r.dueAt > now);
-  const closed = rows.filter((r) => r.dueAt <= now).reverse();
-  return [...open, ...closed];
 }
 
-/** Whether a member has a raffle to enter, or an entry in a closed one. */
-export async function hasRaffles(discordUserId: string): Promise<boolean> {
-  const raffle = await prisma.raffle.findFirst({
-    where: { OR: [{ dueAt: { gt: new Date() } }, { entries: { some: { discordUserId } } }] },
-    select: { id: true },
-  });
-  return raffle !== null;
+/** Whether there's any raffle to enter. */
+export async function hasRaffles(): Promise<boolean> {
+  return (await prisma.raffle.findFirst({ select: { id: true } })) !== null;
 }
 
 /**
@@ -157,7 +138,7 @@ export type RaffleCount = {
   profiles: number;
   /** Active raffle-only logins it enters. */
   logins: number;
-  /** Entries on file, whatever their profiles: what deleting it deletes. */
+  /** Entries on file, whatever their profiles: what taking it down deletes. */
   entries: number;
 };
 
@@ -167,10 +148,7 @@ export type RaffleCount = {
  * entry tasks with, so the two never disagree.
  */
 export async function getRaffleCounts(siteKey: string): Promise<Record<string, RaffleCount>> {
-  const [raffles, entries] = await Promise.all([
-    getRaffles(siteKey, { includeClosed: true }),
-    getRaffleEntries(siteKey),
-  ]);
+  const [raffles, entries] = await Promise.all([getRaffles(siteKey), getRaffleEntries(siteKey)]);
   const members = [...new Set(entries.map((e) => e.discordUserId))];
   const [profiles, logins] = await Promise.all([
     prisma.vaultProfile.findMany({

@@ -1,13 +1,15 @@
 /**
- * A raffle's times, in Central: how an admin types them and how members read them.
+ * A won raffle's times, in Central: how a Marketplace seller types them and members read them.
  *
- * They're stored as instants, but Target posts them as wall-clock times -- "entries close
- * 11/23 at 11:59 PM CT" -- and that's what the admin types and what members should see. So
- * both directions go through America/Chicago, the zone every drop on the site is named in,
- * and never the browser's own: an admin who is travelling mustn't move a deadline an hour.
+ * They're stored as instants, but Target posts them as wall-clock times -- "check out by 11/23
+ * at 11:59 PM CT" -- and that's what the seller types and what members should see. So both
+ * directions go through America/Chicago, the zone every drop on the site is named in, and never
+ * the browser's own: a seller who is travelling mustn't move a deadline an hour.
  *
- * Pure, and free of server code: the page renders the labels, the editor fills its inputs,
- * and the actions read what was typed, all with these.
+ * The raffles listed on Target Products have no times: each is up until an admin takes it down.
+ *
+ * Pure, and free of server code: the page renders the labels, the forms fill their inputs, and
+ * the actions read what was typed, all with these.
  */
 
 export const RAFFLE_ZONE = "America/Chicago";
@@ -87,18 +89,6 @@ const LABEL = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   timeZone: RAFFLE_ZONE,
 });
-
-const DAY = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  timeZone: RAFFLE_ZONE,
-});
-
-/** "Sun, Nov 23" -- the Central day it falls on. */
-export function raffleDayLabel(date: Date): string {
-  return DAY.format(date);
-}
 
 /** "Sun, Nov 23, 11:59 PM CT" -- a raffle time as members read it. */
 export function raffleTimeLabel(date: Date): string {

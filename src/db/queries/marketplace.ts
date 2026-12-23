@@ -868,13 +868,12 @@ export type ProductChoice = {
  * The listing form's product search: the SKU list and the raffles on the Marketplace's
  * retailers, newest raffles first. Free text is always allowed besides.
  */
-export async function getProductChoices(now: Date = new Date()): Promise<ProductChoice[]> {
-  const recent = new Date(now.getTime() - 45 * 86_400_000);
+export async function getProductChoices(): Promise<ProductChoice[]> {
   const sites = MARKET_SITES.map((site) => site.key);
   const [raffles, products] = await Promise.all([
     prisma.raffle.findMany({
-      where: { siteKey: { in: sites }, dueAt: { gt: recent } },
-      orderBy: { dueAt: "desc" },
+      where: { siteKey: { in: sites } },
+      orderBy: { createdAt: "desc" },
       select: { siteKey: true, name: true, setName: true, sku: true, url: true, imageUrl: true, priceCents: true },
     }),
     prisma.dropProduct.findMany({

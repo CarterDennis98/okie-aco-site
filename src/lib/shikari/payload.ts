@@ -55,9 +55,9 @@ import { normalizePhone } from "@/lib/vault/profile-input";
  * since a product started on both is a member checked out twice.
  *
  * Every raffle on the site goes out, with the raffles each profile is entered in, for the
- * builder's raffle groups. And since a raffle has a deadline, the members whose entries fall
- * between the instances -- profiles one being built would run, whose member isn't ticked on it
- * -- come back too, for the review to name (RaffleGap).
+ * builder's raffle groups. The members whose entries fall between the instances -- profiles one
+ * being built would run, whose member isn't ticked on it -- come back too, for the review to
+ * name (RaffleGap).
  *
  * So do the members' RAFFLE-ONLY logins (VaultAccount.raffleOnly) -- the operator's, switched
  * on -- each with its password, mailbox and the raffles it's entered in, for the builder's
@@ -256,8 +256,8 @@ export async function buildShikariPayload(
     }),
     // The Miscellaneous line's sets: their products go only where the line runs.
     getSetsInLine(SHIKARI_SITE, MISC_LINE),
-    // Every raffle, open or closed: one stays in the backups until it's deleted.
-    getRaffles(SHIKARI_SITE, { includeClosed: true }),
+    // Every raffle on the site: one stays in the backups until it's taken down.
+    getRaffles(SHIKARI_SITE),
     // Every member's entries, not only the picked members': what the gaps are found from.
     getRaffleEntries(SHIKARI_SITE),
     // Every raffle-only login on file, any runner's: what tells an account-only entry of ours

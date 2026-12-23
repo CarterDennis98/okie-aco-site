@@ -5,11 +5,12 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { requireMember } from "@/lib/auth/guard";
 import { RAFFLES_PATH } from "@/lib/products/paths";
-import { raffleTimeLabel } from "@/lib/raffles/time";
 import { siteTakesRaffleLogins } from "@/lib/sites";
 
 /**
- * A member entering a raffle, narrowing an entry to some of their profiles, or withdrawing.
+ * A member entering a raffle, changing which of their profiles are in it, or withdrawing -- all
+ * of it at any time, for as long as the raffle is listed. The next export follows: it makes the
+ * tasks of what came in and drops the tasks of what came out.
  *
  * Every write is narrowed to the signed-in member: the id comes from the guard, never the
  * request, and a profile id in the request counts only if it is theirs and on the raffle's
@@ -19,12 +20,6 @@ import { siteTakesRaffleLogins } from "@/lib/sites";
  * The profiles listed can be either kind (EntryChoice): full profiles, and on Target raffle-only
  * logins. They come in one list, as the member picked them, and are sorted out here -- each id
  * must be one of theirs or the other, and nothing else counts.
- *
- * Once entries are due nothing can be ADDED -- no new entry, no profile put in or back in --
- * because by then the export has run on what was there and the drawing may be closed. Taking
- * out works at any time, a whole entry or some of its profiles: the admin moved that line on
- * 2026-12-12, so a member who can't take a win any more isn't checked out for one. The next
- * export drops the task of whatever came out.
  */
 
 const input = z
@@ -49,7 +44,7 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
 
   const raffle = await prisma.raffle.findUnique({
     where: { id: raffleId },
-    select: { siteKey: true, dueAt: true },
+    select: { siteKey: true },
   });
   if (!raffle) return { ok: false, error: "That raffle isn't listed any more. Reload the page." };
 
@@ -78,35 +73,6 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
     }
     profileIds = profiles.map((p) => p.id);
     accountIds = logins.map((l) => l.id);
-  }
-
-  // Entries are due: withdrawing is all that's left. Off always is one; anything else must
-  // leave the entry holding no profile it didn't already -- so "all" only where it is all
-  // already, and "some" only of what's in.
-  if (raffle.dueAt <= new Date() && mode !== "off") {
-    const due = raffleTimeLabel(raffle.dueAt);
-    const entry = await prisma.raffleEntry.findUnique({
-      where: { raffleId_discordUserId: { raffleId, discordUserId: viewer.discordUserId } },
-      select: {
-        allProfiles: true,
-        profiles: { select: { profileId: true } },
-        accounts: { select: { accountId: true } },
-      },
-    });
-    if (!entry) {
-      return { ok: false, error: `Entries were due ${due}, so you can't enter now.` };
-    }
-    const had = new Set([
-      ...entry.profiles.map((p) => p.profileId),
-      ...entry.accounts.map((a) => a.accountId),
-    ]);
-    const adds = !entry.allProfiles && (mode === "all" || picked.some((id) => !had.has(id)));
-    if (adds) {
-      return {
-        ok: false,
-        error: `Entries were due ${due}, so a profile can't be added now. You can still withdraw.`,
-      };
-    }
   }
 
   try {

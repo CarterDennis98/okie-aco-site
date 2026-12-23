@@ -143,7 +143,7 @@ export async function findSellerWins(
   const keys = [...found.keys()];
   const accounts = [...new Set([...found.values()].map((f) => f.win.account).filter((a): a is string => Boolean(a)))];
   const [products, fromEmails, recent] = await Promise.all([
-    options.products ?? getProductChoices(now),
+    options.products ?? getProductChoices(),
     keys.length
       ? prisma.marketListing.findMany({ where: { sellerId, winEmailKey: { in: keys } }, select: { winEmailKey: true } })
       : Promise.resolve([]),

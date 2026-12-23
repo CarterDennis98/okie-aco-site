@@ -6,12 +6,12 @@ import { ProductSearch } from "@/components/products/product-search";
 import { Field } from "@/components/ui/field";
 import { PanelForm } from "@/components/ui/side-panel";
 import type { CatalogProduct } from "@/db/queries/products";
+import type { RaffleRow } from "@/db/queries/raffles";
 import { PRODUCT_NAME_LIMIT, nameFromTargetUrl, targetSku } from "@/lib/products/product-input";
 import { createRaffle, deleteRaffle, updateRaffle } from "@/lib/raffles/admin-actions";
-import type { RaffleView } from "@/lib/raffles/entries";
 import { EMPTY_RAFFLE, parseRaffleInput, type RaffleFields } from "@/lib/raffles/raffle-input";
 
-function fieldsOf(raffle: RaffleView): RaffleFields {
+function fieldsOf(raffle: RaffleRow): RaffleFields {
   return {
     url: raffle.url,
     sku: raffle.sku,
@@ -20,8 +20,6 @@ function fieldsOf(raffle: RaffleView): RaffleFields {
     price: priceText(raffle.priceCents),
     pasFee: priceText(raffle.pasFeeCents),
     imageUrl: raffle.imageUrl ?? "",
-    startsAt: raffle.startsInput,
-    dueAt: raffle.dueInput,
   };
 }
 
@@ -30,8 +28,7 @@ function fieldsOf(raffle: RaffleView): RaffleFields {
  * shorter name, and one that isn't listed goes in by its link, which gives its SKU and name
  * unless they were typed by hand.
  *
- * Times are Central, as Target posts them; see lib/raffles/time.ts. Checked here for a fast
- * answer and again by the action, which is the check that holds.
+ * Checked here for a fast answer and again by the action, which is the check that holds.
  */
 export function RaffleForm({
   raffle,
@@ -40,9 +37,9 @@ export function RaffleForm({
   onDone,
 }: {
   /** Null to add one. */
-  raffle: RaffleView | null;
+  raffle: RaffleRow | null;
   products: CatalogProduct[];
-  /** Entries on file for it: what deleting it deletes. */
+  /** Members with an entry on file for it: what taking it down deletes. */
   entries?: number;
   onDone: () => void;
 }) {
@@ -71,7 +68,7 @@ export function RaffleForm({
     },
   });
 
-  /** All but the times and the PAS fee: a win isn't charged what a checkout of the product is. */
+  /** All but the PAS fee: a win isn't charged what a checkout of the product is. */
   function pick(product: CatalogProduct) {
     setFields((current) => ({
       ...current,
@@ -86,7 +83,7 @@ export function RaffleForm({
   }
 
   async function save() {
-    const checked = parseRaffleInput(fields, { isNew: !raffle });
+    const checked = parseRaffleInput(fields);
     if (!checked.ok) return checked;
     return raffle ? updateRaffle({ id: raffle.id, fields }) : createRaffle({ fields });
   }
@@ -100,10 +97,10 @@ export function RaffleForm({
       remove={
         raffle
           ? {
-              label: "Delete raffle",
-              pending: "Deleting…",
-              question: `Delete ${raffle.name}${entries > 0 ? ` and its ${entries} entr${entries === 1 ? "y" : "ies"}` : ""}? This can’t be undone.`,
-              action: () => deleteRaffle({ id: raffle.id, entries }),
+              label: "Take down raffle",
+              pending: "Taking down…",
+              question: `Take down ${raffle.name}?${entries > 0 ? ` ${entries} member${entries === 1 ? " is" : "s are"} entered, and would have to enter again if you list it later.` : ""}`,
+              action: () => deleteRaffle({ id: raffle.id }),
               onDone,
             }
           : undefined
@@ -120,10 +117,6 @@ export function RaffleForm({
         </div>
         <Field label="PAS fee per unit if they win" inputMode="decimal" {...bind("pasFee")} />
         <ImageField {...bind("imageUrl")} />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Starts (Central time)" type="datetime-local" {...bind("startsAt")} />
-          <Field label="Entries due (Central time)" type="datetime-local" {...bind("dueAt")} />
-        </div>
       </div>
     </PanelForm>
   );

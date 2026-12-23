@@ -6,7 +6,7 @@
  * The properties with something behind them: a member's raffle entries follow their profiles
  * through the main/backup split -- the first five (Target's soft cap, in name order) on the
  * main instance, the rest on the backup -- so no profile is entered from two bots; every
- * raffle on the site goes out to every instance, open or closed; and a member whose entries an
+ * raffle on the site goes out to every instance, whoever has entered it; and a member whose entries an
  * instance here would run, but who isn't ticked on it, is named rather than silently left out
  * -- while nobody is named for a profile on a bot the export has no instance for. The
  * Miscellaneous line goes only to an instance whose box is ticked, with its tasks section on,
@@ -41,7 +41,7 @@ const FOURTH = "999900000000001114";
 const FIFTH = "999900000000001115";
 const PREFIX = "raffle-pay-spec-";
 const SKU = "99800001";
-const CLOSED_SKU = "99800002";
+const QUIET_SKU = "99800002";
 /** In a set of the Miscellaneous line. */
 const LINE_SKU = "99800011";
 /** In a set of no line: runs from "Target". */
@@ -118,27 +118,22 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
     for (let i = 1; i <= 7; i++) await profile(OPERATOR, `${PREFIX}op - ${i}`);
     await profile(OTHER, `${PREFIX}other - 1`);
 
-    const day = 86_400_000;
     const raffle = await prisma.raffle.create({
       data: {
         siteKey: SITE,
         sku: SKU,
         name: `${PREFIX}open raffle`,
         url: `https://www.target.com/p/x/-/A-${SKU}`,
-        startsAt: new Date(Date.now() - day),
-        dueAt: new Date(Date.now() + day),
         createdBy: OPERATOR,
       },
     });
-    // Closed, but still on the site: still in every export.
+    // Nobody has entered this one: still in every export, as every raffle listed is.
     await prisma.raffle.create({
       data: {
         siteKey: SITE,
-        sku: CLOSED_SKU,
-        name: `${PREFIX}closed raffle`,
-        url: `https://www.target.com/p/x/-/A-${CLOSED_SKU}`,
-        startsAt: new Date(Date.now() - 3 * day),
-        dueAt: new Date(Date.now() - day),
+        sku: QUIET_SKU,
+        name: `${PREFIX}quiet raffle`,
+        url: `https://www.target.com/p/x/-/A-${QUIET_SKU}`,
         createdBy: OPERATOR,
       },
     });
@@ -166,12 +161,12 @@ describe.skipIf(!canRun)("the Shikari payload's raffles", () => {
 
     expect(entered(main.profiles)).toEqual([1, 2, 3, 4, 5].map((i) => `${PREFIX}op - ${i}`));
     expect(entered(backup.profiles)).toEqual([6, 7].map((i) => `${PREFIX}op - ${i}`));
-    // Both instances are told of both raffles: the closed one keeps its group until deleted.
+    // Both instances are told of both raffles, whoever has entered them.
     for (const desired of result.instances) {
       expect(desired.raffles).toEqual(
         expect.arrayContaining([
           { sku: SKU, name: `${PREFIX}open raffle` },
-          { sku: CLOSED_SKU, name: `${PREFIX}closed raffle` },
+          { sku: QUIET_SKU, name: `${PREFIX}quiet raffle` },
         ]),
       );
     }
@@ -536,7 +531,7 @@ async function cleanupProducts() {
 
 async function cleanup() {
   await cleanupProducts();
-  await prisma.raffle.deleteMany({ where: { sku: { in: [SKU, CLOSED_SKU] } } });
+  await prisma.raffle.deleteMany({ where: { sku: { in: [SKU, QUIET_SKU] } } });
   const members = [OPERATOR, OTHER, THIRD, FOURTH, FIFTH];
   await prisma.vaultExport.deleteMany({ where: { targetDiscordId: { in: members } } });
   await prisma.vaultProfile.deleteMany({ where: { name: { startsWith: PREFIX } } });
