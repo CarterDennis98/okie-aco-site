@@ -53,7 +53,7 @@ export type FoundWin = {
   /** ISO; when the email says it has to be bought by. */
   expiresAt: string | null;
   expiresText: string | null;
-  /** The listed product it most likely is, from the SKU list or Live Raffles. */
+  /** The listed product it most likely is, from the SKU list or the raffles. */
   product: Pick<ProductChoice, "name" | "setName" | "sku" | "url" | "imageUrl" | "priceCents"> | null;
   /** The product as the email names it, when no listed one matched. */
   productName: string | null;

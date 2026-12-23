@@ -39,7 +39,7 @@ import { siteStyle } from "@/lib/sites";
 /**
  * "List wins" and a batch's "Edit" -- a native <dialog>, like the raffle editor.
  *
- * The product is picked from Target Products and Live Raffles, or typed in: picking only fills
+ * The product is picked from the Target products and raffles, or typed in: picking only fills
  * the fields, its set included ("ETB" alone says little). A new listing can be many identical
  * wins at once -- paste the winning accounts' emails, one per line, and each becomes its own win
  * (that's how order emails find the right claim later, so it comes first), or just say how

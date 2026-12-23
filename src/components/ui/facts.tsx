@@ -39,3 +39,21 @@ export function Fact({
     </>
   );
 }
+
+/** A few details across the top of a panel, each under its label. An empty one is left out. */
+export function PanelFacts({ facts }: { facts: Record<string, ReactNode> }) {
+  return (
+    <dl className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
+      {Object.entries(facts).map(
+        ([label, value]) =>
+          value !== null &&
+          value !== undefined && (
+            <div key={label}>
+              <dt className="text-xs text-[var(--color-muted)]">{label}</dt>
+              <dd className="mt-0.5 text-white tabular-nums">{value}</dd>
+            </div>
+          ),
+      )}
+    </dl>
+  );
+}

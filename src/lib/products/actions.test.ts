@@ -11,13 +11,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/db/client";
-import {
-  getDropStats,
-  getMemberChoices,
-  getSelectionCounts,
-  getSkusForProfiles,
-} from "@/db/queries/products";
-import { saveProductChoice, saveProductQty } from "@/lib/products/actions";
+import { getMemberChoices, getSelectionCounts, getSkusForProfiles } from "@/db/queries/products";
+import { saveProductChoice } from "@/lib/products/actions";
 import { MAX_QTY } from "@/lib/products/qty";
 
 const asking = vi.hoisted(() => ({ viewer: { discordUserId: "" } }));
@@ -123,10 +118,6 @@ describe.skipIf(!canRun)("member product picks", () => {
 
   it("runs a product on every profile, or only the ones picked", async () => {
     as(ALICE);
-    // Site-wide figures: measured as the change these picks make, so the database's other
-    // rows can't move them. Only figures about PROFILES are compared: the count of live
-    // products would move with any other test adding one meanwhile.
-    const before = await getDropStats(SITE);
     expect(await saveProductChoice({ productIds: [products[1].id], mode: "all" })).toEqual({
       ok: true,
     });
@@ -154,27 +145,6 @@ describe.skipIf(!canRun)("member product picks", () => {
     const counts = await getSelectionCounts(SITE);
     expect(counts[products[0].id]).toEqual({ members: 1, profiles: 1, billElsewhere: 0 });
     expect(counts[products[1].id]).toEqual({ members: 1, profiles: 2, billElsewhere: 0 });
-
-    const after = await getDropStats(SITE);
-    expect({
-      running: after.running - before.running,
-      profilesRunning: after.profilesRunning - before.profilesRunning,
-      // Alice runs two products; three profile-product lines between her two profiles.
-      selections: after.selections - before.selections,
-      runs: after.runs - before.runs,
-      watched: after.watched - before.watched,
-    }).toEqual({
-      running: 1,
-      profilesRunning: 2,
-      selections: 2,
-      runs: 3,
-      watched: 2,
-    });
-    // Bob picked nothing, and says so by name; Alice is off that list now.
-    const idle = after.idle.map((m) => m.discordUserId);
-    expect(idle).toContain(BOB);
-    expect(idle).not.toContain(ALICE);
-    expect(before.idle.map((m) => m.discordUserId)).toContain(ALICE);
   });
 
   it("switches a product off, and back to all profiles, dropping the narrowed list", async () => {
@@ -233,53 +203,51 @@ describe.skipIf(!canRun)("member product picks", () => {
   it("sets a qty for every profile or one profile's own, and the export reads it", async () => {
     as(ALICE);
     const id = products[1].id;
+    const { a1, a2 } = profileIds;
     const qtyOf = async () => {
       const { qty } = await getSkusForProfiles(SITE, [
-        { id: profileIds.a1, discordUserId: ALICE },
-        { id: profileIds.a2, discordUserId: ALICE },
+        { id: a1, discordUserId: ALICE },
+        { id: a2, discordUserId: ALICE },
       ]);
-      return [qty.get(profileIds.a1), qty.get(profileIds.a2)];
+      return [qty.get(a1), qty.get(a2)];
     };
     const choice = async () => (await getMemberChoices(ALICE, SITE))[id];
+    const save = (pick: object) => saveProductChoice({ productIds: [id], mode: "all", ...pick });
 
     // 1 on every profile, but a2 buys 4: a qty of its own, kept as picked.
-    expect(await saveProductQty({ productId: id, qty: 1 })).toEqual({ ok: true });
-    expect(await saveProductQty({ productId: id, qty: 4, profileId: profileIds.a2 })).toEqual({
-      ok: true,
-    });
-    expect(await choice()).toEqual({
-      all: true,
-      profileIds: [],
-      qty: 1,
-      profileQty: { [profileIds.a2]: 4 },
-    });
+    expect(await save({ qty: 1, profileQty: { [a2]: 4 } })).toEqual({ ok: true });
+    expect(await choice()).toEqual({ all: true, profileIds: [], qty: 1, profileQty: { [a2]: 4 } });
     expect(await qtyOf()).toEqual([{ "99000002": 1 }, { "99000002": 4 }]);
 
+    // Saving the profiles alone leaves both be.
+    await save({});
+    expect(await choice()).toMatchObject({ qty: 1, profileQty: { [a2]: 4 } });
+
     // A profile's own qty that is the pick's anyway goes: it follows the pick again.
-    await saveProductQty({ productId: id, qty: 1, profileId: profileIds.a2 });
+    await save({ qty: 1, profileQty: { [a2]: 1 } });
     expect((await choice())?.profileQty).toEqual({});
 
-    // One qty for every profile sets every profile's own aside.
-    await saveProductQty({ productId: id, qty: 2, profileId: profileIds.a2 });
-    await saveProductQty({ productId: id, qty: null });
+    // A qty with nobody's own beside it sets every profile's own aside.
+    await save({ qty: 1, profileQty: { [a2]: 3 } });
+    await save({ qty: null });
     expect(await choice()).toMatchObject({ qty: null, profileQty: {} });
     expect(await qtyOf()).toEqual([{}, {}]);
 
-    // Narrowing the pick keeps its qty; a profile it no longer runs on buys none of it.
-    await saveProductQty({ productId: id, qty: 1 });
-    await saveProductChoice({ productIds: [id], mode: "some", profileIds: [profileIds.a1] });
+    // Profiles and qty in one save; a profile it doesn't run on buys none of it.
+    await save({ mode: "some", profileIds: [a1], qty: 1 });
     expect(await qtyOf()).toEqual([{ "99000002": 1 }, {}]);
 
     // Switching it off forgets the qty with the pick.
-    await saveProductChoice({ productIds: [id], mode: "off" });
-    await saveProductChoice({ productIds: [id], mode: "all" });
+    await save({ mode: "off" });
+    await save({});
     expect(await choice()).toMatchObject({ qty: null, profileQty: {} });
   });
 
   it("runs a product limited to 1 at 1 until a qty is picked, and keeps a pick past it", async () => {
     as(ALICE);
+    const { a1, a2 } = profileIds;
     // Its own product, so the limit can't move what the other tests read.
-    const limited = await prisma.dropProduct.create({
+    const { id } = await prisma.dropProduct.create({
       data: {
         siteKey: SITE,
         setName: `${PREFIX}set`,
@@ -291,63 +259,59 @@ describe.skipIf(!canRun)("member product picks", () => {
       },
       select: { id: true },
     });
-    const id = limited.id;
     const qtyOf = async () => {
       const { qty, catalog } = await getSkusForProfiles(SITE, [
-        { id: profileIds.a1, discordUserId: ALICE },
-        { id: profileIds.a2, discordUserId: ALICE },
+        { id: a1, discordUserId: ALICE },
+        { id: a2, discordUserId: ALICE },
       ]);
       // The export's to apply: the limit travels with the product, never into a pick.
       expect(catalog.find((p) => p.id === id)?.maxQty).toBe(1);
-      return [qty.get(profileIds.a1)?.["99000003"], qty.get(profileIds.a2)?.["99000003"]];
+      return [qty.get(a1)?.["99000003"], qty.get(a2)?.["99000003"]];
     };
     const choice = async () => (await getMemberChoices(ALICE, SITE))[id];
+    const save = (pick: object) => saveProductChoice({ productIds: [id], mode: "all", ...pick });
 
     // Switched on and left alone: no qty of its own, so it runs at the product's default --
     // its limit of 1, which the export fills in.
-    await saveProductChoice({ productIds: [id], mode: "all" });
+    await save({});
     expect(await choice()).toMatchObject({ qty: null, profileQty: {} });
     expect(await qtyOf()).toEqual([undefined, undefined]);
 
     // 2 on every profile is past the limit, and kept: warned on the page, never lowered.
-    expect(await saveProductQty({ productId: id, qty: 2 })).toEqual({ ok: true });
+    expect(await save({ qty: 2 })).toEqual({ ok: true });
     expect(await choice()).toMatchObject({ qty: 2, profileQty: {} });
     expect(await qtyOf()).toEqual([2, 2]);
 
-    // Back to every profile at the default; then a2 at 1 is the default anyway, so it
-    // follows the pick, while a2 at 2 is a qty of its own.
-    await saveProductQty({ productId: id, qty: null });
-    await saveProductQty({ productId: id, qty: 1, profileId: profileIds.a2 });
+    // Back to every profile at the default: then a2 at 1 is the default anyway, so it follows
+    // the pick, while a2 at 2 is a qty of its own.
+    await save({ qty: null, profileQty: { [a2]: 1 } });
     expect((await choice())?.profileQty).toEqual({});
-    await saveProductQty({ productId: id, qty: 2, profileId: profileIds.a2 });
-    expect((await choice())?.profileQty).toEqual({ [profileIds.a2]: 2 });
+    await save({ qty: null, profileQty: { [a2]: 2 } });
+    expect((await choice())?.profileQty).toEqual({ [a2]: 2 });
     expect(await qtyOf()).toEqual([undefined, 2]);
 
-    await saveProductChoice({ productIds: [id], mode: "off" });
+    await save({ mode: "off" });
     await prisma.dropProduct.delete({ where: { id } });
   });
 
-  it("refuses a qty for a product that's off, somebody else's profile, or out of range", async () => {
-    as(BOB);
-    expect(await saveProductQty({ productId: products[0].id, qty: 1 })).toEqual({
-      ok: false,
-      error: "Switch it on first, then pick a qty.",
-    });
+  it("refuses a qty for somebody else's profile, or out of range, and saves none of it", async () => {
     as(ALICE);
-    expect(
-      await saveProductQty({ productId: products[1].id, qty: 1, profileId: profileIds.b1 }),
-    ).toEqual({ ok: false, error: "That isn't your profile." });
+    const save = (pick: object) =>
+      saveProductChoice({ productIds: [products[1].id], mode: "all", ...pick });
     // Up to 10 is a member's to pick; 11 is refused like none, a fraction, or a string.
     expect(MAX_QTY).toBe(10);
-    expect(await saveProductQty({ productId: products[1].id, qty: MAX_QTY })).toEqual({ ok: true });
-    for (const qty of [0, MAX_QTY + 1, 1.5, "2"]) {
-      expect(await saveProductQty({ productId: products[1].id, qty })).toMatchObject({
+    expect(await save({ qty: MAX_QTY })).toEqual({ ok: true });
+
+    expect(await save({ qty: 1, profileQty: { [profileIds.b1]: 1 } })).toEqual({
+      ok: false,
+      error: "Those aren't your profiles.",
+    });
+    for (const bad of [0, MAX_QTY + 1, 1.5, "2"]) {
+      expect(await save({ qty: bad })).toMatchObject({ ok: false });
+      expect(await save({ qty: 1, profileQty: { [profileIds.a1]: bad } })).toMatchObject({
         ok: false,
       });
     }
-    expect(
-      await saveProductQty({ productId: products[1].id, qty: 1, discordUserId: BOB }),
-    ).toMatchObject({ ok: false });
     // None of the refusals touched the 10 saved above.
     expect((await getMemberChoices(ALICE, SITE))[products[1].id]).toMatchObject({
       qty: MAX_QTY,

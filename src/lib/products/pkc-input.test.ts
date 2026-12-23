@@ -1,5 +1,5 @@
 /**
- * "Post SKU" on Pokémon Center Products: the item number typed or read out of a pasted link,
+ * "Add product" on Pokémon Center Products: the item number typed or read out of a pasted link,
  * and the same rules as a Target product for the rest. The link members follow is built from
  * the number, so it can't disagree with it.
  */

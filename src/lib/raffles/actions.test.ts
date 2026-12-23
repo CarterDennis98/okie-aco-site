@@ -375,7 +375,7 @@ describe.skipIf(!canRun)("raffles", () => {
     }
     expect(await prisma.raffleEntry.count({ where: { raffleId } })).toBe(1);
 
-    // Alice's entry is still hers to read, under "Past raffles": the raffle is off the open
+    // Alice's entry is still hers to read, under "Closed": the raffle is off the open
     // list, and on the one with closed raffles, after every open one.
     as(ALICE);
     const open = await getRaffles(SITE);

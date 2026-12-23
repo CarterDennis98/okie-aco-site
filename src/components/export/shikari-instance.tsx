@@ -95,7 +95,7 @@ const SECTIONS: { key: keyof Sections; label: string; hint: string; within?: key
   {
     key: "raffles",
     label: "Raffles",
-    hint: `A “${RAFFLE_GROUP} <SKU>” task group per raffle on Target Products, with an entry for each profile entered. A raffle's group comes out once it's deleted there.`,
+    hint: `A “${RAFFLE_GROUP} <SKU>” task group per Target raffle, with an entry for each profile entered. A raffle's group comes out once the raffle is deleted.`,
   },
 ];
 

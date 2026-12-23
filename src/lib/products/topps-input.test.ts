@@ -1,5 +1,5 @@
 /**
- * "Post SKU" on Topps Products: a name is enough, because the page often isn't up until the
+ * "Add product" on Topps Products: a name is enough, because the page often isn't up until the
  * drop is. What's behind these: one product can't be posted twice whichever way its link was
  * copied, a link that isn't Topps's is refused, and a link is never invented where none was given.
  */

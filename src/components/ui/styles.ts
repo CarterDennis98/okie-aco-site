@@ -60,13 +60,15 @@ export const LABEL = "mb-1 block text-xs font-medium text-[var(--color-muted)]";
 export const PANEL = "rounded-panel border border-[var(--color-edge)] bg-[var(--color-surface)]";
 
 /**
- * A PANEL list's rows two to a line from `xl`, where the page (PAGE_WIDTH) is wide enough that a
- * row across all of it would be mostly empty, and one under another, divided, below that. For
- * lists of short rows -- products, SKUs, raffles. Goes on the <ul> beside PANEL; the <li>s need
- * nothing of their own. An odd row out sits on the left, with its right-hand slot left empty.
+ * A row that opens something, in a list as wide as the page: a line under it, and a fill out to
+ * the screen's edges on a phone. Its button covers it (`after:absolute after:inset-0`), and any
+ * other control in it sits above that (`relative z-10`). Height is the caller's.
  */
-export const ROWS_TWO_UP =
-  "divide-y divide-[var(--color-edge)] xl:grid xl:grid-cols-2 xl:divide-y-0 xl:*:border-[var(--color-edge)] xl:*:nth-[n+3]:border-t xl:*:odd:border-r";
+export const LIST_ROW =
+  "relative -mx-5 flex items-center gap-x-3 px-5 text-sm transition-colors after:pointer-events-none after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-[var(--color-edge)] sm:mx-0 sm:px-0 sm:after:inset-x-0";
+export const LIST_ROW_OFF = "hover:bg-[var(--color-surface)]";
+/** Its panel is open, or it's ticked. */
+export const LIST_ROW_ON = "bg-[var(--color-elevated)]";
 
 /**
  * A table's column labels, set on the header row: 12px semibold, sentence case, muted. Keep
@@ -188,7 +190,7 @@ export const COUNT =
 /** The amber count on anything waiting for an admin: pending changes, claimed payments. */
 export const COUNT_WARN = `${COUNT} bg-[var(--color-warn)] text-[var(--color-ink)]`;
 
-/** A count that's only a tally -- "Retired 3", "Past raffles 5" -- with nothing to act on. */
+/** A count that's only a tally, with nothing to act on. */
 export const COUNT_NEUTRAL = `${COUNT} bg-[var(--color-elevated)] text-[var(--color-fg)]`;
 
 /**

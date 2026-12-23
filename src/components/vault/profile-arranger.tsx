@@ -5,8 +5,9 @@ import type { VaultProfileSummary } from "@/db/queries/vault";
 import { siteStyle } from "@/lib/sites";
 import { reorderProfiles } from "@/lib/vault/actions";
 import { backupFrom } from "@/lib/vault/profile-status";
-import { useReorder } from "@/components/products/use-reorder";
+import { ReorderRow } from "@/components/ui/reorder-row";
 import { PanelForm } from "@/components/ui/side-panel";
+import { useReorder } from "@/components/ui/use-reorder";
 
 /**
  * "Reorder", in its panel: one retailer's profiles, to drag by the handle or move with the
@@ -22,9 +23,6 @@ import { PanelForm } from "@/components/ui/side-panel";
  * notification for every step of an arrangement.
  */
 
-const ARROW =
-  "inline-flex size-11 items-center justify-center rounded-control text-sm text-[var(--color-muted)] transition-colors hover:text-white disabled:opacity-30 sm:size-8";
-
 export function ProfileArranger({
   siteKey,
   profiles,
@@ -39,7 +37,7 @@ export function ProfileArranger({
   onDone: () => void;
 }) {
   const [order, setOrder] = useState<string[]>(() => profiles.map((profile) => profile.id));
-  const { move, handle, row, dragging, over } = useReorder(setOrder, order);
+  const reorder = useReorder(setOrder, order);
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
 
   /** The name a position takes. Falls back to the current one if the preview is short. */
@@ -72,23 +70,14 @@ export function ProfileArranger({
                 On the backup bot
               </li>
             ),
-            <li
+            <ReorderRow
               key={id}
-              {...row(id, index)}
-              className={
-                "flex min-h-14 items-center gap-3 border-b border-[var(--color-edge)] transition-colors " +
-                (over === id && dragging !== id ? "bg-[var(--color-elevated)]" : "") +
-                (dragging === id ? " opacity-50" : "")
-              }
+              reorder={reorder}
+              id={id}
+              index={index}
+              last={index === order.length - 1}
+              name={profile.name}
             >
-              <span
-                {...handle(id)}
-                title="Drag to reorder"
-                aria-hidden
-                className="hidden cursor-grab touch-none text-[var(--color-muted)] select-none hover:text-white sm:block"
-              >
-                ⠿
-              </span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-baseline gap-x-3">
                   <span
@@ -112,27 +101,7 @@ export function ProfileArranger({
                   </span>
                 </span>
               </span>
-              <span className="-mr-2 flex shrink-0 items-center">
-                <button
-                  type="button"
-                  onClick={() => move(index, index - 1)}
-                  disabled={index === 0}
-                  aria-label={`Move ${profile.name} up`}
-                  className={ARROW}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move(index, index + 1)}
-                  disabled={index === order.length - 1}
-                  aria-label={`Move ${profile.name} down`}
-                  className={ARROW}
-                >
-                  ↓
-                </button>
-              </span>
-            </li>,
+            </ReorderRow>,
           ];
         })}
       </ol>

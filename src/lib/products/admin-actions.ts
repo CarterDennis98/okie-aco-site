@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/auth/guard";
+import { TARGET_PRODUCTS_PATH } from "@/lib/products/paths";
 import {
   parseLineName,
   parseLogo,
@@ -119,7 +120,7 @@ export async function updateDropProduct(form: FormData): Promise<ProductResult> 
       });
     });
 
-    revalidatePath("/dashboard/products");
+    revalidatePath(TARGET_PRODUCTS_PATH);
     return { ok: true, id };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -164,7 +165,7 @@ export async function setDropProductActive(form: FormData): Promise<ProductResul
     }),
   ]);
 
-  revalidatePath("/dashboard/products");
+  revalidatePath(TARGET_PRODUCTS_PATH);
   return { ok: true, id };
 }
 
@@ -421,7 +422,7 @@ export async function saveDropSet(raw: unknown): Promise<SetResult> {
       return added.length;
     });
 
-    revalidatePath("/dashboard/products");
+    revalidatePath(TARGET_PRODUCTS_PATH);
     return { ok: true, added: saved };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, error: error.message };
@@ -489,7 +490,7 @@ export async function deleteDropSet(raw: unknown): Promise<DeleteSetResult> {
     }),
   ]);
 
-  revalidatePath("/dashboard/products");
+  revalidatePath(TARGET_PRODUCTS_PATH);
   return { ok: true, deleted: products.length };
 }
 
@@ -567,7 +568,7 @@ export async function saveSetOrder(raw: unknown): Promise<OrderResult> {
     return { ok: false, error: "Couldn't save that order. Nothing changed — try again." };
   }
 
-  revalidatePath("/dashboard/products");
+  revalidatePath(TARGET_PRODUCTS_PATH);
   return { ok: true };
 }
 
@@ -694,6 +695,6 @@ export async function saveProductLines(raw: unknown): Promise<LinesResult> {
     return { ok: false, error: "Couldn't save those product lines. Nothing changed — try again." };
   }
 
-  revalidatePath("/dashboard/products");
+  revalidatePath(TARGET_PRODUCTS_PATH);
   return { ok: true };
 }

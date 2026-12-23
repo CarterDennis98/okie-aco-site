@@ -46,22 +46,9 @@ export type SkuList = {
   filesBySignup: boolean;
   /** Whether a SKU's number means anything to a member. Topps has none; see topps-input.ts. */
   showSku: boolean;
-  /** The words on the page and in the editor that are this retailer's own. */
-  copy: {
-    skuLabel: string;
-    skuPlaceholder: string;
-    skuHint: string;
-    namePlaceholder: string;
-    setLabel: string;
-    setPlaceholder: string;
-    imagePlaceholder: string;
-    /** Under the editor's title: what posting one does, and what editing one does. */
-    posting: string;
-    editing: string;
-    /** To whoever posts here, while nothing is posted. */
-    empty: string;
-    retired: string;
-  };
+  /** What the field that identifies a SKU is called in its form, and the set's. */
+  skuLabel: string;
+  setLabel: string;
 };
 
 export const SKU_LISTS: Readonly<Record<SkuSite, SkuList>> = {
@@ -73,24 +60,8 @@ export const SKU_LISTS: Readonly<Record<SkuSite, SkuList>> = {
     runnersPost: false,
     filesBySignup: false,
     showSku: true,
-    copy: {
-      skuLabel: "SKU",
-      skuPlaceholder: "10-10425-120",
-      skuHint:
-        "Pokémon Center’s item number, or paste the product link and the number is read from it. It’s what Valor’s tasks watch.",
-      namePlaceholder: "Elite Trainer Box",
-      setLabel: "Set name",
-      setPlaceholder: "Mega Evolution — Ascended Heroes",
-      imagePlaceholder: "https://www.pokemoncenter.com/images/…",
-      posting:
-        "Members can sign up as soon as it’s posted. The Valor export builds a task group for each combination of SKUs signed up for.",
-      editing:
-        "Sign-ups stay as members left them. The next Valor export builds from what you save.",
-      empty:
-        "No SKUs are posted. “Post SKU” puts one up for members to sign up for; once any is up, the Valor export offers to build from the sign-ups.",
-      retired:
-        "Off the page and out of the Valor export. Restoring one brings back every sign-up as it was.",
-    },
+    skuLabel: "SKU",
+    setLabel: "Set",
   },
   [TOPPS_SITE]: {
     site: TOPPS_SITE,
@@ -101,22 +72,8 @@ export const SKU_LISTS: Readonly<Record<SkuSite, SkuList>> = {
     runnersPost: true,
     filesBySignup: true,
     showSku: false,
-    copy: {
-      skuLabel: "Product link (optional)",
-      skuPlaceholder: "https://shop.topps.com/products/…",
-      skuHint: "What members open from the name. Leave it blank if the page isn’t up yet.",
-      namePlaceholder: "2026 Topps Chrome Football Mega Box",
-      setLabel: "Set name (optional)",
-      setPlaceholder: "2026 Topps Chrome Football",
-      imagePlaceholder: "https://cdn.shopify.com/…",
-      posting:
-        "Members can sign up as soon as it’s posted. The Topps files on the admin Profiles page can then hold only who did.",
-      editing: "Sign-ups stay as members left them.",
-      empty:
-        "No SKUs are posted. “Post SKU” puts one up for members to sign up for; once any is up, the Topps files on the admin Profiles page can hold only who did.",
-      retired:
-        "Off the page, with its sign-ups out of the files on the admin Profiles page. Restoring one brings back every sign-up as it was.",
-    },
+    skuLabel: "Product link (optional)",
+    setLabel: "Set (optional)",
   },
 };
 

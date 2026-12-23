@@ -1,5 +1,5 @@
 import { skusByProfile, type SelectionRow } from "@/lib/products/selection";
-import { raffleTimeLabel, toZonedInput } from "@/lib/raffles/time";
+import { raffleDayLabel, raffleTimeLabel, toZonedInput } from "@/lib/raffles/time";
 
 /**
  * Who is entered in what: the rule from a member's raffle entries to the raffles each of their
@@ -139,6 +139,9 @@ export type RaffleView = {
   /** "Fri, Nov 21, 9:00 AM CT". */
   startsLabel: string;
   dueLabel: string;
+  /** "Fri, Nov 21". */
+  startsDay: string;
+  dueDay: string;
   /** "2026-11-21T09:00", Central: what the editor's inputs start from. */
   startsInput: string;
   dueInput: string;
@@ -173,6 +176,8 @@ export function toRaffleView(
     phase: rafflePhase(raffle, now),
     startsLabel: raffleTimeLabel(raffle.startsAt),
     dueLabel: raffleTimeLabel(raffle.dueAt),
+    startsDay: raffleDayLabel(raffle.startsAt),
+    dueDay: raffleDayLabel(raffle.dueAt),
     startsInput: toZonedInput(raffle.startsAt),
     dueInput: toZonedInput(raffle.dueAt),
   };

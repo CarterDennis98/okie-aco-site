@@ -1,7 +1,7 @@
 import { parseSkuDetails, type ParsedSku, type SkuFields } from "@/lib/products/sku-input";
 
 /**
- * What's typed into "Post SKU" on Topps Products, checked.
+ * What's typed into "Add product" on Topps Products, checked.
  *
  * A NAME IS ENOUGH. Topps's product pages often aren't up until the drop is, and Makebot runs
  * Topps by keyword, so there may be no link to give and there's never a number to ask for. The

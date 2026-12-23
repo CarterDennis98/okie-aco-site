@@ -10,7 +10,6 @@ import {
   type Choice,
   type SelectionRow,
 } from "@/lib/products/selection";
-import { countDrops, type DropStats } from "@/lib/products/stats";
 
 /**
  * Reads for drop products and members' picks of them.
@@ -270,35 +269,6 @@ export async function getPickTotals(siteKey: string): Promise<Record<string, num
     _count: { _all: true },
   });
   return Object.fromEntries(rows.map((row) => [row.productId, row._count._all]));
-}
-
-/**
- * The summary on Target Products (see countDrops), over every runner's members, with the
- * idle members' names put to them.
- */
-export async function getDropStats(siteKey: string): Promise<DropStats> {
-  const [catalog, selections, profiles] = await Promise.all([
-    getCatalog(siteKey),
-    selectionRows({ siteKey }),
-    prisma.vaultProfile.findMany({
-      where: { siteKey, active: true },
-      select: { id: true, discordUserId: true },
-    }),
-  ]);
-  const { stats, idleIds } = countDrops(catalog, selections, profiles);
-
-  const names = await prisma.discordMember.findMany({
-    where: { discordUserId: { in: idleIds } },
-    select: { discordUserId: true, username: true, globalName: true },
-  });
-  const nameOf = new Map(names.map((m) => [m.discordUserId, m.globalName ?? m.username]));
-  const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-  return {
-    ...stats,
-    idle: idleIds
-      .map((id) => ({ discordUserId: id, name: nameOf.get(id) ?? id }))
-      .sort((a, b) => collator.compare(a.name, b.name)),
-  };
 }
 
 /**

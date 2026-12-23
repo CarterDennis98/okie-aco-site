@@ -923,7 +923,7 @@ export type ProductChoice = {
 };
 
 /**
- * The listing form's product search: the SKU list and Live Raffles on the Marketplace's
+ * The listing form's product search: the SKU list and the raffles on the Marketplace's
  * retailers, newest raffles first. Free text is always allowed besides.
  */
 export async function getProductChoices(now: Date = new Date()): Promise<ProductChoice[]> {

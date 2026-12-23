@@ -1,7 +1,7 @@
 import { parseSkuDetails, type SkuFields, type SkuInput } from "@/lib/products/sku-input";
 
 /**
- * What an admin types into "Post SKU" on Pokémon Center Products, checked.
+ * What an admin types into "Add product" on Pokémon Center Products, checked.
  *
  * Pokémon Center's item number -- "10-10425-120" -- is the SKU: what members sign up for and
  * what Valor's tasks watch. A product link pasted into the SKU field works too: the number is

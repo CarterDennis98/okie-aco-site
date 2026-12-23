@@ -88,6 +88,18 @@ const LABEL = new Intl.DateTimeFormat("en-US", {
   timeZone: RAFFLE_ZONE,
 });
 
+const DAY = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: RAFFLE_ZONE,
+});
+
+/** "Sun, Nov 23" -- the Central day it falls on. */
+export function raffleDayLabel(date: Date): string {
+  return DAY.format(date);
+}
+
 /** "Sun, Nov 23, 11:59 PM CT" -- a raffle time as members read it. */
 export function raffleTimeLabel(date: Date): string {
   return `${LABEL.format(date)} CT`;

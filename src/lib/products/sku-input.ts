@@ -2,7 +2,7 @@ import { parseCents } from "@/lib/money";
 import { PRODUCT_NAME_LIMIT, parseSetName } from "@/lib/products/product-input";
 
 /**
- * What goes into "Post SKU" on a retailer's own SKU page, and the rules they all share.
+ * What goes into "Add product" on a retailer's own SKU page, and the rules they all share.
  *
  * The retailers differ only in what identifies a SKU -- Pokémon Center's item number, a Topps
  * product link -- so each one's module reads that (pkc-input.ts, topps-input.ts) and the rest

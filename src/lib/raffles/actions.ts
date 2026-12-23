@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/db/client";
 import { requireMember } from "@/lib/auth/guard";
+import { RAFFLES_PATH } from "@/lib/products/paths";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 import { siteTakesRaffleLogins } from "@/lib/sites";
 
@@ -141,6 +142,6 @@ export async function saveRaffleEntry(raw: unknown): Promise<EntryResult> {
     return { ok: false, error: "That didn't save. Try again." };
   }
 
-  revalidatePath("/dashboard/products");
+  revalidatePath(RAFFLES_PATH);
   return { ok: true };
 }

@@ -4,7 +4,14 @@ import { useOptimistic, useState, useTransition, type ReactNode } from "react";
 import type { ActionResult } from "@/lib/vault/actions";
 import type { RowStatus } from "@/lib/vault/profile-status";
 import { Chevron } from "@/components/ui/chevron";
-import { BUTTON_DANGER_SM, BUTTON_OUTLINE_SM, BUTTON_QUIET } from "@/components/ui/styles";
+import {
+  BUTTON_DANGER_SM,
+  BUTTON_OUTLINE_SM,
+  BUTTON_QUIET,
+  LIST_ROW,
+  LIST_ROW_OFF,
+  LIST_ROW_ON,
+} from "@/components/ui/styles";
 import { Switch } from "@/components/ui/switch";
 
 /** One line of the list: a profile, or a login that has none. */
@@ -133,12 +140,7 @@ function Row({
 
   return (
     <div
-      className={
-        "relative -mx-5 flex min-h-[4.5rem] items-center gap-x-3 px-5 text-sm transition-colors sm:mx-0 sm:px-0 lg:h-13 lg:min-h-0 " +
-        "after:pointer-events-none after:absolute after:inset-x-5 after:bottom-0 after:h-px after:bg-[var(--color-edge)] sm:after:inset-x-0 " +
-        (open || selected ? "bg-[var(--color-elevated)] " : "hover:bg-[var(--color-surface)] ") +
-        COLUMNS
-      }
+      className={`${LIST_ROW} min-h-[4.5rem] lg:h-13 lg:min-h-0 ${open || selected ? LIST_ROW_ON : LIST_ROW_OFF} ${COLUMNS}`}
     >
       {/* The controls sit over the row's own button, which covers the rest of it. */}
       <span className={`relative z-10 lg:block ${selecting ? "" : "hidden"}`}>

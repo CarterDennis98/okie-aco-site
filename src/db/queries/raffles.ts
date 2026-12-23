@@ -45,7 +45,7 @@ const RAFFLE_SELECT = {
 
 /**
  * A retailer's raffles still taking entries, soonest due first. `includeClosed` adds the ones
- * that are due, after them -- for the page's "Past raffles", and the export's groups.
+ * that are due, after them -- for the page's "Closed" list, and the export's groups.
  */
 export async function getRaffles(
   siteKey: string,
@@ -61,6 +61,15 @@ export async function getRaffles(
   const open = rows.filter((r) => r.dueAt > now);
   const closed = rows.filter((r) => r.dueAt <= now).reverse();
   return [...open, ...closed];
+}
+
+/** Whether a member has a raffle to enter, or an entry in a closed one. */
+export async function hasRaffles(discordUserId: string): Promise<boolean> {
+  const raffle = await prisma.raffle.findFirst({
+    where: { OR: [{ dueAt: { gt: new Date() } }, { entries: { some: { discordUserId } } }] },
+    select: { id: true },
+  });
+  return raffle !== null;
 }
 
 /**

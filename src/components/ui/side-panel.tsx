@@ -29,11 +29,17 @@ import {
 
 /** Runs `then`, once the member has agreed to lose anything they've typed. */
 type Leave = (then: () => void) => void;
-const PanelContext = createContext<Leave | null>(null);
+type Panel = { leave: Leave; changed: () => void };
+const PanelContext = createContext<Panel | null>(null);
 
 /** For a button inside a panel that swaps what's in it. */
 export function useLeavePanel(): Leave {
-  return useContext(PanelContext) ?? ((then) => then());
+  return useContext(PanelContext)?.leave ?? ((then) => then());
+}
+
+/** For a change made by a button, which the panel can't see for itself the way it sees typing. */
+export function usePanelChanged(): () => void {
+  return useContext(PanelContext)?.changed ?? (() => {});
 }
 
 /** A button's height: 44px for a thumb, 40px from `sm` up. */
@@ -115,7 +121,9 @@ export function SidePanel({
         </button>
       </header>
 
-      <PanelContext value={leave}>{children}</PanelContext>
+      <PanelContext value={{ leave, changed: () => (typed.current = true) }}>
+        {children}
+      </PanelContext>
 
       {asking && (
         <div
@@ -150,6 +158,14 @@ export function PanelBody({ children }: { children: ReactNode }) {
 }
 
 type Result = { ok: true } | { ok: false; error: string };
+type Remove = {
+  label: string;
+  /** While it's going: "Removing…" unless the label is another word. */
+  pending?: string;
+  question: string;
+  action: () => Promise<Result>;
+  onDone: () => void;
+};
 
 /**
  * A form with its buttons under it: pinned to the foot of a side panel, where the fields scroll
@@ -173,7 +189,7 @@ export function PanelForm<R extends Result>({
   submitting?: string;
   onCancel?: () => void;
   /** What the form is editing can be removed, after asking. */
-  remove?: { label: string; question: string; action: () => Promise<Result>; onDone: () => void };
+  remove?: Remove;
   children: ReactNode;
 }) {
   const inPanel = useContext(PanelContext) !== null;
@@ -229,28 +245,22 @@ export function PanelForm<R extends Result>({
 
 function Removing({
   label,
+  pending = "Removing…",
   question,
   action,
   onDone,
   onKeep,
   className,
-}: {
-  label: string;
-  question: string;
-  action: () => Promise<Result>;
-  onDone: () => void;
-  onKeep: () => void;
-  className: string;
-}) {
+}: Remove & { onKeep: () => void; className: string }) {
   const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  const [removing, start] = useTransition();
 
   return (
     <div role="alert" className={className}>
       <p className="basis-full text-sm break-words text-white">{error ?? question}</p>
       <button
         type="button"
-        disabled={pending}
+        disabled={removing}
         onClick={() =>
           start(async () => {
             const result = await action().catch(() => ({
@@ -263,7 +273,7 @@ function Removing({
         }
         className={`${BUTTON_DANGER} ${TALL}`}
       >
-        {pending ? "Removing…" : label}
+        {removing ? pending : label}
       </button>
       <button type="button" autoFocus onClick={onKeep} className={`${BUTTON_OUTLINE} ${TALL}`}>
         Keep it

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/db/client";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "@/lib/auth/guard";
+import { RAFFLES_PATH } from "@/lib/products/paths";
 import { parseRaffleInput, type RaffleInput } from "@/lib/raffles/raffle-input";
 
 /**
@@ -87,7 +88,7 @@ export async function createRaffle(raw: unknown): Promise<RaffleResult> {
       });
       return row.id;
     });
-    revalidatePath("/dashboard/products");
+    revalidatePath(RAFFLES_PATH);
     return { ok: true, id };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -141,7 +142,7 @@ export async function updateRaffle(raw: unknown): Promise<RaffleResult> {
         },
       }),
     ]);
-    revalidatePath("/dashboard/products");
+    revalidatePath(RAFFLES_PATH);
     return { ok: true, id };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -211,6 +212,6 @@ export async function deleteRaffle(raw: unknown): Promise<DeleteRaffleResult> {
     }),
   ]);
 
-  revalidatePath("/dashboard/products");
+  revalidatePath(RAFFLES_PATH);
   return { ok: true, entries };
 }
