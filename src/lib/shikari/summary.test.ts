@@ -41,10 +41,10 @@ async function report() {
 
 describe("the export summary", () => {
   it("says which profiles are new, updated, deactivated and removed, and why", async () => {
-    const text = summaryText(1, "okie-shikari-1.bak", await report());
+    const text = summaryText("okie-shikari.bak", await report());
     expect(text).toBe(
       [
-        "Shikari 1, okie-shikari-1.bak",
+        "Shikari, okie-shikari.bak",
         "1 new, 1 updated, 2 deactivated, 1 removed, 1 unchanged",
         "",
         "New (1)",
@@ -78,6 +78,6 @@ describe("the export summary", () => {
       removed: [],
       unchanged: 0,
     };
-    expect(summaryText(1, "x.bak", r).split("\n")[1]).toBe("No profile changes");
+    expect(summaryText("x.bak", r).split("\n")[1]).toBe("No profile changes");
   });
 });

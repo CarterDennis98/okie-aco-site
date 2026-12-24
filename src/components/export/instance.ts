@@ -9,9 +9,9 @@ import type { Changes } from "@/lib/export/changes";
  * downloaded until it's been made, and read, again.
  */
 export type Instance = {
-  /** In the address: "shikari-1". */
+  /** In the address: "valor-1". */
   id: string;
-  /** "Shikari 1" */
+  /** "Valor 1" */
   name: string;
   bot: "Shikari" | "Valor";
   /** The files its backup comes as. */
@@ -31,7 +31,7 @@ export type Instance = {
   onDownload: () => void;
 };
 
-export type Needs = "members" | "settings";
+export type Needs = "settings";
 
 export type Working = "Reading…" | "Building…";
 

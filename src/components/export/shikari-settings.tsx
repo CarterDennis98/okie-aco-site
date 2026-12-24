@@ -59,9 +59,9 @@ const SECTIONS: { key: keyof Sections; label: string; hint: string; within?: key
   },
 ];
 
-/** What an export may change in a Shikari instance's backup, and how its tasks are set up. */
+/** What an export may change in the Shikari backup, and how its tasks are set up. */
 export function ShikariSettings({ instance }: { instance: ShikariInstance }) {
-  const { config, settings, summary, onConfig, onRemove } = instance;
+  const { config, settings, summary, onConfig } = instance;
   const { sections } = config;
 
   return (
@@ -95,13 +95,6 @@ export function ShikariSettings({ instance }: { instance: ShikariInstance }) {
           <Proxies instance={instance} summary={summary} />
         )}
       </div>
-      {onRemove && (
-        <div className="lg:col-span-2">
-          <button type="button" onClick={onRemove} className={`${BUTTON_QUIET} min-h-11`}>
-            Remove instance
-          </button>
-        </div>
-      )}
     </div>
   );
 }

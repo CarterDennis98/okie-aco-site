@@ -48,7 +48,7 @@ function alsoRemoved(report: BuildReport): string[] {
   ];
 }
 
-export function summaryText(position: number, fileName: string, report: BuildReport): string {
+export function summaryText(fileName: string, report: BuildReport): string {
   const p = report.profiles;
   const sections: { title: string; lines: ProfileLine[]; text: string[] }[] = [
     { title: "New", lines: p.added, text: listed(p.added) },
@@ -77,7 +77,7 @@ export function summaryText(position: number, fileName: string, report: BuildRep
   ];
   const also = alsoRemoved(report);
   return [
-    `Shikari ${position}, ${fileName}`,
+    `Shikari, ${fileName}`,
     counts.join(", ") || "No profile changes",
     ...changed.flatMap((s) => ["", `${s.title} (${s.lines.length})`, ...s.text]),
     ...(also.length > 0 ? ["", `Also taken out: ${also.join(", ")}.`] : []),

@@ -23,8 +23,8 @@ import type { VaultScope } from "@/lib/auth/admin-scope";
 
 const canRun = Boolean(process.env.DATABASE_URL);
 
-// Target, for its soft cap of five: the backup split is counted per runner.
-const SITE = "target";
+// Pokémon Center, for its soft cap of five: the backup split is counted per runner.
+const SITE = "pokemon-center";
 const ALICE = "999900000000000121";
 const BOB = "999900000000000122";
 const MEMBER = "999900000000000111";
@@ -137,7 +137,7 @@ describe.skipIf(!canRun)("vault reads scoped to a runner", () => {
 
   /**
    * What the per-member Mattel buttons are enabled by: the halves of the membership split,
-   * counted exactly as the export reads -- active only, the runner's share only. The site here is Target, but the
+   * counted exactly as the export reads -- active only, the runner's share only. The site here is Pokémon Center, but the
    * count doesn't care which retailer it is; only the page decides whether to split.
    */
   it("counts a member's active profiles in the share by membership", async () => {

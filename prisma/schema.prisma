@@ -1971,9 +1971,9 @@ model SellerMailbox {
 // ---------------------------------------------------------------------------
 // Shikari quick export
 // ---------------------------------------------------------------------------
-// How each of the operator's Shikari instances is set up -- whose profiles it runs and
-// which parts of its backup the export rewrites -- so a drop's export starts from last
-// time's choices rather than from nothing. One row per instance, "Instance 1" first.
+// How the operator's Shikari is set up -- which parts of its backup the export rewrites --
+// so a drop's export starts from last time's choices rather than from nothing. One row, at
+// position 1, since one Shikari runs everyone (2026-12-24); before that, one per instance.
 //
 // The backup itself is never stored, here or anywhere: it is read and rebuilt in the
 // operator's browser, and only the instance's settings come back to the server.

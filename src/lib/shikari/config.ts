@@ -1,20 +1,15 @@
 import { z } from "zod";
-import type { BotScope } from "@/lib/vault/bot-split";
 
 /**
- * One Shikari instance's setup, as the operator leaves it between drops: whose profiles it
- * runs, which of the main/backup split, which parts of its backup an export rewrites, and
- * what becomes of the other Target groups in it.
+ * Shikari's setup, as the operator leaves it between drops: which parts of its backup an
+ * export rewrites, and what becomes of the other Target groups in it. Whose profiles it runs
+ * isn't in here: it runs everyone's (payload.ts).
  *
  * Stored as JSON (ShikariInstance.config), so it is validated BOTH ways: on the way in,
  * because a Server Action takes whatever is POSTed, and on the way out, because a column
  * holding last month's shape must still load -- field by field, so one setting that no
- * longer fits doesn't cost the operator the member list beside it.
+ * longer fits doesn't cost the operator the rest.
  */
-
-const snowflake = z.string().regex(/^\d{15,25}$/);
-
-export const BOT_SCOPES = ["main", "backup", "all"] as const satisfies readonly BotScope[];
 
 const sectionFields = {
   profiles: z.boolean(),
@@ -52,9 +47,6 @@ const groupChoices = z
 
 export const shikariInstanceConfig = z
   .object({
-    memberIds: z.array(snowflake).max(500),
-    /** Which of each member's profiles: the main bot's first five, the rest, or all. */
-    bot: z.enum(BOT_SCOPES),
     sections,
     groups: groupChoices,
   })
@@ -63,13 +55,11 @@ export const shikariInstanceConfig = z
 export type ShikariInstanceConfig = z.infer<typeof shikariInstanceConfig>;
 
 /**
- * A fresh instance: everyone's main-bot profiles, every section but the Miscellaneous line
- * (which runs on Valor until the operator says otherwise), every group by its default.
+ * A fresh setup: every section but the Miscellaneous line (which runs on Valor until the
+ * operator says otherwise), every group by its default.
  */
-export function defaultInstanceConfig(memberIds: string[] = []): ShikariInstanceConfig {
+export function defaultInstanceConfig(): ShikariInstanceConfig {
   return {
-    memberIds,
-    bot: "main",
     sections: {
       profiles: true,
       accounts: true,
@@ -86,11 +76,10 @@ export function defaultInstanceConfig(memberIds: string[] = []): ShikariInstance
 
 /**
  * A stored config, read leniently: a field that is missing or no longer the right shape
- * falls back to its default on its own, and a field that is no longer used is dropped.
+ * falls back to its default on its own, and a field that is no longer used is dropped -- as
+ * the members and the main/backup side saved until 2026-12-24 are.
  */
 const storedConfig = z.object({
-  memberIds: z.array(snowflake).max(500).catch([]),
-  bot: z.enum(BOT_SCOPES).catch("main"),
   sections: storedSections.catch(defaultInstanceConfig().sections),
   groups: groupChoices.catch({}),
 });
@@ -101,34 +90,9 @@ export function readInstanceConfig(raw: unknown): ShikariInstanceConfig {
 }
 
 /**
- * Whether an instance runs the Miscellaneous line: its misc box, which is part of the tasks
+ * Whether Shikari runs the Miscellaneous line: its misc box, which is part of the tasks
  * section and means nothing with that off.
  */
 export function runsMiscLine(config: Pick<ShikariInstanceConfig, "sections">): boolean {
   return config.sections.tasks && config.sections.misc;
 }
-
-/** Whether two bot scopes can hand the same profile to two instances. */
-export function scopesOverlap(a: BotScope, b: BotScope): boolean {
-  return a === "all" || b === "all" || a === b;
-}
-
-/** Instances one export can carry. More than anyone runs, and a bound on the request. */
-export const MAX_INSTANCES = 12;
-
-const position = z.number().int().min(1).max(MAX_INSTANCES);
-
-export const exportRequest = z
-  .object({
-    /** Every instance, as it's set up now: all of them are saved, and checked for overlaps. */
-    instances: z
-      .array(z.object({ position, config: shikariInstanceConfig }).strict())
-      .min(1)
-      .max(MAX_INSTANCES),
-    /** The ones to build. Only their secrets are decrypted, sent and recorded as exported. */
-    build: z.array(position).min(1).max(MAX_INSTANCES),
-  })
-  .strict()
-  .refine((r) => r.build.every((p) => r.instances.some((i) => i.position === p)));
-
-export type ExportRequest = z.infer<typeof exportRequest>;

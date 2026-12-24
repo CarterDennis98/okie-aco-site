@@ -160,7 +160,6 @@ export function desiredInstance(
     why: here.has(p.name) ? null : (absent[p.name] ?? ("inactive" as const)),
   }));
   return {
-    position: 1,
     profiles,
     known,
     products: [
@@ -173,7 +172,7 @@ export function desiredInstance(
     raffles: [],
     raffleLogins: [],
     knownLogins: [],
-    misc: { runs: runsLine, picked: profiles.filter((p) => p.skus.includes(SKU_M)).length },
+    runsMisc: runsLine,
   };
 }
 

@@ -27,7 +27,8 @@ export type SiteStyle = {
    *
    * A SOFT cap, not a limit: profiles beyond it still work, they just run on a backup
    * bot instance. Nothing blocks a member from adding more, so this only ever changes
-   * what the UI tells them and how an export is split. `undefined` means unlimited.
+   * what the UI tells them and how an export is split. `undefined` means one bot runs every
+   * one, and nothing says a word about a backup.
    *
    * Counted across ACTIVE profiles in name order -- a disabled profile isn't running,
    * so it shouldn't hold a slot on the main bot.
@@ -333,7 +334,8 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
     logo: "/target-logo.png",
     width: 5400,
     height: 5400,
-    profileSoftCap: 5,
+    // No profileSoftCap: one Shikari runs every profile, since 2026-12-24. Until then it was
+    // five on the main one and the rest on a backup.
     selfServe: true,
     // Only these of its after-checkout cancels flag a profile; a Quantity Limit one just means
     // the member hit their own checkout limit. See flaggedCancellations.
@@ -356,7 +358,7 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
     logo: "/pokemon-center-logo.png",
     width: 897,
     height: 900,
-    // Five on the main bot, as on Target. Was ten until 2026-10.
+    // Five on the main bot, the rest on a backup. Was ten until 2026-10.
     profileSoftCap: 5,
     // Guest checkout: no account, so no password and no verification code to read.
     usesAccounts: false,

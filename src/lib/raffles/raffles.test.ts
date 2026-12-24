@@ -241,9 +241,10 @@ describe("raffle entries", () => {
   });
 });
 
-describe("a Shikari instance's saved setup", () => {
+describe("Shikari's saved setup", () => {
   it("runs raffles but not the Miscellaneous line on a setup saved before either, keeping its other choices", () => {
     const config = readInstanceConfig({
+      // The members and side of the split each instance had while there were several: dropped.
       memberIds: ["999900000000000501"],
       bot: "backup",
       sections: {
@@ -256,14 +257,14 @@ describe("a Shikari instance's saved setup", () => {
       },
       groups: {},
     });
-    expect(config.bot).toBe("backup");
+    expect(Object.keys(config).sort()).toEqual(["groups", "sections"]);
     expect(config.sections).toEqual({
       profiles: true,
       accounts: true,
       imap: true,
       proxies: false,
       tasks: true,
-      // The line stays Valor's until the operator ticks it for an instance.
+      // The line stays Valor's until the operator ticks it.
       misc: false,
       wipes: false,
       raffles: true,
@@ -272,8 +273,6 @@ describe("a Shikari instance's saved setup", () => {
 
   it("keeps the Miscellaneous line on where the operator ticked it", () => {
     const config = readInstanceConfig({
-      memberIds: [],
-      bot: "backup",
       sections: {
         profiles: true,
         accounts: true,
@@ -293,8 +292,6 @@ describe("a Shikari instance's saved setup", () => {
 
   it("keeps raffles off where the operator switched them off", () => {
     const config = readInstanceConfig({
-      memberIds: [],
-      bot: "main",
       sections: {
         profiles: true,
         accounts: true,

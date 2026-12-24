@@ -13,37 +13,26 @@ import {
 import { MISC_LINE } from "@/lib/products/misc-line";
 import { summaryText } from "@/lib/shikari/summary";
 import { TARGET_GROUP, groupKey } from "@/lib/shikari/snapshot";
-import type {
-  BuildReport,
-  CheckoutReport,
-  ProfileLine,
-  RaffleGap,
-  WatchdogReport,
-} from "@/lib/shikari/types";
+import type { BuildReport, CheckoutReport, ProfileLine, WatchdogReport } from "@/lib/shikari/types";
 
 /** A rebuilt Shikari backup, as far as its Changes tab goes. */
 export type ShikariBuild = {
-  position: number;
   fileName: string;
   report: BuildReport;
   /** Every product it runs, by TCIN. */
   products: Record<string, string>;
-  /** Whether it runs the Miscellaneous line, and how many of its profiles picked from it. */
-  misc: { runs: boolean; picked: number };
-  raffleGaps: RaffleGap[];
+  /** Whether it runs the Miscellaneous line. */
+  runsMisc: boolean;
   /** Its backup is from a newer Shikari than the export was built against. */
   newerVersion: boolean;
 };
 
-/**
- * What the export changes in one Shikari backup. `lineElsewhere`: another Shikari instance is set
- * to run the Miscellaneous line, so one that isn't may have been left out by mistake.
- */
-export function shikariChanges(build: ShikariBuild, lineElsewhere: boolean): Changes {
+/** What the export changes in the Shikari backup. */
+export function shikariChanges(build: ShikariBuild): Changes {
   const { report: r } = build;
   const name = (sku: string) => build.products[sku] ?? `SKU ${sku}`;
   return {
-    checks: checks(build, lineElsewhere),
+    checks: checks(build),
     profiles: [{ title: "Profiles", rows: profiles(r) }],
     sections: filled([
       {
@@ -64,12 +53,12 @@ export function shikariChanges(build: ShikariBuild, lineElsewhere: boolean): Cha
       { title: "Raffles", rows: raffleRows(r) },
       { title: "Everything else", rows: otherRows(r) },
     ]),
-    text: summaryText(build.position, build.fileName, r),
+    text: summaryText(build.fileName, r),
   };
 }
 
-function checks(build: ShikariBuild, lineElsewhere: boolean): string[] {
-  const { report: r, misc, raffleGaps } = build;
+function checks(build: ShikariBuild): string[] {
+  const { report: r } = build;
   const said: string[] = [];
   if (build.newerVersion)
     said.push(
@@ -77,24 +66,14 @@ function checks(build: ShikariBuild, lineElsewhere: boolean): string[] {
     );
   if (r.taskGroup && Object.keys(build.products).length === 0)
     said.push("No Target products are listed, so the checkout tasks have nothing to run.");
-  if (raffleGaps.length > 0)
-    said.push(
-      `Entered in a raffle but not ticked in Members: ${raffleGaps
-        .map((gap) => `${gap.member} (${count(gap.profiles, "profile")})`)
-        .join(", ")}.`,
-    );
-  if (misc.runs) {
+  if (build.runsMisc) {
     const tasks = r.misc
       ? r.misc.checkout.added.length + r.misc.checkout.changed.length + r.misc.checkout.unchanged
       : 0;
     said.push(
       tasks > 0
         ? `${MISC_LINE} tasks can be on Valor 2 too. Start them on one bot only, or members are checked out twice.`
-        : `Nobody on this instance picked a ${MISC_LINE} product.`,
-    );
-  } else if (misc.picked > 0 && lineElsewhere) {
-    said.push(
-      `${count(misc.picked, "profile")} picked ${MISC_LINE} products, which this instance doesn’t run.`,
+        : `Nobody picked a ${MISC_LINE} product.`,
     );
   }
   return [...said, ...r.warnings];

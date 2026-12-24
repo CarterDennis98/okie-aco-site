@@ -724,3 +724,11 @@ describe("siteTakesRaffleLogins", () => {
     }
   });
 });
+
+describe("profileSoftCap", () => {
+  /** One Shikari runs all of Target since 2026-12-24, so nothing may say "backup bot" there. */
+  it("splits Pokémon Center between two bots, and nothing else", () => {
+    const split = supportedSites().filter((s) => s.profileSoftCap !== undefined);
+    expect(split.map((s) => s.key)).toEqual(["pokemon-center"]);
+  });
+});

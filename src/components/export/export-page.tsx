@@ -6,14 +6,12 @@ import type { ReactNode } from "react";
 import { ChangesTab } from "@/components/export/changes-tab";
 import { FileButton } from "@/components/export/file-button";
 import type { Instance, Needs } from "@/components/export/instance";
-import { ShikariMembers } from "@/components/export/shikari-members";
 import { ShikariSettings } from "@/components/export/shikari-settings";
 import { useShikari } from "@/components/export/use-shikari";
 import { useValor } from "@/components/export/use-valor";
 import { ValorSettings } from "@/components/export/valor-settings";
 import { Chevron } from "@/components/ui/chevron";
 import { BUTTON_OUTLINE, BUTTON_PRIMARY, BUTTON_QUIET, PAGE_TITLE } from "@/components/ui/styles";
-import type { ShikariMember } from "@/db/queries/shikari";
 import type { ValorSkus } from "@/db/queries/valor";
 import { count } from "@/lib/export/changes";
 import type { ShikariInstanceConfig } from "@/lib/shikari/config";
@@ -55,19 +53,11 @@ function choose(instance: string, tab: Needs) {
  * it should hold. It's built as soon as the backup is in, so what will change is the first thing
  * shown, and the file that downloads is the very one those changes were read from.
  */
-export function ExportPage({
-  members,
-  saved,
-  skus,
-}: {
-  members: ShikariMember[];
-  saved: ShikariInstanceConfig[];
-  skus: ValorSkus;
-}) {
+export function ExportPage({ saved, skus }: { saved: ShikariInstanceConfig; skus: ValorSkus }) {
   const params = useSearchParams();
-  const shikari = useShikari(members, saved, choose);
+  const shikari = useShikari(saved);
   const valor = useValor(skus, choose);
-  const instances = [...shikari.instances, ...valor];
+  const instances = [shikari, ...valor];
   const asked = instances.find((i) => i.id === params.get("instance"));
   const shown = asked ?? instances[0];
 
@@ -75,19 +65,11 @@ export function ExportPage({
     { tab: "changes", label: "Changes", body: <ChangesTab instance={shown} /> },
   ];
   if (shown.bot === "Shikari") {
-    const instance = shikari.instances.find((i) => i.id === shown.id)!;
-    tabs.push(
-      {
-        tab: "members",
-        label: "Members",
-        body: <ShikariMembers instance={instance} members={members} />,
-      },
-      {
-        tab: "settings",
-        label: "Settings",
-        body: <ShikariSettings instance={instance} />,
-      },
-    );
+    tabs.push({
+      tab: "settings",
+      label: "Settings",
+      body: <ShikariSettings instance={shikari} />,
+    });
   } else {
     const instance = valor.find((i) => i.id === shown.id)!;
     if (instance.pkc || instance.misc) {
@@ -119,15 +101,6 @@ export function ExportPage({
               ))}
             </ul>
           </nav>
-          {shikari.add && (
-            <button
-              type="button"
-              onClick={() => go(shikari.add!(), "members")}
-              className={`${BUTTON_QUIET} mt-2 min-h-11 md:px-3`}
-            >
-              Add Shikari instance
-            </button>
-          )}
         </div>
 
         <section aria-labelledby="instance" className={asked ? "" : "hidden md:block"}>

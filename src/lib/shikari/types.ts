@@ -1,8 +1,7 @@
 /**
  * The shapes that cross between the server, the operator's browser, and the builder.
  *
- * The server sends a `DesiredInstance` -- what the vault says one Shikari instance should
- * hold -- and the browser hands it, with the operator's `BuildOptions`, to `buildInstance`,
+ * The server sends a `DesiredInstance` -- what the vault says Shikari should hold -- and the browser hands it, with the operator's `BuildOptions`, to `buildInstance`,
  * which edits a copy of the instance's backup and answers with a `BuildReport`: what it
  * changed, in words, for the review screen and the summary after it.
  *
@@ -107,7 +106,6 @@ export type DesiredRaffleLogin = {
 export type KnownLogin = {
   email: string;
   why: AbsentReason | null;
-  instance?: number;
 };
 
 /**
@@ -123,33 +121,26 @@ export type DesiredRaffle = {
 };
 
 /**
- * Why a Target profile the site holds is NOT on this instance -- said beside it when the
+ * Why a Target profile the site holds does NOT run on Shikari -- said beside it when the
  * export takes it off:
  *
  *   inactive  its member switched it off
  *   runner    it is assigned to another runner's bot
  *   error     a runner flagged it with an error its member hasn't fixed yet
  *             (lib/vault/profile-errors.ts)
- *   main      it is one of its member's first five, so it runs on the main bot
- *   backup    it is past its member's first five, so it runs on a backup bot
- *   member    its member isn't one this instance runs
  */
-export type AbsentReason = "inactive" | "runner" | "error" | "main" | "backup" | "member";
+export type AbsentReason = "inactive" | "runner" | "error";
 
-/**
- * One Target profile the site holds, on any runner, and why it isn't here (null: it is).
- * `instance` is the instance of the same export that runs it, when one does.
- */
+/** One Target profile the site holds, on any runner, and why it isn't here (null: it is). */
 export type KnownProfile = {
   name: string;
   email: string;
   why: AbsentReason | null;
-  instance?: number;
 };
 
 /**
- * A product Shikari runs. One in the Miscellaneous line (MISC_LINE) is sent only to an instance
- * set to run the line (Sections.misc), and runs there from a task group of its own, MISC_GROUP.
+ * A product Shikari runs. One in the Miscellaneous line (MISC_LINE) is sent only when it is set
+ * to run the line (Sections.misc), and runs from a task group of its own, MISC_GROUP.
  */
 export type CatalogProduct = {
   sku: string;
@@ -164,46 +155,27 @@ export type CatalogProduct = {
   maxQty: number | null;
 };
 
-/**
- * A member with raffle entries that fall between the instances of an export: profiles one of
- * them WOULD run -- they're on its side of the main/backup split -- but whose member isn't
- * ticked on it, so no backup holds a task for them. Said on the review, by member, since
- * ticking the member is the fix.
- *
- * Only that. A profile on a side no instance here runs -- every member's sixth on, when the
- * main instance is exported alone -- is another export's, and isn't a gap in this one.
- */
-export type RaffleGap = {
-  /** The member, as the instances' member lists name them. */
-  member: string;
-  /** How many of their profiles are missed, and how many raffles those are entered in. */
-  profiles: number;
-  raffles: number;
-};
-
 export type DesiredInstance = {
-  position: number;
   profiles: DesiredProfile[];
   /**
    * Every Target profile the site holds, on any runner. What tells a profile of ours that
-   * isn't on this instance -- and so comes off it, with the reason -- from one the site has
-   * never heard of.
+   * doesn't run here -- and so comes off, with the reason -- from one the site has never
+   * heard of.
    */
   known: KnownProfile[];
   /** Every product being run, in catalog order: names for the review, order for watchdogs. */
   products: CatalogProduct[];
   /** Every raffle on the site, oldest first. */
   raffles: DesiredRaffle[];
-  /** This instance's raffle-only logins, each with the raffles it's entered in. */
+  /** Every member's raffle-only logins, each with the raffles it's entered in. */
   raffleLogins: DesiredRaffleLogin[];
   /** Every raffle-only login the site holds, on any runner. See KnownLogin. */
   knownLogins: KnownLogin[];
   /**
-   * The Miscellaneous line here: whether this instance runs it -- its products then come in
-   * `products`, flagged, and its picks in each profile's `skus` -- and how many of the
-   * instance's profiles picked from it, run here or not. The review warns with the second.
+   * Whether Shikari runs the Miscellaneous line: its products then come in `products`,
+   * flagged, and its picks in each profile's `skus`.
    */
-  misc: { runs: boolean; picked: number };
+  runsMisc: boolean;
 };
 
 export type Sections = {

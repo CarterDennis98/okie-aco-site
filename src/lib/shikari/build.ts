@@ -58,7 +58,7 @@ import type {
 } from "@/lib/shikari/types";
 
 /**
- * Rewrites one Shikari instance's backup from the vault: IN PLACE, and CLEAN.
+ * Rewrites Shikari's backup from the vault: IN PLACE, and CLEAN.
  *
  * IN PLACE. Every row the vault has an opinion about is updated where it stands, keeping
  * its id, so everything that hangs off it survives the export:
@@ -73,8 +73,8 @@ import type {
  * what they need, and nothing else:
  *
  *   - the "Target" profile group keeps only the profiles this instance runs. Everything else
- *     in it and in its paused group -- switched off, on the other bot, another runner's,
- *     never heard of -- is deleted, with its tasks;
+ *     in it and in its paused group -- switched off, another runner's, never heard of -- is
+ *     deleted, with its tasks;
  *   - other Target groups go too when the operator says so ("Target - Secondary");
  *   - Target logins no remaining profile signs in with are deleted, with their sessions, and
  *     mailboxes no profile or task reads codes from;
@@ -108,8 +108,7 @@ import type {
  * fit in one (packRaffles) -- as the groups of one raffle each from before do, "Target Raffle
  * <TCIN>", and one set up by hand, "Target - Raffle". An entry kept keeps its browser, session
  * and state, like a checkout task. A raffle deleted from the site comes off every task, and a
- * group no raffle needs goes once empty. The main instance gets the entries of each member's
- * first five profiles and a backup the rest, because the profiles it runs are those.
+ * group no raffle needs goes once empty.
  *
  * A RAFFLE-ONLY login (DesiredInstance.raffleLogins: an email and a password, no profile) is
  * entered the same way, by an ACCOUNT-ONLY Draw task -- the login and no profile, which Shikari
@@ -237,14 +236,11 @@ const DEFAULT_WIPE = {
   options: "{}",
 };
 
-/** Why a profile the site knows isn't on this instance, as the report says it. */
+/** Why a profile the site knows doesn't run here, as the report says it. */
 const ABSENT: Record<AbsentReason, string> = {
   inactive: "switched off",
   runner: "another runner's",
   error: "flagged with a profile error",
-  main: "runs on the main bot",
-  backup: "runs on a backup bot",
-  member: "member not on this instance",
 };
 
 /**
@@ -318,14 +314,11 @@ type Entrant = {
   mailbox: ShikariMailbox | null;
 };
 
-/** Why a raffle-only login the site knows isn't on this instance, for the review. */
+/** Why a raffle-only login the site knows doesn't run here, for the review. */
 const AWAY: Record<AbsentReason, string> = {
   inactive: "switched off",
   runner: "another runner's",
   error: "flagged",
-  main: "on the main bot",
-  backup: "on a backup bot",
-  member: "its member isn't on this instance",
 };
 
 /** How the review names a raffle-only login: by its email, since it has no profile name. */
@@ -765,9 +758,7 @@ class InstanceBuilder {
     const known =
       this.knownByEmail.get(lower(profile.email)) ?? this.knownByName.get(lower(profile.name));
     if (!known) return "not on the site";
-    if (known.instance !== undefined && known.instance !== this.desired.position)
-      return `runs on Shikari ${known.instance}`;
-    return known.why ? ABSENT[known.why] : "not on this instance";
+    return known.why ? ABSENT[known.why] : "not in this export";
   }
 
   private syncProfiles(match: ProfileMatch) {
@@ -1561,7 +1552,7 @@ class InstanceBuilder {
       running: [],
       order: [],
     };
-    const runs = this.desired.misc.runs;
+    const runs = this.desired.runsMisc;
     const skusOf = (d: DesiredProfile) => (runs ? d.skus.filter((sku) => misc.has(sku)) : []);
     const found = findGroup(this.s.taskGroups, MISC_GROUP);
     const picked = this.people.some((d) => this.profileIdByKey.has(d.key) && skusOf(d).length > 0);
@@ -2050,7 +2041,7 @@ class InstanceBuilder {
   /**
    * Why one of this instance's profiles is due a wipe, in the review's words -- or null when
    * it isn't. Due when this export ADDS it to the backup -- new on the site, switched back on (a
-   * switched-off profile is deleted from the backup), or moved over from the other instance --
+   * switched-off profile is deleted from the backup), or moved over from another bot --
    * since whatever its Target account has saved was never put there by this backup; when this
    * export CHANGES its card, an address, or the login it signs in with -- everything
    * updateProfile reports but the profile's name in Shikari, a label Target never sees; or
@@ -2227,7 +2218,7 @@ class InstanceBuilder {
    * raffles are folded into it, and they go. A profile with none of its own takes over the
    * account-only entry of the raffle-only login it was, kept where it has got to. An entry of
    * ours that no raffle here needs -- not entered any more, the raffle deleted from the site,
-   * the profile gone, the login switched off or on the other bot -- goes too. Anyone else's Draw
+   * the profile gone, the login switched off or another runner's -- goes too. Anyone else's Draw
    * task stays exactly where it is, and keeps its group.
    *
    * So does a WIN'S CHECKOUT, anybody's: a Draw task that isn't an entry (isDrawEntry), or
@@ -2539,7 +2530,6 @@ class InstanceBuilder {
       if (loginsHere.has(email)) return loginName(email, "not entered in this raffle");
       const known = knownLogins.get(email);
       if (!known) return `${email} (signs in with a login the site doesn't know)`;
-      if (known.instance !== undefined) return loginName(email, `on Shikari ${known.instance}`);
       return loginName(email, known.why === null ? "not entered in this raffle" : AWAY[known.why]);
     };
     const strays = new Map<string, number>();
@@ -2602,7 +2592,7 @@ class InstanceBuilder {
             ? `its ${one ? "raffle's" : "raffles'"} entries are in ${now.map((n) => `"${n}"`).join(" and ")}`
             : !skus.some(listed)
               ? `its ${one ? "raffle isn't" : "raffles aren't"} on the site`
-              : "nobody on this instance is entered";
+              : "nobody here is entered";
       const left = Number(
         this.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM task WHERE task_group_id = ?", [
           group.id,

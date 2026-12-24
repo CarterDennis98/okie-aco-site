@@ -228,7 +228,7 @@ describe("raffle-only logins", () => {
       fixture,
       known: [
         { email: "gone@example.com", why: "inactive" },
-        { email: "theirs@example.com", why: "backup", instance: 2 },
+        { email: "theirs@example.com", why: "runner" },
       ],
     });
 
@@ -249,7 +249,7 @@ describe("raffle-only logins", () => {
     expect(report.raffles.groups[0]).toMatchObject({
       removed: [
         "gone@example.com (raffle only, switched off)",
-        "theirs@example.com (raffle only, on Shikari 2)",
+        "theirs@example.com (raffle only, another runner's)",
       ],
       checking: 1,
       switched: 1,

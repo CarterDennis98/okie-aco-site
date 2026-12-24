@@ -214,27 +214,15 @@ describe("buildInstance", () => {
     });
   });
 
-  it("says where a profile went when another instance of the same export runs it", async () => {
-    const desired = desiredInstance(vaultProfiles().filter((p) => p.name !== "bob - 1"));
-    const bob = desired.known.find((k) => k.name === "bob - 1");
-    Object.assign(bob!, { why: "member", instance: 2 });
-    const { bytes } = await cleanBackup();
-    const open = openBackup(await sqljs(), bytes);
-    const report = buildInstance(open.db, desired, options());
-    expect(report.profiles.deactivated).toEqual([
-      { name: "bob - 1", why: "runs on Shikari 2", group: "Target" },
-    ]);
-  });
-
-  it("takes a profile this instance no longer runs out, with its task, login and rows", async () => {
+  it("takes a profile that no longer runs here out, with its task, login and rows", async () => {
     const { db, report, diff } = await build(
       vaultProfiles().filter((p) => p.name !== "bob - 1"),
       {},
       cleanBackup,
-      { "bob - 1": "backup" },
+      { "bob - 1": "runner" },
     );
     expect(report.profiles.deactivated).toEqual([
-      { name: "bob - 1", why: "runs on a backup bot", group: "Target" },
+      { name: "bob - 1", why: "another runner's", group: "Target" },
     ]);
     expect(report.checkout.removed).toEqual([{ profile: "bob - 1", skus: 1 }]);
     expect(report.accounts.removed).toBe(1);
@@ -1202,14 +1190,14 @@ describe("buildInstance", () => {
     });
   });
 
-  it("keeps a wipe nobody has run only for a profile still on this instance", async () => {
+  it("keeps a wipe nobody has run only for a profile that still runs here", async () => {
     const { db } = await build(
       profiles((list) => {
         list[1].pending = { fields: ["card"] };
         list[2].pending = { fields: ["card"] };
       }),
     );
-    // alice - 2 moved to another instance: her wipe goes with her, run or not.
+    // alice - 2 moved to another runner's bot: her wipe goes with her, run or not.
     const again = buildInstance(
       db,
       desiredInstance(
@@ -1217,7 +1205,7 @@ describe("buildInstance", () => {
           list.splice(1, 1);
           list[1].pending = { fields: ["card"] };
         }),
-        { "alice - 2": "member" },
+        { "alice - 2": "runner" },
       ),
       options(),
     );

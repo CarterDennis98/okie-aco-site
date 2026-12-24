@@ -52,12 +52,10 @@ async function build(
     },
   );
   return {
-    position: 1,
-    fileName: "okie-shikari-1.bak",
+    fileName: "okie-shikari.bak",
     report,
     products: { [SKU_A]: "Tin", [SKU_B]: "Booster Box" },
-    misc: { runs: false, picked: 0 },
-    raffleGaps: [],
+    runsMisc: false,
     newerVersion: false,
     ...over,
   };
@@ -65,7 +63,7 @@ async function build(
 
 describe("a Shikari backup's changes", () => {
   it("lists each profile that changed, and why", async () => {
-    const { profiles, text } = shikariChanges(await build(), false);
+    const { profiles, text } = shikariChanges(await build());
     expect(profiles).toEqual([
       {
         title: "Profiles",
@@ -78,7 +76,7 @@ describe("a Shikari backup's changes", () => {
         ],
       },
     ]);
-    expect(text).toContain("Shikari 1, okie-shikari-1.bak");
+    expect(text).toContain("Shikari, okie-shikari.bak");
   });
 
   it("lists each raffle group with the tasks to start, opening to its raffles", async () => {
@@ -86,7 +84,7 @@ describe("a Shikari backup's changes", () => {
       { sku: SKU_R, name: "Product R" },
       { sku: SKU_S, name: "Product S" },
     ];
-    const { sections } = shikariChanges(await build({}, raffles), false);
+    const { sections } = shikariChanges(await build({}, raffles));
     expect(sections.find((s) => s.title === "Raffles")?.rows).toEqual([
       {
         label: "Target Raffles 1",
@@ -100,7 +98,7 @@ describe("a Shikari backup's changes", () => {
   });
 
   it("says a change many profiles share once, and leaves out sections with nothing in them", async () => {
-    const { sections } = shikariChanges(await build(), false);
+    const { sections } = shikariChanges(await build());
     expect(sections.map((s) => s.title)).toEqual(["Tasks", "Everything else"]);
     const [tasks, rest] = sections;
     expect(tasks.rows).toContainEqual({
@@ -126,27 +124,21 @@ describe("a Shikari backup's changes", () => {
   });
 
   it("holds no secret", async () => {
-    expect(JSON.stringify(shikariChanges(await build(), false))).not.toMatch(
+    expect(JSON.stringify(shikariChanges(await build()))).not.toMatch(
       /4111|alice-pass|app pass a|isp-pass/,
     );
   });
 
   it("warns before a drop goes wrong, and otherwise says nothing", async () => {
-    const said = async (over: Partial<ShikariBuild>, lineElsewhere = false) =>
-      shikariChanges(await build(over), lineElsewhere).checks;
+    const said = async (over: Partial<ShikariBuild>) => shikariChanges(await build(over)).checks;
     const usual = await said({});
 
-    const picked = { misc: { runs: false, picked: 4 } };
-    expect(await said(picked)).toEqual(usual);
-    expect(await said(picked, true)).toEqual([
-      "4 profiles picked Miscellaneous products, which this instance doesn’t run.",
+    expect(await said({ runsMisc: true })).toEqual([
+      "Nobody picked a Miscellaneous product.",
       ...usual,
     ]);
-    expect(
-      await said({ raffleGaps: [{ member: "dana", profiles: 2, raffles: 1 }], newerVersion: true }),
-    ).toEqual([
+    expect(await said({ newerVersion: true })).toEqual([
       "This backup is from a newer Shikari than this export knows. Check the changes closely.",
-      "Entered in a raffle but not ticked in Members: dana (2 profiles).",
       ...usual,
     ]);
     expect(await said({ products: {} })).toContain(

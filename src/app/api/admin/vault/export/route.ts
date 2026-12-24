@@ -33,12 +33,13 @@ import {
 /**
  * Profile export — one of the audited exports that decrypt stored secrets. Another is the
  * operator's Shikari export (lib/shikari/payload.ts), built the same way: scoped to a
- * runner's share, split by the same bot rule, and recorded in `vault_exports` first. The
+ * runner's share, and recorded in `vault_exports` first. The
  * third is a member's download of their own profiles (api/vault/export), which writes the
  * same AYCD file through the same helper.
  *
- *   /api/admin/vault/export?site=target                  your members, main bot
- *   /api/admin/vault/export?site=target&bot=backup       your members, past the cap
+ *   /api/admin/vault/export?site=target                  your members
+ *   /api/admin/vault/export?site=pokemon-center&bot=main      your members, up to the cap
+ *   /api/admin/vault/export?site=pokemon-center&bot=backup    your members, past the cap
  *   /api/admin/vault/export?site=target&runner=all       EVERY runner's members
  *   /api/admin/vault/export?site=target&runner=<id>      one other runner's
  *   /api/admin/vault/export?site=target&member=<id>      one member
@@ -101,8 +102,8 @@ import {
  * write for it and nothing for its runner to load. The profiles page lists who still has to
  * finish one.
  *
- * BOT SPLIT: each retailer has a soft cap on how many of a member's profiles the main
- * bot runs. `bot=main` yields the first N active profiles per member, `bot=backup` the
+ * BOT SPLIT: a retailer can have a soft cap on how many of a member's profiles the main
+ * bot runs (Pokémon Center). `bot=main` yields the first N active profiles per member, `bot=backup` the
  * rest, `bot=all` ignores the cap. Splitting here rather than by hand afterwards is the
  * point -- a mis-split file puts a member's profile on two bots at once.
  *
@@ -385,7 +386,7 @@ export async function GET(request: Request) {
   }
 
   // Apply the soft cap PER MEMBER, in the same name order the UI shows -- by the one rule
-  // the Shikari export shares. See bot-split.ts.
+  // the Valor export shares. See bot-split.ts.
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
   const cap = siteStyle(siteKey).profileSoftCap;
   const byMember = new Map<string, typeof rows>();

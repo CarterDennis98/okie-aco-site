@@ -19,7 +19,7 @@
  *      uses, old wipes, emptied groups. Nothing outside the Target side may change at all.
  *
  *   2. A DROP. The same state with the edits a real export makes -- a changed card, a new
- *      member, a profile moved to another instance, one with no products, 35 products, qty
+ *      member, a profile moved to another runner, one with no products, 35 products, qty
  *      picks, a swapped proxy list -- checked for what the summary must say, every product's
  *      qty and price limits, the references SQLite enforces, its own integrity check, and the
  *      tables no export may touch.
@@ -349,7 +349,6 @@ function desiredFromBackup(
   ];
   const wanted = new Set(profiles.map((p) => p.key));
   return {
-    position: 1,
     profiles,
     // Everything in a Target group, as the site would know it: ours, or switched off.
     known: s.profiles
@@ -370,15 +369,7 @@ function desiredFromBackup(
     raffles: raffles.map((sku) => ({ sku, name: `raffle ${sku}` })),
     raffleLogins,
     knownLogins: raffleLogins.map((l) => ({ email: l.email, why: null })),
-    misc: {
-      runs: runsLine,
-      picked: profiles.filter((d) => {
-        const id = Number(d.key.replace("backup-", ""));
-        return (tasks.get(id) ?? []).some(
-          (t) => inMisc.has(t.id) && s.products.some((x) => x.taskId === t.id),
-        );
-      }).length,
-    },
+    runsMisc: runsLine,
   };
 }
 
@@ -635,7 +626,7 @@ function checkFile(
   const hadMisc = findGroup(readSnapshot(original.db).taskGroups, MISC_GROUP);
   const inMisc = s.tasks.filter((t) => miscGroup !== undefined && t.groupId === miscGroup.id);
   const oursById = new Map(inTarget.map((p) => [p.id, p]));
-  if (!desired.misc.runs) {
+  if (!desired.runsMisc) {
     check(
       Boolean(hadMisc) === Boolean(miscGroup) &&
         !inMisc.some((t) => isWatchdog(t) || (t.profileId !== null && oursById.has(t.profileId))),
@@ -685,7 +676,7 @@ function checkFile(
   const emailOf = new Map(s.profiles.map((p) => [p.id, lower(p.email)]));
   for (const [name, taskGroup] of [
     [TARGET_GROUP, findGroup(s.taskGroups, TARGET_GROUP)],
-    ...(desired.misc.runs && miscGroup ? [[MISC_GROUP, miscGroup] as const] : []),
+    ...(desired.runsMisc && miscGroup ? [[MISC_GROUP, miscGroup] as const] : []),
   ] as const) {
     const position = new Map(
       db
@@ -877,8 +868,7 @@ async function main() {
   console.log(
     `  desired (read back): ${desired.profiles.length} profiles, ${desired.products.length} products, ` +
       `${desired.raffles.length} raffles (${desired.profiles.filter((p) => p.raffles.length > 0).length} profiles entered); ` +
-      `the Miscellaneous line ${MISC ? "runs here" : "doesn't run here"} ` +
-      `(${desired.misc.picked} profiles ran it from "${MISC_GROUP}")`,
+      `the Miscellaneous line ${MISC ? "runs here" : "doesn't run here"}`,
   );
   // Profiles that ran the line and nothing else: with the line off, they stop running here.
   const lineOnly = new Set(
@@ -1077,11 +1067,11 @@ async function main() {
     ...extra.map((sku) => ({ sku, name: sku, setName: "Synthetic", misc: false, maxQty: null })),
   );
   for (const p of edited.profiles.slice(2, 12)) p.skus = [...p.skus, ...extra];
-  // One profile taken off this instance -- Instance 2 runs it now.
+  // One profile taken off Shikari: another runner's now.
   const [moved] = edited.profiles.splice(3, 1);
   if (moved) {
     const entry = edited.known.find((k) => k.name === moved.name);
-    if (entry) Object.assign(entry, { why: "member", instance: 2 });
+    if (entry) entry.why = "runner";
   }
   // Qty picks: one product at 1 on one profile; everything at 4 on another -- which a member
   // may pick past any product's limit; and a 12, past the most a member can pick, on a third.
@@ -1178,9 +1168,9 @@ async function main() {
   );
   check(
     !moved ||
-      p.deactivated.some((l) => l.name === moved.name && l.why === "runs on Shikari 2") ||
-      p.removed.some((l) => l.name === moved.name && l.why === "runs on Shikari 2"),
-    "profile moved to another instance taken out, with where it went",
+      p.deactivated.some((l) => l.name === moved.name && l.why === "another runner's") ||
+      p.removed.some((l) => l.name === moved.name && l.why === "another runner's"),
+    "profile moved to another runner taken out, with why",
   );
   check(
     !moved || drop.report.checkout.removed.some((t) => t.profile === moved.name),

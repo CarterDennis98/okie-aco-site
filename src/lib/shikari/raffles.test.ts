@@ -359,11 +359,11 @@ describe("raffle groups", () => {
     expect(groupNames(out)).not.toContain("Target - Raffle");
   });
 
-  it("takes a raffle's group out when nobody on this instance is entered", async () => {
+  it("takes a raffle's group out when nobody here is entered", async () => {
     const { db, report } = await build(entered({}), { fixture: withRaffleGroup(cleanBackup) });
     expect(groupNames(db)).not.toContain("Target - Raffle");
     expect(report.raffles.removed).toEqual([
-      { name: "Target - Raffle", why: "nobody on this instance is entered", tasks: 2 },
+      { name: "Target - Raffle", why: "nobody here is entered", tasks: 2 },
     ]);
   });
 
@@ -419,10 +419,10 @@ describe("raffle groups", () => {
   });
 
   it("takes a profile's entry out with the profile, under its raffle, without a warning", async () => {
-    // bob runs on another instance now, so he comes out of this backup with his entry.
+    // bob is on another runner's bot now, so he comes out of the backup with his entry.
     const { db, report } = await build(
       entered({ "alice - 1": [SKU_R] }).filter((p) => p.name !== "bob - 1"),
-      { fixture: withRaffleGroup(cleanBackup), absent: { "bob - 1": "member" } },
+      { fixture: withRaffleGroup(cleanBackup), absent: { "bob - 1": "runner" } },
     );
     expect(entries(db, GROUP).map((e) => e.profile)).toEqual(["alice - 1"]);
     expect(report.raffles.groups[0].removed).toEqual(["bob - 1"]);
@@ -1120,13 +1120,13 @@ describe("raffle groups", () => {
       expect(touched(diff)).toEqual({});
     });
 
-    it("goes with its profile when the profile leaves the instance, and is said to", async () => {
+    it("goes with its profile when the profile leaves the backup, and is said to", async () => {
       const before = await withRaffleGroup(cleanBackup)();
       const task = win(before.db, "bob - 1");
 
       const { db, report } = await build(
         entered({ "alice - 1": [SKU_R] }).filter((p) => p.name !== "bob - 1"),
-        { bytes: before.db.bytes(), absent: { "bob - 1": "member" } },
+        { bytes: before.db.bytes(), absent: { "bob - 1": "runner" } },
       );
       expect(db.get("SELECT 1 FROM task WHERE id = ?", [task])).toBeNull();
       expect(report.warnings).toContain(
@@ -1141,7 +1141,7 @@ describe("raffle groups", () => {
       build(profiles, {
         raffles,
         fixture,
-        absent: { "alice - 6": "backup" },
+        absent: { "alice - 6": "runner" },
       });
 
     it("leaves another runner's entry in the group alone", async () => {
