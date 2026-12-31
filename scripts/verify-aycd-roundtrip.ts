@@ -37,7 +37,9 @@ async function main() {
     }),
   );
 
-  const { profiles, issues } = parseAycdExport(JSON.stringify(exported.slice(0, 250)));
+  const { profiles, issues } = parseAycdExport(JSON.stringify(exported.slice(0, 250)), {
+    canadianBilling: true,
+  });
   const byEmail = new Map(profiles.map((p) => [p.email, p]));
 
   const mismatches = new Map<string, number>();

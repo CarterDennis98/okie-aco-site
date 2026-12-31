@@ -14,6 +14,7 @@ import {
   MAX_SAVED_CARDS,
   type SavedAddressFields,
 } from "@/lib/vault/address-book";
+import { billsToCanada } from "@/lib/vault/canada";
 import { detectBrand, last4, normalizeExpiry, normalizePan } from "@/lib/vault/card";
 import { moveCard, sealCard } from "@/lib/vault/card-secrets";
 import {
@@ -211,6 +212,8 @@ export type CopyToBookResult = { ok: true; message: string } | { ok: false; erro
  * Either half that is already in the book is skipped rather than added twice, and the answer
  * says what happened. So is a card with nothing to copy: some imported profiles carry no
  * security code, and a saved card without one would only fail the next profile filled from it.
+ * And so is an address that bills to Canada: an entry can fill a profile on any retailer, and
+ * most take only US billing (canadianBilling in sites.ts).
  */
 export async function saveProfileToAddressBook(form: FormData): Promise<CopyToBookResult> {
   const viewer = await requireMember();
@@ -281,7 +284,8 @@ export async function saveProfileToAddressBook(form: FormData): Promise<CopyToBo
   // secret is stored as the empty string (crypto.ts, `encrypt`).
   const cardComplete = profile.cardNumberEnc !== "" && profile.cardCvvEnc !== "";
 
-  const addAddress = !addressHeld && addresses.length < MAX_SAVED_ADDRESSES;
+  const canadian = billsToCanada(profile);
+  const addAddress = !canadian && !addressHeld && addresses.length < MAX_SAVED_ADDRESSES;
   const addCard = !cardHeld && cardComplete && cards.length < MAX_SAVED_CARDS;
 
   if (addAddress || addCard) {
@@ -325,6 +329,8 @@ export async function saveProfileToAddressBook(form: FormData): Promise<CopyToBo
   // What happened to each half, in the member's words.
   const said: string[] = [];
   if (addAddress) said.push("Saved its address");
+  else if (canadian)
+    said.push("Its address wasn't saved, because the address book can't hold a Canadian one");
   else if (addressHeld) said.push("Its address is already in your book");
   else
     said.push(

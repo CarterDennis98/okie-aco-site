@@ -18,6 +18,7 @@ import {
 import {
   checkoutDetails,
   checkoutSnapshot,
+  retailerTakes,
   type CheckoutCard,
   type CheckoutDetails,
   type CheckoutSource,
@@ -40,6 +41,8 @@ import { checkoutChangedDm } from "@/lib/marketplace/messages";
  *     brings the new name, phone and addresses.
  *   - The claim's card, when the new one can't go on a claim (expired or unreadable). The rest
  *     is copied.
+ *   - A win on a retailer that can't take the new details: a Topps profile's card now bills to
+ *     Canada, and the win is somewhere that needs US billing. The claim keeps what it had.
  *   - The per-address limit's question. The buyer is saving a profile, not the claim, so an edit
  *     that puts a raffle's wins past the limit goes through -- and the seller is told, in their DM
  *     and on the claim.
@@ -190,6 +193,7 @@ export async function carryEditsToClaims(
     }
 
     for (const claim of copies) {
+      if (!retailerTakes(claim.listing.siteKey, details)) continue;
       const withCard = card && !claim.cardErasedAt ? card : null;
       const changed =
         DETAIL_KEYS.some((key) => claim[key] !== details[key]) ||

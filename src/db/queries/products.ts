@@ -281,6 +281,7 @@ export async function getBillsElsewhere(
       billCity: true,
       billState: true,
       billPostalCode: true,
+      billCountry: true,
     },
   });
   if (profiles.length === 0) return [];

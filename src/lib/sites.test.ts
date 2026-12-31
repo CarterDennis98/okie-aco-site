@@ -18,6 +18,7 @@ import {
   siteStyle,
   selfServeSiteKeys,
   supportedSites,
+  siteBillsToCanada,
   siteBotGeneratesPhone,
   siteFlaggedCancellations,
   siteHiddenGroup,
@@ -624,6 +625,18 @@ describe("siteHiddenGroup", () => {
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
       );
     }
+  });
+});
+
+describe("siteBillsToCanada", () => {
+  it("is true only on Topps", () => {
+    expect(
+      supportedSites()
+        .filter((s) => siteBillsToCanada(s.key))
+        .map((s) => s.key),
+    ).toEqual(["topps"]);
+    expect(siteBillsToCanada("some-new-store")).toBe(false);
+    expect(siteBillsToCanada(undefined)).toBe(false);
   });
 });
 

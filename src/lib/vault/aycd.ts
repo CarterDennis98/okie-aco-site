@@ -22,12 +22,14 @@ import {
   DEFAULT_ACCOUNT_FORMAT,
   type AccountFormat,
 } from "@/lib/vault/account-format";
+import { PROVINCE_NAMES } from "@/lib/vault/canada";
 import { toAycdCardType, type CardBrand } from "@/lib/vault/card";
 import { BOT_SENTINEL_PHONE } from "@/lib/vault/profile-input";
 import { randomPhone, seededRandom } from "@/lib/vault/random-identity";
 
-/** Two-letter code to the full name AYCD writes. */
+/** Two-letter code to the full name AYCD writes: the states, and Canada's provinces. */
 const STATE_NAMES: Record<string, string> = {
+  ...PROVINCE_NAMES,
   AL: "Alabama",
   AK: "Alaska",
   AZ: "Arizona",
@@ -87,8 +89,12 @@ export function stateName(code: string): string {
   return STATE_NAMES[String(code ?? "").toUpperCase()] ?? code;
 }
 
+/** The countries an address here can be in: a billing address may be Canadian. See canada.ts. */
+const COUNTRY_NAMES: Record<string, string> = { US: "United States", CA: "Canada" };
+
+/** Anything else passes through unchanged. */
 export function countryName(code: string): string {
-  return String(code ?? "").toUpperCase() === "US" ? "United States" : code;
+  return COUNTRY_NAMES[String(code ?? "").toUpperCase()] ?? code;
 }
 
 // The inverses, for reading an export back in. Built from the same table so the two
@@ -107,10 +113,14 @@ export function stateCode(value: string): string {
   return STATE_CODES[upper] ?? trimmed;
 }
 
+const COUNTRY_CODES: Record<string, string> = Object.fromEntries(
+  Object.entries(COUNTRY_NAMES).map(([code, name]) => [name.toUpperCase(), code]),
+);
+
 /** "United States" -> "US". Anything else passes through. */
 export function countryCode(value: string): string {
   const trimmed = String(value ?? "").trim();
-  return trimmed.toUpperCase() === "UNITED STATES" ? "US" : trimmed;
+  return COUNTRY_CODES[trimmed.toUpperCase()] ?? trimmed;
 }
 
 export type AycdAddress = {

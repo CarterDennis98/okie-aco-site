@@ -2,8 +2,9 @@ import "server-only";
 
 import { z } from "zod";
 import { prisma } from "@/db/client";
-import { siteStyle } from "@/lib/sites";
+import { siteBillsToCanada, siteStyle } from "@/lib/sites";
 import { addressTitle } from "@/lib/vault/address-book";
+import { billsToCanada } from "@/lib/vault/canada";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
 import { moveCard, type CardEnvelopes } from "@/lib/vault/card-secrets";
 
@@ -170,6 +171,22 @@ async function findSource(discordUserId: string, source: CheckoutSource): Promis
     expired: "That card has expired. Update it in your address book, or pick another.",
     unreadable: "That card couldn't be read. Re-enter it in your address book.",
   };
+}
+
+/**
+ * Whether a win on this retailer can be checked out with these details. Not where the card bills
+ * to Canada and the retailer takes only US billing: a Topps profile, picked for a win elsewhere.
+ */
+export function retailerTakes(
+  siteKey: string,
+  details: Pick<CheckoutDetails, "sameBillingAndShipping" | "billCountry">,
+): boolean {
+  return !billsToCanada(details) || siteBillsToCanada(siteKey);
+}
+
+/** What the buyer is told where it doesn't. */
+export function billingRefusal(siteKey: string): string {
+  return `The card on that profile bills to Canada, and ${siteStyle(siteKey).label} needs a US billing address. Pick another.`;
 }
 
 export type SnapshotResult = { ok: true; snapshot: CheckoutSnapshot } | { ok: false; error: string };

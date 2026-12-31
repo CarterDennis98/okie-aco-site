@@ -1,5 +1,6 @@
 import { normalizeProfile } from "@/lib/normalize";
-import { siteRequiresPhone, siteStyle } from "@/lib/sites";
+import { siteBillsToCanada, siteRequiresPhone, siteStyle } from "@/lib/sites";
+import { canadianPostalCode, isProvince } from "@/lib/vault/canada";
 import {
   detectBrand,
   isLuhnValid,
@@ -94,8 +95,8 @@ export function isValidPostalCode(raw: string | null | undefined): boolean {
  * A message describing the first problem, or null when the form is acceptable.
  *
  * `siteKey` is a parameter rather than something read from the form here because the
- * caller has already checked it against the known retailers -- see saveProfile. It only
- * affects the phone rule.
+ * caller has already checked it against the known retailers -- see saveProfile. It decides the
+ * phone rule, and whether the card may bill to Canada.
  *
  * `savedCard` says the card comes from the member's address book rather than the form
  * (saveProfile sets it only when no number was typed): the number is then not required, and
@@ -112,7 +113,7 @@ export function validateProfileForm(
     shippingProblem(form) ??
     cardProblem(form, isCreate && !savedCard) ??
     (savedCard ? null : expiryProblem(form)) ??
-    billingProblem(form)
+    billingProblem(form, siteKey)
   );
 }
 
@@ -122,7 +123,8 @@ export function validateProfileForm(
  * The same rules a profile's address is held to, from the same functions, so an entry that
  * saves here fills a profile that saves. The phone is checked only as far as a profile on a
  * retailer that needs none would check it -- whether a retailer needs a real one is the
- * profile's question, asked when the entry is used.
+ * profile's question, asked when the entry is used. Billing is US only, since an entry can fill a
+ * profile on any retailer and most take nothing else.
  */
 export function validateAddressForm(form: FormData): string | null {
   return identityProblem(form) ?? shippingProblem(form) ?? billingProblem(form);
@@ -196,10 +198,26 @@ function expiryProblem(form: FormData): string | null {
   return null;
 }
 
-function billingProblem(form: FormData): string | null {
+/**
+ * The country the card bills to: Canada where the form says so AND the retailer takes it, else
+ * the US. A form that asks for Canada anywhere else is held to the US rules, which its postal
+ * code fails.
+ */
+function billCountryFor(form: FormData, siteKey?: string): "US" | "CA" {
+  return text(form, "billCountry") === "CA" && siteBillsToCanada(siteKey) ? "CA" : "US";
+}
+
+function billingProblem(form: FormData, siteKey?: string): string | null {
   if (!bool(form, "sameBillingAndShipping")) {
     if (!text(form, "billLine1") || !text(form, "billCity")) {
       return "A billing address is required.";
+    }
+    if (billCountryFor(form, siteKey) === "CA") {
+      if (!isProvince(text(form, "billState").toUpperCase())) return "Choose a billing province.";
+      if (!canadianPostalCode(text(form, "billPostalCode"))) {
+        return "Enter a valid billing postal code, like M5V 2T6.";
+      }
+      return null;
     }
     if (text(form, "billState").length !== 2) return "Use the two-letter billing state code.";
     // Checked at last. The billing ZIP went unvalidated while the shipping one beside it
@@ -217,12 +235,14 @@ function billingProblem(form: FormData): string | null {
  *
  * Billing fields are nulled when the member says billing matches shipping, so a stale
  * address can't linger in the row and reappear in an export.
+ *
+ * `siteKey` is the one the form was validated with: it decides whether billing may be Canadian.
  */
-export function profileFieldsFromForm(form: FormData) {
+export function profileFieldsFromForm(form: FormData, siteKey?: string) {
   const { month, year } = normalizeExpiry(text(form, "cardExpMonth"), text(form, "cardExpYear"));
 
   return {
-    ...addressFieldsFromForm(form),
+    ...addressFieldsFromForm(form, siteKey),
     cardExpMonth: month,
     cardExpYear: year,
     matchNameOnCardAndAddress: bool(form, "matchNameOnCardAndAddress"),
@@ -234,8 +254,10 @@ export function profileFieldsFromForm(form: FormData) {
  * share. One definition for both, so an address saved in the book reads back into a profile
  * exactly as typing it there would have.
  */
-export function addressFieldsFromForm(form: FormData) {
+export function addressFieldsFromForm(form: FormData, siteKey?: string) {
   const same = bool(form, "sameBillingAndShipping");
+  const billCountry = billCountryFor(form, siteKey);
+  const billPostalCode = text(form, "billPostalCode");
 
   return {
     firstName: text(form, "firstName"),
@@ -256,8 +278,10 @@ export function addressFieldsFromForm(form: FormData) {
     billLine2: same ? null : text(form, "billLine2") || null,
     billCity: same ? null : text(form, "billCity") || null,
     billState: same ? null : text(form, "billState").toUpperCase() || null,
-    billPostalCode: same ? null : text(form, "billPostalCode") || null,
-    billCountry: same ? null : "US",
+    billPostalCode: same
+      ? null
+      : (billCountry === "CA" && canadianPostalCode(billPostalCode)) || billPostalCode || null,
+    billCountry: same ? null : billCountry,
   };
 }
 

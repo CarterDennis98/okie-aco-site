@@ -263,6 +263,16 @@ describe.skipIf(!canRun)("Topps Products", () => {
     const everyone = await getBillsElsewhere(TOPPS_SITE);
     expect(everyone.filter((p) => p.name.startsWith(PREFIX))).toMatchObject([listed]);
 
+    // A Canadian one says so.
+    const canada = { billState: "ON", billPostalCode: "M5H 2N2", billCountry: "CA" };
+    const us = { billState: "OK", billPostalCode: "73069", billCountry: null };
+    const mine2 = { siteKey: TOPPS_SITE, name: listed.name };
+    await prisma.vaultProfile.updateMany({ where: mine2, data: canada });
+    expect((await getBillsElsewhere(TOPPS_SITE)).find((p) => p.name === listed.name)?.billing).toBe(
+      "9 Elm St, Norman, ON M5H 2N2, Canada",
+    );
+    await prisma.vaultProfile.updateMany({ where: mine2, data: us });
+
     const shareOf = (viewer: Asking) => vaultScopeFor({ ...viewer, coveringSites: [] }).scope;
     expect(await getBillsElsewhere(TOPPS_SITE, shareOf(runner))).toMatchObject([listed]);
     expect(

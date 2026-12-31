@@ -182,8 +182,8 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
   // under it.
   const savedCardId = pan ? "" : text(form, "savedCardId");
 
-  // siteKey is passed only after the check above: the phone rule is per-retailer, and an
-  // unknown key would silently mean "no rule".
+  // siteKey is passed only after the check above: the phone and billing rules are per-retailer,
+  // and an unknown key would silently mean "no rule".
   const problem = validateProfileForm(form, !profileId, siteKey, {
     savedCard: Boolean(savedCardId),
   });
@@ -213,7 +213,7 @@ export async function saveProfile(form: FormData): Promise<ActionResult> {
     };
   }
 
-  const fields = profileFieldsFromForm(form);
+  const fields = profileFieldsFromForm(form, siteKey);
   // The saved card's own expiry, whatever the form says: it belongs with that number.
   if (savedCard) {
     fields.cardExpMonth = savedCard.cardExpMonth;

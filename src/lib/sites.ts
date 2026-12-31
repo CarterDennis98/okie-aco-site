@@ -282,6 +282,18 @@ export type SiteStyle = {
   profilesPerAccount?: number;
 
   /**
+   * Whether a card here may BILL to a Canadian address. Shipping stays in the US everywhere.
+   *
+   * Topps, for members whose card is Canadian (the operator, 2026-12-30). The profile form
+   * offers it only where this is set, and the save and the import refuse it anywhere else. So
+   * does everything a profile's address is copied into: the address book, which fills any
+   * retailer's profile, and Marketplace claims on another retailer's wins.
+   *
+   * Unset: US billing addresses only.
+   */
+  canadianBilling?: boolean;
+
+  /**
    * How this retailer's runner wants members to set their accounts up, shown when they add a
    * profile here. For what the page can't enforce or work out for itself: a rule
    * the bot needs is a field of its own.
@@ -475,6 +487,7 @@ const SITES: Record<string, Omit<SiteStyle, "key">> = {
     // he was correcting them by hand, and a jigged address has to age before it checks out.
     makebot: true,
     profilesPerAccount: 5,
+    canadianBilling: true,
     accountAdvice:
       "Topps cancels orders past its limits, so use one account per address. Up to 5 profiles can share an account, with the same email and address and a different card on each. Use the account’s exact email, without extra dots. Real addresses run first. Jigged ones need time to age, and may sit out some drops.",
     selfServe: true,
@@ -695,6 +708,11 @@ export function siteTakesRaffleLogins(site: string | null | undefined): boolean 
 /** How many profiles may share one login here: one, unless the retailer says more. See `profilesPerAccount`. */
 export function siteProfilesPerAccount(site: string | null | undefined): number {
   return siteStyle(site).profilesPerAccount ?? 1;
+}
+
+/** Whether a card may bill to a Canadian address here. See `canadianBilling`. */
+export function siteBillsToCanada(site: string | null | undefined): boolean {
+  return siteStyle(site).canadianBilling === true;
 }
 
 /**

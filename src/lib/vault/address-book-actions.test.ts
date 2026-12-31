@@ -289,6 +289,41 @@ describe.skipIf(!canRun)("the address book", () => {
     expect((await mineOnSite())[0].cardLast4).toBe("4242");
   });
 
+  it("copies a Topps profile's card but not an address that bills to Canada", async () => {
+    const saved = await saveProfile(
+      profileForm({
+        siteKey: "topps",
+        email: `canada@${DOMAIN}`,
+        accountPassword: "pw",
+        ...CARD,
+        sameBillingAndShipping: "",
+        billCountry: "CA",
+        billLine1: "100 Queen St W",
+        billCity: "Toronto",
+        billState: "ON",
+        billPostalCode: "m5h2n2",
+      }),
+    );
+    expect(saved).toEqual({ ok: true });
+    const profile = await prisma.vaultProfile.findFirstOrThrow({
+      where: { discordUserId: MEMBER, siteKey: "topps" },
+      select: { id: true, billCountry: true, billPostalCode: true, shipCountry: true },
+    });
+    expect(profile).toMatchObject({
+      billCountry: "CA",
+      billPostalCode: "M5H 2N2",
+      shipCountry: "US",
+    });
+
+    expect(await saveProfileToAddressBook(formOf({ profileId: profile.id }))).toMatchObject({
+      ok: true,
+      message: expect.stringMatching(/address wasn't saved.*Canadian.*; saved its card/),
+    });
+    const book = await getAddressBook(MEMBER);
+    expect(book.addresses).toHaveLength(0);
+    expect(book.cards).toHaveLength(1);
+  });
+
   it("clears a profile's failure flag on an edit that changes something, and only then", async () => {
     await saveProfile(profileForm({ email: `flag@${DOMAIN}`, accountPassword: "pw", ...CARD }));
     const [profile] = await mineOnSite();

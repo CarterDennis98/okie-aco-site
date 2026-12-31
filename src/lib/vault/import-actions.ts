@@ -10,6 +10,7 @@ import { requireMember } from "@/lib/auth/guard";
 import { carryEditsAfterSave } from "@/lib/marketplace/claim-refresh";
 import {
   isKnownSite,
+  siteBillsToCanada,
   siteImportsValor,
   siteProfilesPerAccount,
   siteStoresPassword,
@@ -154,7 +155,7 @@ export async function importProfileFile(form: FormData): Promise<ImportResult> {
   // Where several profiles may share a login, a file may hold the same email several times: each
   // is a card on that account. See lib/vault/shared-login.ts.
   const perLogin = siteProfilesPerAccount(siteKey);
-  const options = { sharedLogins: perLogin > 1 };
+  const options = { sharedLogins: perLogin > 1, canadianBilling: siteBillsToCanada(siteKey) };
   const { profiles, issues } =
     source === "Valor"
       ? parseValorExport(profilesText, options)

@@ -348,6 +348,31 @@ describe.skipIf(!canRun)("a claim following what it was copied from", () => {
     expect((await reread(win.id)).shipLine1).toBe("2 Followed Way");
   });
 
+  it("keeps a Canadian billing address off wins that need a US one", async () => {
+    const topps = await profile(5, { shipLine1: "6 Maple St", shipPostalCode: "74107" }, PAN, "4242");
+    await prisma.vaultProfile.update({ where: { id: topps }, data: { siteKey: "topps" } });
+    const [before] = await claim([fromProfile(topps)]);
+
+    await editProfile(topps, {
+      sameBillingAndShipping: "",
+      billCountry: "CA",
+      billLine1: "100 Queen St W",
+      billCity: "Toronto",
+      billState: "ON",
+      billPostalCode: "M5H 2N2",
+      shipLine1: "7 Maple St",
+    });
+    // The profile took it. The Target win claimed with it keeps what it had.
+    expect(await prisma.vaultProfile.findUniqueOrThrow({ where: { id: topps } })).toMatchObject({
+      billCountry: "CA",
+      shipLine1: "7 Maple St",
+    });
+    expect(await reread(before.id)).toMatchObject({ billCountry: null, shipLine1: "6 Maple St" });
+
+    // Nor can it be picked for another.
+    await expect(claim([fromProfile(topps)])).rejects.toThrow(/bills to Canada, and Target needs/);
+  });
+
   it("keeps the copy when its profile is deleted", async () => {
     const gone = await profile(4, { shipLine1: "4 Gone St", shipPostalCode: "74106" }, PAN, "4242");
     const [win] = await claim([fromProfile(gone)]);

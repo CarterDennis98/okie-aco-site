@@ -158,6 +158,40 @@ describe("parseAycdExport", () => {
     expect(parseAycdExport(JSON.stringify(raw)).profiles).toHaveLength(1);
   });
 
+  it("takes a Canadian billing address back only where the retailer does", () => {
+    const file = (over: Partial<typeof profile> = {}) =>
+      exported({
+        sameBillingAndShipping: false,
+        billLine1: "100 Queen St W",
+        billCity: "Toronto",
+        billState: "ON",
+        billPostalCode: "M5H 2N2",
+        billCountry: "CA",
+        ...over,
+      });
+    const topps = { canadianBilling: true };
+
+    const { profiles, issues } = parseAycdExport(file(), topps);
+    expect(issues).toEqual([]);
+    expect(profiles[0]).toMatchObject({
+      billState: "ON",
+      billPostalCode: "M5H 2N2",
+      billCountry: "CA",
+      shipCountry: "US",
+    });
+
+    const problem = (text: string, options = {}) =>
+      parseAycdExport(text, options).issues[0].problem;
+    expect(problem(file())).toMatch(/isn't a US ZIP/);
+    expect(problem(file({ billState: "OK" }), topps)).toMatch(/province/);
+    expect(problem(file({ billPostalCode: "M5H" }), topps)).toMatch(/postal code/);
+
+    // Shipping stays in the US, whatever billing may be.
+    const abroad = JSON.parse(file());
+    abroad[0].shippingAddress = { ...abroad[0].billingAddress, email: "buyer@example.com" };
+    expect(problem(JSON.stringify(abroad), topps)).toMatch(/Shipping ZIP/);
+  });
+
   it("keeps ZIP+4 exactly as written", () => {
     const raw = JSON.parse(exported());
     raw[0].shippingAddress.postCode = "73069-1234";

@@ -13,6 +13,7 @@ import {
 } from "@/lib/vault/address-book";
 import { saveProfile } from "@/lib/vault/actions";
 import {
+  siteBillsToCanada,
   siteMembership,
   siteProfilesPerAccount,
   siteRequiresPhone,
@@ -24,7 +25,7 @@ import { randomFirstName, randomLastName, randomPhone } from "@/lib/vault/random
 import { loginStanding } from "@/lib/vault/shared-login";
 import { Field, FieldGroup, SelectField } from "@/components/ui/field";
 import { PanelForm } from "@/components/ui/side-panel";
-import { AddressFields, BillingFields } from "@/components/vault/address-fields";
+import { AddressFields, BillingFields, billingOf } from "@/components/vault/address-fields";
 import { Expiry } from "@/components/vault/card-expiry";
 
 /**
@@ -109,6 +110,7 @@ export function ProfileForm({
   const storesPassword = siteStoresPassword(siteKey);
   const membership = siteMembership(siteKey);
   const phoneRequired = siteRequiresPhone(siteKey);
+  const canada = siteBillsToCanada(siteKey);
 
   // Controlled, because what's typed decides the rest of the account fields: whether it names an
   // account some of their other profiles are on, or takes this one off such an account.
@@ -129,7 +131,7 @@ export function ProfileForm({
   const [lastName, setLastName] = useState(source?.lastName ?? "");
   const [phone, setPhone] = useState(source?.phone ?? "");
   const [shipState, setShipState] = useState(source?.shipState ?? "");
-  const [sameBilling, setSameBilling] = useState(source?.sameBillingAndShipping ?? true);
+  const [billing, setBilling] = useState(() => billingOf(source, canada));
 
   // The address book entry last filled in, and how many times one has been. The rest of the
   // address fields are uncontrolled, and an uncontrolled input reads its defaultValue only when
@@ -147,7 +149,7 @@ export function ProfileForm({
     // A phone already on the form beats none: an entry may simply not have one.
     if (entry.phone) setPhone(entry.phone);
     setShipState(entry.shipState);
-    setSameBilling(entry.sameBillingAndShipping);
+    setBilling(billingOf(entry, canada));
     setFilled(entry);
     setFills((n) => n + 1);
   }
@@ -211,7 +213,7 @@ export function ProfileForm({
           focusNumber={Boolean(template)}
         />
         <div key={fills} className="flex flex-col gap-3">
-          <BillingFields from={address} same={sameBilling} onSame={setSameBilling} />
+          <BillingFields from={address} billing={billing} onBilling={setBilling} canada={canada} />
         </div>
       </FieldGroup>
 

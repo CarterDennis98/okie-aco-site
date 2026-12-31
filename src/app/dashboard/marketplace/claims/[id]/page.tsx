@@ -52,6 +52,7 @@ import { marketSiteLabel, productTitle, tracksOrderEmails } from "@/lib/marketpl
 import { money } from "@/lib/money";
 import { raffleTimeLabel } from "@/lib/raffles/time";
 import { resolveSiteLogo } from "@/lib/site-logo";
+import { billsToCanada } from "@/lib/vault/canada";
 
 export const dynamic = "force-dynamic";
 
@@ -422,6 +423,7 @@ function Checkout({
                 checkout.billLine1,
                 checkout.billLine2,
                 `${checkout.billCity ?? ""}, ${checkout.billState ?? ""} ${checkout.billPostalCode ?? ""}`,
+                billsToCanada(checkout) ? "Canada" : null,
               ]),
           Phone: checkout.phone && <span className="select-all">{checkout.phone}</span>,
           "Buyer’s email": checkout.email && <span className="select-all">{checkout.email}</span>,

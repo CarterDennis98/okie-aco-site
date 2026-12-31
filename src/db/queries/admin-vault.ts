@@ -9,6 +9,7 @@ import { loadMailboxCoverage, mailboxFor } from "@/db/queries/email-coverage";
 import { VaultEntity, type VaultAction } from "@/generated/prisma/enums";
 import { isExpired, maskedLabel } from "@/lib/vault/card";
 import { OPEN_ERROR } from "@/lib/vault/profile-errors";
+import { countryCode, countryName } from "@/lib/vault/aycd";
 import { normalizePhone } from "@/lib/vault/profile-input";
 import {
   siteRequiresPhone,
@@ -357,14 +358,19 @@ function formatAddress(parts: (string | null)[]): string {
   return parts.filter(Boolean).join(", ");
 }
 
-/** Where a profile's card bills, when that isn't where it ships. */
+/** Where a profile's card bills, when that isn't where it ships. The country only when not the US. */
 export function billingAddress(
-  p: Record<"billLine1" | "billLine2" | "billCity" | "billState" | "billPostalCode", string | null>,
+  p: Record<
+    "billLine1" | "billLine2" | "billCity" | "billState" | "billPostalCode" | "billCountry",
+    string | null
+  >,
 ): string {
+  const country = countryCode(p.billCountry ?? "") || "US";
   return formatAddress([
     p.billLine1,
     p.billLine2,
     `${p.billCity ?? ""}, ${p.billState ?? ""} ${p.billPostalCode ?? ""}`.trim(),
+    country === "US" ? null : countryName(country),
   ]);
 }
 

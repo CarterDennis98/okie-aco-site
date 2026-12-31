@@ -28,6 +28,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { siteBotGeneratesPhone } from "../src/lib/sites";
+import { billsToCanada, canadianPostalCode } from "../src/lib/vault/canada";
 import { isValidPostalCode } from "../src/lib/vault/profile-input";
 
 const prisma = new PrismaClient({
@@ -45,6 +46,7 @@ async function main() {
       billPostalCode: true,
       shipState: true,
       billState: true,
+      billCountry: true,
       sameBillingAndShipping: true,
     },
     orderBy: [{ siteKey: "asc" }, { name: "asc" }],
@@ -67,7 +69,11 @@ async function main() {
     const codes: [string, string | null][] = [["ship", row.shipPostalCode]];
     const states: [string, string | null][] = [["ship", row.shipState]];
     if (!row.sameBillingAndShipping) {
-      codes.push(["bill", row.billPostalCode]);
+      // A Topps card may bill to Canada, whose postal codes have a rule of their own.
+      if (!billsToCanada(row)) codes.push(["bill", row.billPostalCode]);
+      else if (!canadianPostalCode(row.billPostalCode)) {
+        badPostcode.push(`${where} — bill "${row.billPostalCode}" (Canada)`);
+      }
       states.push(["bill", row.billState]);
     }
 
@@ -81,7 +87,7 @@ async function main() {
 
   console.log(`Checked ${rows.length} vault profiles.\n`);
   console.log(`  no phone on file (filled in on export)         : ${blankPhone.length}`);
-  console.log(`  postal code that is not a US ZIP               : ${badPostcode.length}`);
+  console.log(`  postal code its country doesn't use            : ${badPostcode.length}`);
   console.log(`  state that is not a two-letter code            : ${badState.length}`);
 
   if (blankPhone.length) {

@@ -16,6 +16,7 @@ import {
   profileFieldsFromForm,
   profileIdentity,
   renumberedNames,
+  validateAddressForm,
   validateProfileForm,
 } from "@/lib/vault/profile-input";
 
@@ -166,6 +167,69 @@ describe("validateProfileForm", () => {
     // which is the gap that let a billing ZIP be anything at all.
     separate.set("billPostalCode", "73013");
     expect(validateProfileForm(separate, true)).toBeNull();
+  });
+});
+
+describe("a Canadian billing address", () => {
+  const canadian = (over: Record<string, string> = {}) =>
+    formOf({
+      sameBillingAndShipping: "",
+      billCountry: "CA",
+      billLine1: "100 Queen St W",
+      billCity: "Toronto",
+      billState: "ON",
+      billPostalCode: "M5H 2N2",
+      ...over,
+    });
+
+  it("is taken on Topps, and stored as Canada Post writes it", () => {
+    for (const billPostalCode of ["M5H 2N2", "m5h2n2"]) {
+      const form = canadian({ billPostalCode, billState: "on" });
+      expect(validateProfileForm(form, true, "topps")).toBeNull();
+      expect(profileFieldsFromForm(form, "topps")).toMatchObject({
+        shipCountry: "US",
+        billCountry: "CA",
+        billState: "ON",
+        billPostalCode: "M5H 2N2",
+      });
+    }
+  });
+
+  it("needs a real province and postal code", () => {
+    const problem = (over: Record<string, string>) =>
+      validateProfileForm(canadian(over), true, "topps");
+    expect(problem({ billState: "OK" })).toMatch(/province/i);
+    expect(problem({ billState: "" })).toMatch(/province/i);
+    for (const bad of ["73099", "M5H", "M5H-2N2", "5MH 2N2", ""]) {
+      expect(problem({ billPostalCode: bad }), bad).toMatch(/postal code/i);
+    }
+  });
+
+  it("is refused on every other retailer, and in the address book", () => {
+    for (const site of ["target", "walmart", "pokemon-center", undefined]) {
+      expect(validateProfileForm(canadian(), true, site), site).toMatch(/billing ZIP/i);
+      expect(profileFieldsFromForm(canadian(), site).billCountry, site).toBe("US");
+    }
+    expect(validateAddressForm(canadian())).toMatch(/billing ZIP/i);
+  });
+
+  it("is billing only: the shipping address stays in the US", () => {
+    const shipped = canadian({ shipCountry: "CA", shipState: "ON", shipPostalCode: "M5H 2N2" });
+    expect(validateProfileForm(shipped, true, "topps")).toMatch(/ZIP/);
+  });
+
+  it("leaves a US billing address on Topps held to the US rules", () => {
+    const us = { billCountry: "", billState: "OK", billPostalCode: "74103" };
+    expect(validateProfileForm(canadian(us), true, "topps")).toBeNull();
+    expect(profileFieldsFromForm(canadian(us), "topps").billCountry).toBe("US");
+    expect(
+      validateProfileForm(canadian({ ...us, billPostalCode: "M5H 2N2" }), true, "topps"),
+    ).toMatch(/billing ZIP/i);
+  });
+
+  it("is dropped with the rest of billing when the card bills where it ships", () => {
+    const same = canadian({ sameBillingAndShipping: "on" });
+    expect(profileFieldsFromForm(same, "topps").billCountry).toBeNull();
   });
 });
 

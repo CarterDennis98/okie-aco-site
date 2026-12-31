@@ -24,7 +24,9 @@ import {
   type ShipTo,
 } from "@/lib/marketplace/address-limit";
 import {
+  billingRefusal,
   checkoutSnapshot,
+  retailerTakes,
   checkoutSourceInput,
   type CheckoutSnapshot,
   type CheckoutSource,
@@ -163,6 +165,9 @@ export async function claimListings(raw: unknown): Promise<ClaimResult> {
     if (copies.has(choice)) continue;
     const copy = await checkoutSnapshot(viewer.discordUserId, source);
     if (!copy.ok) return copy;
+    if (!retailerTakes(seller.siteKey, copy.snapshot)) {
+      return { ok: false, error: billingRefusal(seller.siteKey) };
+    }
     copies.set(choice, copy.snapshot);
   }
   const perWin = sources.map((source) => copies.get(sourceKey(source))!);
@@ -457,9 +462,12 @@ export async function changeClaimCheckout(raw: unknown): Promise<ChangeResult> {
 
   const snapshot = await checkoutSnapshot(viewer.discordUserId, source);
   if (!snapshot.ok) return snapshot;
+  const { listing } = claims[0];
+  if (!retailerTakes(listing.siteKey, snapshot.snapshot)) {
+    return { ok: false, error: billingRefusal(listing.siteKey) };
+  }
 
   // The wins it moves, on top of the buyer's others of the same raffle at that address.
-  const { listing } = claims[0];
   const ids = claims.map((c) => c.id);
   const ship = shipTo(snapshot.snapshot);
   const others = await raffleShipments(viewer.discordUserId, listing, ids);

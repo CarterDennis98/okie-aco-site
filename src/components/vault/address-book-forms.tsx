@@ -14,7 +14,7 @@ import {
 } from "@/lib/vault/address-book-actions";
 import { Field } from "@/components/ui/field";
 import { PanelForm } from "@/components/ui/side-panel";
-import { AddressFields, BillingFields } from "@/components/vault/address-fields";
+import { AddressFields, BillingFields, billingOf } from "@/components/vault/address-fields";
 import { Expiry } from "@/components/vault/card-expiry";
 
 /**
@@ -51,7 +51,7 @@ export function AddressForm({
   /** What it's called, for the question before it's removed. */
   title?: string;
 }) {
-  const [sameBilling, setSameBilling] = useState(entry?.sameBillingAndShipping ?? true);
+  const [billing, setBilling] = useState(() => billingOf(entry));
 
   return (
     <PanelForm
@@ -75,7 +75,7 @@ export function AddressForm({
         </div>
         <AddressFields kind="ship" from={entry} />
         <Field name="phone" label="Phone (optional)" defaultValue={entry?.phone ?? ""} />
-        <BillingFields from={entry} same={sameBilling} onSame={setSameBilling} />
+        <BillingFields from={entry} billing={billing} onBilling={setBilling} />
       </div>
     </PanelForm>
   );

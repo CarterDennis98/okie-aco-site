@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { toAccountList, toAycdProfile, type ExportableProfile } from "@/lib/vault/aycd";
+import {
+  codedAddresses,
+  toAccountList,
+  toAycdProfile,
+  type ExportableProfile,
+} from "@/lib/vault/aycd";
 import { BOT_SENTINEL_PHONE, normalizePhone } from "@/lib/vault/profile-input";
 
 /**
@@ -154,6 +159,38 @@ describe("toAycdProfile phone on any other bot", () => {
   it("leaves a number the member typed alone, punctuation included", () => {
     expect(offValor({ phone: "4055550123" })).toBe("4055550123");
     expect(offValor({ phone: "330-607-9000" })).toBe("330-607-9000");
+  });
+});
+
+describe("a Canadian billing address", () => {
+  const profile: ExportableProfile = {
+    ...base,
+    siteKey: "topps",
+    sameBillingAndShipping: false,
+    billLine1: "100 Queen St W",
+    billCity: "Toronto",
+    billState: "ON",
+    billPostalCode: "M5H 2N2",
+    billCountry: "CA",
+  };
+
+  it("is spelled out in AYCD's file, beside a US shipping address", () => {
+    const out = toAycdProfile(profile);
+    expect(out.billingAddress).toMatchObject({
+      country: "Canada",
+      state: "Ontario",
+      postCode: "M5H 2N2",
+    });
+    expect(out.shippingAddress.country).toBe("United States");
+  });
+
+  it("goes out as two-letter codes where a bot takes those", () => {
+    expect(codedAddresses(profile).billing).toMatchObject({ country: "CA", state: "ON" });
+  });
+
+  it("never reads California as Canada", () => {
+    const out = toAycdProfile({ ...profile, billState: "CA", billCountry: "US" });
+    expect(out.billingAddress).toMatchObject({ country: "United States", state: "California" });
   });
 });
 

@@ -1,5 +1,6 @@
 import { splitAccountLine } from "@/lib/vault/account-format";
 import { countryCode, stateCode } from "@/lib/vault/aycd";
+import { canadianPostalCode, isProvince } from "@/lib/vault/canada";
 import { isValidPostalCode, nextProfileName, profileBaseFor } from "@/lib/vault/profile-input";
 import {
   cardSignature,
@@ -127,6 +128,11 @@ export type ParseOptions = {
    * default: only where a login can carry several profiles -- see profilesPerAccount in sites.ts.
    */
   sharedLogins?: boolean;
+  /**
+   * Whether a billing address may be Canadian. Off by default: only where the retailer takes one
+   * -- see canadianBilling in sites.ts. A shipping address never may.
+   */
+  canadianBilling?: boolean;
 };
 
 /** One address as a file spells it: trimmed, and nothing else done to it yet. */
@@ -137,7 +143,7 @@ export type RawAddress = {
   /** A two-letter code or the full name -- both exporters write the name. */
   state: string;
   postalCode: string;
-  /** "US" or "United States". */
+  /** "US" or "United States", "CA" or "Canada". */
   country: string;
 };
 
@@ -330,14 +336,26 @@ export function checkProfiles(
     const billLine1 = row.bill.line1;
     const billCity = row.bill.city;
     const billState = stateCode(row.bill.state);
-    const billPostalCode = row.bill.postalCode;
+    const billCountry = countryCode(row.bill.country) || "US";
+    const canadian = options.canadianBilling === true && billCountry === "CA";
+    const billPostalCode =
+      (canadian && canadianPostalCode(row.bill.postalCode)) || row.bill.postalCode;
     if (!sameBillingAndShipping && (!billLine1 || !billCity || !billState || !billPostalCode)) {
       fail("Billing address is incomplete, and it isn't marked the same as shipping.");
       return;
     }
     // Only when it is a real second address. With the flag set the billing columns are
     // never stored, so whatever the file happens to carry there is not ours to judge.
-    if (!sameBillingAndShipping && !isValidPostalCode(billPostalCode)) {
+    if (!sameBillingAndShipping && canadian) {
+      if (!isProvince(billState)) {
+        fail(`Billing province "${billState}" isn't a Canadian province.`);
+        return;
+      }
+      if (!canadianPostalCode(billPostalCode)) {
+        fail(`Billing postal code "${billPostalCode}" isn't a Canadian one, like M5V 2T6.`);
+        return;
+      }
+    } else if (!sameBillingAndShipping && !isValidPostalCode(billPostalCode)) {
       fail(`Billing ZIP "${billPostalCode}" isn't a US ZIP — five digits, or ZIP+4.`);
       return;
     }
@@ -410,7 +428,7 @@ export function checkProfiles(
       billCity: sameBillingAndShipping ? null : billCity,
       billState: sameBillingAndShipping ? null : billState,
       billPostalCode: sameBillingAndShipping ? null : billPostalCode,
-      billCountry: sameBillingAndShipping ? null : countryCode(row.bill.country) || "US",
+      billCountry: sameBillingAndShipping ? null : billCountry,
       onlyCheckoutOnce: row.onlyCheckoutOnce,
       matchNameOnCardAndAddress: row.matchNameOnCardAndAddress,
       cardNumber: pan,
